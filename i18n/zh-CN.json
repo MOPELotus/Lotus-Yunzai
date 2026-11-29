@@ -1160,6 +1160,10 @@
     "lib.account-international": {
       "description": "国际服登录与角色信息展示",
       "source": "lib/account-commands.ts"
+    },
+    "lib.panel-cache-notifications": {
+      "description": "后台面板自动验证通知按QQ与批次汇总、各档案结果分列，拒绝将降级发送摘要，未知状态不重发。",
+      "source": "lib/panel-cache-notifications.ts"
     }
   },
   "messages": {
@@ -5045,7 +5049,18 @@
     "lib.hoyolab-profile-commands.stoken-invalid": "需要提供有效的v2 SToken及对应的账号ID和mid",
     "lib.hoyolab-profile-commands.stoken-failed": "导入失败，请检查凭据完整性或稍后重试",
     "lib.redeem-code-runner.international-scan-failed": "[{game}]国际服兑换码扫描未完成",
-    "lib.gacha-image-reply.send-failed": "抽卡记录合并转发被协议端拒绝，请稍后重试"
+    "lib.gacha-image-reply.send-failed": "抽卡记录合并转发被协议端拒绝，请稍后重试",
+    "lib.panel-cache-notifications.heading": "【{game}】档案刷新结果汇总（第 {page}/{pages} 页）",
+    "lib.panel-cache-notifications.period": "执行时段：{start} 至 {end}",
+    "lib.panel-cache-notifications.counts": "总档案：{profiles}，刷新成功：{refreshed}，失败：{failed}，忙碌：{busy}，跳过：{skipped}，未完成：{unfinished}",
+    "lib.panel-cache-notifications.profile": "档案 ID：{profileId}",
+    "lib.panel-cache-notifications.captcha": "验证汇总：{accepted}成功，{failed}失败，{pending}本轮未完成。",
+    "lib.panel-cache-notifications.panel": "面板概览：成功 {refreshed}，失败 {failed}，忙碌 {busy}，跳过 {skipped}",
+    "lib.panel-cache-notifications.unfinished": "档案面板刷新尚未完成。",
+    "lib.panel-cache-notifications.profiles": "详细清单：{profiles}",
+    "lib.panel-cache-notifications.game-gs": "原神",
+    "lib.panel-cache-notifications.game-sr": "崩坏：星穹铁道",
+    "lib.panel-cache-notifications.game-zzz": "绝区零"
   },
   "parameters": {
     "lib.update-checkout.git-failed": {"step": "执行失败的 Git 命令步骤名称", "code": "Git 命令返回的进程退出码", "details": "经脱敏处理的 Git 失败诊断信息"},
@@ -7196,6 +7211,44 @@
     "lib.update-report.title": {
       "name": "项目或组件名称",
       "count": "更新日志条数"
-    }
+    },
+    "lib.panel-cache-notifications.heading": {
+      "game": "game",
+      "page": "page",
+      "pages": "pages"
+    },
+    "lib.panel-cache-notifications.period": {
+      "start": "start",
+      "end": "end"
+    },
+    "lib.panel-cache-notifications.counts": {
+      "profiles": "profiles",
+      "refreshed": "refreshed",
+      "failed": "failed",
+      "busy": "busy",
+      "skipped": "skipped",
+      "unfinished": "unfinished"
+    },
+    "lib.panel-cache-notifications.profile": {
+      "profileId": "profileId"
+    },
+    "lib.panel-cache-notifications.captcha": {
+      "accepted": "accepted",
+      "failed": "failed",
+      "pending": "pending"
+    },
+    "lib.panel-cache-notifications.panel": {
+      "refreshed": "refreshed",
+      "failed": "failed",
+      "busy": "busy",
+      "skipped": "skipped"
+    },
+    "lib.panel-cache-notifications.unfinished": {},
+    "lib.panel-cache-notifications.profiles": {
+      "profiles": "profiles"
+    },
+    "lib.panel-cache-notifications.game-gs": {},
+    "lib.panel-cache-notifications.game-sr": {},
+    "lib.panel-cache-notifications.game-zzz": {}
   }
 }

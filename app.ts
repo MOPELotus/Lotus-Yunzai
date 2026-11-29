@@ -130,7 +130,8 @@ import { gachaExpectationCommands, gachaExpectationModuleName, isGachaExpectatio
 import { hoyoLabProfileCommands, isHoYoLabCookieInput } from "./lib/hoyolab-profile-commands.ts";
 import { hoyoTransportForBot } from "./lib/hoyolab-network.ts";
 import { createCaptchaService } from "./lib/captcha/service.ts";
-import { tracePanelCacheTask } from "./lib/runtime-trace.ts";
+import { runtimeTraceId, tracePanelCacheTask, type PanelCacheSummary } from "./lib/runtime-trace.ts";
+import { collectPanelCaptcha, deliverPanelNotification, withPanelCacheNotifications } from "./lib/panel-cache-notifications.ts";
 import { runInitializationStage } from "./lib/initialization-progress.ts";
 import { setDefaultCaptchaSolver } from "@lotus-yunzai/hoyo-client";
 import { startImagePreviews } from "./lib/image-previews.ts";
@@ -359,6 +360,16 @@ if (import.meta.main) {
     if (moduleTasksActive && handoff.accepting && !lifecycle.signal.aborted) start();
     else if (!lifecycle.signal.aborted) pendingModuleTasks.add(start);
     return () => pendingModuleTasks.delete(start);
+  }
+
+  function panelNotificationRun(game: "gs" | "sr" | "zzz", run: () => Promise<PanelCacheSummary | void>) {
+    const signal = handoffSession.signal;
+    return withPanelCacheNotifications(game, runtimeTraceId() ?? "", signal, run, recipient => {
+      const transports = [...groups.checkinNotifications(), ...(milkyOnline ? [milkyOnline.checkinNotify] : [])]
+        .filter((transport): transport is NonNullable<typeof transport> => transport !== undefined);
+      return deliverPanelNotification(recipient, transports, signal,
+        () => !stopping && !lifecycle.signal.aborted && handoff.accepting);
+    });
   }
 
   function validateModuleCron(cron: string) {
@@ -3161,6 +3172,7 @@ if (import.meta.main) {
           async notify({ qq, profileId }, event, signal) {
             const userId = Number(qq);
             if (!Number.isSafeInteger(userId) || userId < 1 || signal.aborted || stopping || !handoff.accepting) return false;
+            if (collectPanelCaptcha({ qq, profileId }, event)) return true;
             const message = event.type === "manual"
               ? $t("app.text_f5b87c817a", { "profileId": profileId, "link": event.link })
               : event.type === "automatic" ? $t("app.text_92fc95a61f", { "profileId": profileId })
@@ -4269,12 +4281,12 @@ if (import.meta.main) {
       panelCacheRuntime: probingUpdate ? undefined : {
         disconnect: handoffSession.signal,
         register: (game, run) => registerModuleTask($t(game === "gs" ? "app.gs-panel-cache-task" : "app.sr-panel-cache-task"), game === "gs" ? "0 0 * * * *" : "0 20 * * * *",
-          tracePanelCacheTask(game === 'gs' ? 'gs-panel-cache' : 'sr-panel-cache', run,
+          tracePanelCacheTask(game === 'gs' ? 'gs-panel-cache' : 'sr-panel-cache', () => panelNotificationRun(game, run),
             entry => console.info($t('app.panel-cache-trace', { ...entry })), handoffSession.signal), true),
       },
       zzzReminderRuntime: probingUpdate ? undefined : {
         registerPanelCacheTask: run => registerModuleTask($t("app.zzz-panel-cache-task"), "0 40 * * * *",
-          tracePanelCacheTask('zzz-panel-cache', run, entry => console.info($t('app.panel-cache-trace', { ...entry })), handoffSession.signal), true),
+          tracePanelCacheTask('zzz-panel-cache', () => panelNotificationRun("zzz", run), entry => console.info($t('app.panel-cache-trace', { ...entry })), handoffSession.signal), true),
         disconnect: handoffSession.signal,
         registerTask: run => registerModuleTask($t("app.text_0e17df94d9"), "0 * * * * *", run, true),
         route: (userId, botId, signal) => resolvePrivateFriendRoute(subscriptionTransport, userId, botId,

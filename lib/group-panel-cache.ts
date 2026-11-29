@@ -1,4 +1,5 @@
 import { isCaptchaResourceBusy } from "@lotus-yunzai/hoyo-client";
+import { recordPanelRefresh } from "./panel-cache-notifications.ts";
 import type { PanelCacheSummary } from "./runtime-trace.ts";
 import type { createProfileStore, Game } from "@lotus-yunzai/account";
 import { createRoleJsonArchive, type AcquireRoleArchiveLock } from "@lotus-yunzai/storage";
@@ -49,15 +50,19 @@ export function createGroupPanelCacheRefresh<S, C>(profiles: ReturnType<typeof c
           const before = await state.read(identity.qq, identity.uid) as { refreshedAt?: number; attemptedAt?: number } | null;
           let refreshedAt = Number(before?.refreshedAt) || 0;
           const attemptedAt = Number(before?.attemptedAt) || 0;
-          if ((refreshedAt && now() - refreshedAt < 3_600_000) || (attemptedAt && now() - attemptedAt < 900_000)) { counts.skipped++; continue; }
+          if ((refreshedAt && now() - refreshedAt < 3_600_000) || (attemptedAt && now() - attemptedAt < 900_000)) {
+            counts.skipped++; recordPanelRefresh(identity.qq, entry.profileId, "skipped"); continue;
+          }
           try {
             await source.read(entry, signal, async () => { signal.throwIfAborted(); }, data);
             refreshedAt = now();
             counts.refreshed++;
+            recordPanelRefresh(identity.qq, entry.profileId, "refreshed");
           } catch (error) {
             if (signal.aborted) break;
-            if (isCaptchaResourceBusy(error)) { counts.busy++; continue; }
+            if (isCaptchaResourceBusy(error)) { counts.busy++; recordPanelRefresh(identity.qq, entry.profileId, "busy"); continue; }
             counts.failed++;
+            recordPanelRefresh(identity.qq, entry.profileId, "failed");
           }
           await state.update(identity, async () => { signal.throwIfAborted(); }, () => ({
             document: { refreshedAt, attemptedAt: now() }, result: undefined,
