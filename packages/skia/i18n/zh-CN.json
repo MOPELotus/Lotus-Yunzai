@@ -79,6 +79,10 @@
     "status-card": {
       "description": "运行状态卡片排版与 PNG 渲染",
       "source": "packages/skia/status-card.ts"
+    },
+    "ark-panel": {
+      "description": "在面板中内嵌Ark公开排名分布，展示原神和星铁的伤害及圣遗物/遗器统计图与样本量。",
+      "source": "packages/skia/ark-panel.ts"
     }
   },
   "messages": {
@@ -318,7 +322,13 @@
     "passport-qr-card.text_33d658749e": "Lotus-Yunzai{value1}",
     "profile-card.text_33d658749e": "Lotus-Yunzai{value1}",
     "rank-stats-card.text_3867834e77": "Lotus-Yunzai",
-    "status-card.text_c657691343": "Lotus-Yunzai · {value1}"
+    "status-card.text_c657691343": "Lotus-Yunzai · {value1}",
+    "ark-panel.title": "Ark 排名统计",
+    "ark-panel.damage": "伤害排名",
+    "ark-panel.artifacts": "圣遗物排名",
+    "ark-panel.relics": "遗器排名",
+    "ark-panel.samples": "样本量：{count}",
+    "ark-panel.percentile": "百分位"
   },
   "parameters": {
     "checkin-receipt-card.text_458830452d": {
@@ -546,6 +556,9 @@
     },
     "status-card.text_c657691343": {
       "value1": "格式化后的本地时间字符串"
+    },
+    "ark-panel.samples": {
+      "count": "Ark该角色排名统计的样本总数"
     }
   }
 }
