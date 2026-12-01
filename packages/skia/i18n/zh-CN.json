@@ -323,6 +323,8 @@
     "profile-card.text_33d658749e": "Lotus-Yunzai{value1}",
     "rank-stats-card.text_3867834e77": "Lotus-Yunzai",
     "status-card.text_c657691343": "Lotus-Yunzai · {value1}",
+    "ark-panel.artifact-score": "Ark 装备评分",
+    "ark-panel.artifact-simulated-note": "阿哈内圈无需考虑主词条，为兼容Ark排名显示，仅在请求副本中将内圈传为防御主词条，名次为模拟参考。",
     "ark-panel.title": "Ark 排名统计",
     "ark-panel.damage": "伤害排名",
     "ark-panel.artifacts": "圣遗物排名",

@@ -65,3 +65,25 @@ test("Ark current rank fractions and legacy numeric ranks both remain queryable"
     async () => Response.json({ retcode: 100, rank: "25 / 100", score: 98.12 }));
   expect(result).toEqual({ rank: "25 / 100", score: 98.12 });
 });
+
+
+test("Aha simulates only inner main stats and preserves actual equipment damage", async () => {
+  const { arkRankCalculationSnapshot, readLocalArkPanelPosition } = await import("../packages/skia/ark-panel.ts");
+  const profile = { id: 1511, level: 80, weapon: { id: 22009 }, artis: Object.fromEntries([1,2,3,4,5,6].map(slot => [slot, { id: 63080 + slot, mainId: 1, level: 15, attrIds: ["7,2,4"] }])) };
+  const before = structuredClone(profile);
+  const simulation = arkRankCalculationSnapshot("sr",1511,profile);
+  const expected = structuredClone(profile); expected.artis[5]!.mainId = 3; expected.artis[6]!.mainId = 5;
+  expect(simulation).toEqual(expected); expect(profile).toEqual(before);
+  expect(arkRankCalculationSnapshot("sr",1102,profile)).toEqual(profile);
+  expect(arkRankCalculationSnapshot("gs",1511,profile)).toEqual(profile);
+  const calls: any[] = [];
+  const result = await readLocalArkPanelPosition(readArkPanelStats([row,row])!,"sr",1511,profile,async (_url,init) => {
+    const body = JSON.parse(String(init.body)); calls.push(body);
+    expect(body.uid).toBe("999999999"); expect(body.update).toBe(0);
+    return Response.json([{retcode:100,rank:1,percent:1,score:calls.length===1?12:99},{retcode:100,rank:2,percent:2,score:calls.length===1?34:56}]);
+  });
+  expect(calls.map(call=>call.data)).toEqual([profile,expected]);
+  expect(result.positions?.damage?.score).toBe(12);
+  expect(result.positions?.artifact?.score).toBe(56);
+  expect(result.artifactSimulated).toBe(true); expect(profile).toEqual(before);
+});

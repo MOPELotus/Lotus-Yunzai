@@ -9,8 +9,8 @@ const t = createTranslator("skia", catalog.messages);
 // Protocol/license reference: lib/rank-statistics.LICENSE.
 export type ArkPosition = { rank: string; percent: number; score: number; raw?: number };
 type Distribution = DamageRankStats & { readonly top1?: number };
-export type ArkPanelStats = { readonly artifact?: Distribution; readonly damage?: Distribution; readonly positions?: { damage?: ArkPosition; artifact?: ArkPosition } };
-export const arkPanelHeight = 278;
+export type ArkPanelStats = { readonly artifact?: Distribution; readonly artifactSimulated?: boolean; readonly damage?: Distribution; readonly positions?: { damage?: ArkPosition; artifact?: ArkPosition } };
+export const arkPanelHeight = 310;
 export function readArkPanelStats(payload: unknown): ArkPanelStats | undefined {
   const pair = Array.isArray(payload) ? payload : [undefined, payload];
   const artifact = readRankStatsPayload(pair[0]);
@@ -67,6 +67,16 @@ export function arkCalculationSnapshot(profile: Record<string, unknown>) {
   };
   return clean(profile, 0) as Record<string, unknown>;
 }
+export function arkRankCalculationSnapshot(game: "gs" | "sr", id: number, profile: Record<string, unknown>) {
+  const data = arkCalculationSnapshot(profile);
+  if (game === "sr" && id === 1511 && Number(data.id) === id && data.artis && typeof data.artis === "object") {
+    const artis = data.artis as Record<string, { mainId?: unknown }>;
+    // Request-only approximation authorized by the user; never change saved gear.
+    if (artis[5]) artis[5].mainId = 3;
+    if (artis[6]) artis[6].mainId = 5;
+  }
+  return data;
+}
 export async function readLocalArkPanelPosition(stats: ArkPanelStats, game: "gs" | "sr", id: number, profile: Record<string, unknown>, transport: RankStatsTransport = fetch): Promise<ArkPanelStats> {
   const data = arkCalculationSnapshot(profile);
   if (Number(data.id) !== id || !data.weapon || !data.artis) return stats;
@@ -74,14 +84,20 @@ export async function readLocalArkPanelPosition(stats: ArkPanelStats, game: "gs"
   let entry = positionCache.get(key);
   if (!entry || entry.until < Date.now()) {
     if (positionCache.size >= 128) positionCache.delete(positionCache.keys().next().value!);
-    entry = { until: Date.now() + 60_000, task: postArkQuery("rank/data", { id, uid: "999999999", update: 0, query: "all", data }, AbortSignal.timeout(4_000), transport).then(result => {
+    entry = { until: Date.now() + 60_000, task: postArkQuery("rank/data", { id, uid: "999999999", update: 0, query: "all", data }, AbortSignal.timeout(4_000), transport).then(async result => {
       if (!("payload" in result)) return;
       const rows = Array.isArray(result.payload) ? result.payload : [result.payload];
-      return { damage: readArkPosition(rows[0]), artifact: readArkPosition(rows[1]) };
+      let artifact = readArkPosition(rows[1]);
+      if (game === "sr" && id === 1511) {
+        // Keep the actual equipment damage result; replace only the gear ranking.
+        const simulated = await postArkQuery("rank/data", { id, uid: "999999999", update: 0, query: "all", data: arkRankCalculationSnapshot(game, id, profile) }, AbortSignal.timeout(4_000), transport);
+        artifact = "payload" in simulated && Array.isArray(simulated.payload) ? readArkPosition(simulated.payload[1]) : undefined;
+      }
+      return { damage: readArkPosition(rows[0]), artifact };
     }).catch(() => undefined) };
     positionCache.set(key, entry);
   }
-  return { ...stats, positions: await entry.task };
+  return { ...stats, ...(game === "sr" && id === 1511 ? { artifactSimulated: true } : {}), positions: await entry.task };
 }
 
 export function drawArkPanelStats(c: Context, stats: ArkPanelStats, game: "gs" | "sr", x: number, y: number, width: number) {
@@ -97,7 +113,7 @@ export function drawArkPanelStats(c: Context, stats: ArkPanelStats, game: "gs" |
     const left = x + i * half;
     label(title, left + 14, y + 47, 13, "#d3bc8e");
     if (!row) continue;
-    label(row.title, left + 14, y + 61, 9, "#aaa", half - 28);
+    label(i === 1 ? t("ark-panel.artifact-score") : row.title, left + 14, y + 61, 9, "#aaa", half - 28);
     const chart = { x: left + 42, y: y + 73, w: half - 60, h: 105 };
     const position = i === 0 ? stats.positions?.damage : stats.positions?.artifact;
     const top1 = row.top1;
@@ -128,6 +144,17 @@ export function drawArkPanelStats(c: Context, stats: ArkPanelStats, game: "gs" |
       label(pointScore.toFixed(2), Math.max(chart.x, Math.min(px - 18, chart.x + chart.w - 45)), Math.max(chart.y + 10, py - 7), 11, "#fff");
       label(t("ark-panel.position", { rank: position.rank, percent: position.percent.toFixed(2) }), left + 14, y + 246, 11, "#ffb3b9", half - 28);
     } else label(t("ark-panel.unranked"), left + 14, y + 246, 11, "#aaa", half - 28);
+    if (i === 1 && stats.artifactSimulated) {
+      c.font = `9px ${builtinFontFallback}`;
+      let line = "", lineIndex = 0;
+      for (const character of t("ark-panel.artifact-simulated-note")) {
+        if (line && c.measureText(line + character).width > half - 28) {
+          label(line, left + 14, y + 263 + lineIndex++ * 12, 9, "#bbb", half - 28); line = "";
+        }
+        line += character;
+      }
+      if (line) label(line, left + 14, y + 263 + lineIndex * 12, 9, "#bbb", half - 28);
+    }
     for (const tick of [0, 50, 100]) label(String(tick), chart.x + tick / 100 * chart.w - 5, y + 192, 10, "#bbb");
     label(t("ark-panel.percentile"), left + half - 58, y + 206, 10, "#aaa");
     label(t("ark-panel.samples", { count: row.total.toLocaleString("zh-CN") }), left + 14, y + 224, 11, "#bbb");
