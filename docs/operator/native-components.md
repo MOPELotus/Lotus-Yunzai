@@ -2,6 +2,8 @@
 
 本文档说明项目原生依赖的 CPU 要求、检测与本机构建判断流程、各组件实际支持边界，以及私有构建缓存 `data/native-build` 的维护方式。
 
+运行期业务出图默认使用 auto 模式，优先尝试硬件 GPU；当 Vulkan 不可用时，会自动切换至 Skia CPU 渲染（CPU 模式下出图可能较慢）。低画质选项仅控制输出倍率，并非渲染后端开关；若显式指定为 gpu，则仍会严格使用 GPU 而不进行回退。
+
 ## 总体前提
 
 - 运行时要求：项目锁定 `bun@1.4.4`。官方 x64 运行时最低要求 CPU 支持 `SSE4.2`（Nehalem 及以上），不要求 `AVX`；官方现行仅提供统一 x64 安装包，`baseline` 别名并非额外部署步骤（参见 [Bun CPU 要求](https://bun.sh/docs/installation/#cpu-requirements)）。无 `SSE4.2` 的更老 CPU（如单组件探针使用的 Conroe 模型）不受整项目运行支持。

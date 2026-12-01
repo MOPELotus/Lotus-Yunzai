@@ -40,6 +40,14 @@ export interface PngRender {
 
 class BackendError extends Error {}
 
+// Stable diagnostics only: native errors may contain paths or request details.
+export function imageRenderFailureCategory(error: unknown): "backend" | "size-limit" | "aborted" | "drawing" {
+  if (error instanceof BackendError) return "backend";
+  if (error instanceof ImageSizeLimitError) return "size-limit";
+  if (error instanceof Error && error.name === "AbortError") return "aborted";
+  return "drawing";
+}
+
 function checkEngine(canvas: Canvas, mode: "gpu" | "cpu"): EngineDetails {
   const engine = canvas.engine;
   if (mode === "gpu" &&
@@ -214,7 +222,7 @@ export async function renderPng(width: number, height: number, draw: Draw, mode:
   if (footer && config.text) {
     prepareBuiltinFonts();
     const metrics = new Canvas(1, 1);
-    metrics.gpu = mode !== "cpu";
+    metrics.gpu = false;
     const logicalWidth = width / renderScale;
     const layout = layoutImageFooter(metrics.getContext("2d"), logicalWidth, config);
     completeHeight += Math.ceil((layout.height + 4) * renderScale);

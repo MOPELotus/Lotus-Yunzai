@@ -20,5 +20,5 @@ export function renderRemoteStatusCard(paired: boolean, enabled: boolean) {
         drawInfoText(ctx, guide, x + 16, y + 100, { size: 16, leading: 26, color: infoCardColors.muted });
       },
     };
-  }, { mode: "gpu", scale: nativeImageRasterScale() });
+  }, { mode: "auto", scale: nativeImageRasterScale() });
 }
