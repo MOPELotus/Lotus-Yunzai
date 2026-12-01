@@ -4,7 +4,7 @@ const $t = createTextTranslator("core", messageCatalog.messages);
 import { gameCommandProfileId, MAX_PROFILE_ID, ProfileError, type createProfileStore } from "@lotus-yunzai/account";
 import { previewRedeemIdentity } from "@lotus-yunzai/hoyo-client/redeem-submit";
 import { lockFile } from "./file-lock.ts";
-import { postArkQuery, type RankStatsTransport } from "./rank-statistics.ts";
+import { postArkQuery, readArkRank, type RankStatsTransport } from "./rank-statistics.ts";
 
 type Game = "gs" | "sr";
 type ProfileStore = Pick<ReturnType<typeof createProfileStore>, "requestSelectedContext">;
@@ -77,9 +77,9 @@ function readRanking(payload: unknown, gameName: string, uid: string, characters
     if (!row || (row.id !== undefined && String(row.id) !== id)) { unknown++; continue; }
     if (row.retcode === 101 || row.retcode === 102) { missing++; continue; }
     if (row.retcode === 104 || row.retcode === 201) { unknown++; limited = true; continue; }
-    const rank = number(row.rank);
+    const rank = readArkRank(row.rank);
     const score = number(row.score);
-    if (row.retcode !== 100 || typeof rank !== "number" || !Number.isSafeInteger(rank) || rank < 1 ||
+    if (row.retcode !== 100 || rank === undefined ||
         typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > Number.MAX_SAFE_INTEGER) {
       unknown++;
       continue;

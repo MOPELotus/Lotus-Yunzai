@@ -17,6 +17,15 @@ const messages: Readonly<Record<number, string>> = {
   201: $t("lib.rank-statistics.text_57fe768b35"),
 };
 
+export function readArkRank(value: unknown): number | string | undefined {
+  if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  if (typeof value !== "string") return;
+  if (/^[1-9]\d{0,12}$/.test(value)) return Number(value);
+  const match = /^([1-9]\d{0,12})\s*\/\s*([1-9]\d{0,12})$/.exec(value);
+  if (!match || Number(match[1]) > Number(match[2])) return;
+  return `${match[1]} / ${match[2]}`;
+}
+
 export type DamageRankStats = {
   readonly title: string;
   readonly total: number;
@@ -145,7 +154,7 @@ export function matchPublicDamageRank(message: string, game: RankGame) {
 }
 
 export async function fetchPublicDamageRank(uid: string, id: number, signal: AbortSignal,
-  transport: RankStatsTransport = fetch): Promise<{ readonly rank: number; readonly score: number } | { readonly message: string }> {
+  transport: RankStatsTransport = fetch): Promise<{ readonly rank: number | string; readonly score: number } | { readonly message: string }> {
   if (!uidPattern.test(uid) || !Number.isSafeInteger(id) || id < 1) return { message: $t("lib.rank-statistics.text_85ba4f5751") };
   const result = await postArkQuery("rank/data", { uid, id, update: 0 }, signal, transport);
   if ("message" in result) return result;
@@ -155,7 +164,7 @@ export async function fetchPublicDamageRank(uid: string, id: number, signal: Abo
     return { message: code === 102 ? $t("lib.rank-statistics.text_d7c3dc23dc") :
       typeof code === "number" && messages[code] ? messages[code]! : $t("lib.rank-statistics.text_1ba99e337c") };
   }
-  const rank = sampleCount(row.rank);
+  const rank = readArkRank(row.rank);
   const amount = score(row.score);
   return rank && amount !== undefined ? { rank, score: amount } : { message: $t("lib.rank-statistics.text_5ff203d38f") };
 }

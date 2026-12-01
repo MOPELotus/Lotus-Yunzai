@@ -328,7 +328,9 @@
     "ark-panel.artifacts": "圣遗物排名",
     "ark-panel.relics": "遗器排名",
     "ark-panel.samples": "样本量：{count}",
-    "ark-panel.percentile": "百分位"
+    "ark-panel.percentile": "百分位",
+    "ark-panel.position": "全服名次 {rank}（前 {percent}%）",
+    "ark-panel.unranked": "暂未取得当前面板排名"
   },
   "parameters": {
     "checkin-receipt-card.text_458830452d": {
@@ -559,6 +561,10 @@
     },
     "ark-panel.samples": {
       "count": "Ark该角色排名统计的样本总数"
+    },
+    "ark-panel.position": {
+      "rank": "当前面板配装在全服同类排行中的名次与总样本数",
+      "percent": "当前面板配装在全服同类样本中所处的前百分比"
     }
   }
 }

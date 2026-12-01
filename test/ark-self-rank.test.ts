@@ -64,7 +64,7 @@ test("实际读原铁本人档与本地面板，外发仅该游戏 UID 和实存
       const body = JSON.parse(init.body as string);
       calls.push(body);
       const rank = body.ids.map((_id: string, index: number) => index === 0
-        ? { retcode: 100, rank: 25, score: 98.123 } : { retcode: 102 });
+        ? { retcode: 100, rank: "25 / 100", score: 98.123 } : { retcode: 102 });
       return Response.json({ retcode: 100, rank });
     } });
     const gs = matchArkSelfRank("#原神总排名 档案2 确认")!;
@@ -77,9 +77,9 @@ test("实际读原铁本人档与本地面板，外发仅该游戏 UID 和实存
     expect(await run(gs, { ...privateFriend, user: 43 })).toContain("请先登录档案 2");
     expect(await run(matchArkSelfRank(`#星铁总排名${gsUid} 档案2 确认`)!, privateFriend)).toContain("与所选档案的本人星铁角色不一致");
     expect(calls).toEqual([]);
-    expect(await run(gs, privateFriend)).toBe(`UID ${gsUid} 的原神全服排名\n胡桃全服伤害排名为 25，伤害评分 98.12`);
-    expect(await run({ ...sr, uid: srUid }, privateFriend)).toBe(`UID ${srUid} 的星铁全服排名\n三月七全服伤害排名为 25，伤害评分 98.12\n1 个角色暂无排名。`);
-    expect(await run(gs, { ...privateFriend, privateFriend: false })).toBe(`UID ${gsUid} 的原神全服排名\n胡桃全服伤害排名为 25，伤害评分 98.12`);
+    expect(await run(gs, privateFriend)).toBe(`UID ${gsUid} 的原神全服排名\n胡桃全服伤害排名为 25 / 100，伤害评分 98.12`);
+    expect(await run({ ...sr, uid: srUid }, privateFriend)).toBe(`UID ${srUid} 的星铁全服排名\n三月七全服伤害排名为 25 / 100，伤害评分 98.12\n1 个角色暂无排名。`);
+    expect(await run(gs, { ...privateFriend, privateFriend: false })).toBe(`UID ${gsUid} 的原神全服排名\n胡桃全服伤害排名为 25 / 100，伤害评分 98.12`);
     expect(calls).toEqual([
       { uid: gsUid, type: "gs", ids: ["10000046"], version: "2.1.0" },
       { uid: srUid, type: "sr", ids: ["1001", "1102"], version: "2.1.0" },
