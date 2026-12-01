@@ -124,5 +124,12 @@
     "sha256": "946e3444a7721b4cd3df36c376630934931549a153e86b0979abefe2c3e54540",
     "size": 58865882,
     "url": "https://huggingface.co/VeyraAgent/cf-solver-models/resolve/0257291b5110eeab7d13cab98907ab1347559e22/models/siamese.onnx"
+  },
+  {
+    "id": "nine-pic",
+    "file": "nine-pic.onnx",
+    "size": 45083455,
+    "sha256": "5ee79f693144a2c66bfd08fe4bb0c1e71bda04522c6a2cb68c6c0bedb13aa1c2",
+    "url": "https://raw.githubusercontent.com/gfriendyelin/captcha-tools-go/198c56126b25ece3fc1ed784c3f4d6c645cbaaea/model/nine-pic/model.onnx"
   }
 ]

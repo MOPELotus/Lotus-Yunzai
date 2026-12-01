@@ -20,6 +20,7 @@ const localErrorCodes = new Set([
   'invalid_answer', 'invalid_v', 'verification_failed', 'answer_type_mismatch', 'invalid_grid',
   'invalid_resource_url', 'proof_identity_mismatch', 'protocol_key_updated', 'unsupported_build',
   'upstream_http_error', 'rate_limited',
+  'recognition_low_confidence', 'invalid_nine_pic_input', 'invalid_nine_pic_output',
 ]);
 function safeErrorCode(error: unknown): string | undefined {
   if (error instanceof CaptchaError && localErrorCodes.has(error.code)) return error.code;

@@ -186,7 +186,7 @@
       "version": "261028",
       "model_size": "t",
       "arch": "LibreYOLO9t",
-      "description": "wulu007/geetest-bypass \u516c\u5f00\u6743\u91cd | Geetest v4 word\uff08\u6587\u5b57\u70b9\u9009\uff09+ phrase\uff08\u77ed\u8bed\u70b9\u9009\uff09\u901a\u7528\u5355\u5b57\u5b9a\u4f4d\u6a21\u578b\uff08LibreYOLO9t\uff0c\u5355\u7c7b target\uff0c320 \u8f93\u5165\uff0c\u8f93\u51fa\u89d2\u70b9\u683c\u5f0f xyxy\uff09\u3002\u6743\u91cd\u53d1\u5e03\u5730\u5740\uff1ahttps://huggingface.co/wulu007/gt \uff1b\u6e90\u7801\u4ed3\u5e93\uff1ahttps://github.com/wulu007/geetest-bypass \u3002\u672c\u6743\u91cd\u4e3a\u516c\u5f00\u6743\u91cd\uff0c\u4ec5\u4f9b\u5b66\u4e60\u3001\u7814\u7a76\u4e0e\u6280\u672f\u4ea4\u6d41\u4f7f\u7528\uff0c\u7981\u6b62\u4efb\u4f55\u975e\u6cd5\u7528\u9014\uff1b\u8f6c\u8f7d\u3001\u5f15\u7528\u6216\u4e8c\u6b21\u5206\u53d1\u8bf7\u6ce8\u660e\u4f5c\u8005 wulu007 \u4e0e\u4e0a\u8ff0\u6765\u6e90\u3002\u8bf7\u52ff\u5c06\u5176\u7528\u4e8e\u4efb\u4f55\u8fdd\u53cd\u5f53\u5730\u6cd5\u5f8b\u6cd5\u89c4\u6216\u5e73\u53f0\u670d\u52a1\u6761\u6b3e\u7684\u7528\u9014\uff1b\u6743\u91cd\u6309\"\u73b0\u72b6\"\u63d0\u4f9b\uff0c\u4e0d\u9644\u5e26\u4efb\u4f55\u660e\u793a\u6216\u6697\u793a\u7684\u62c5\u4fdd\uff0c\u4e00\u5207\u4f7f\u7528\u98ce\u9669\u4e0e\u540e\u679c\u7531\u4f7f\u7528\u8005\u81ea\u884c\u627f\u62c5\u3002 | Public weights for study and research only. Illegal use is prohibited. Weights: https://huggingface.co/wulu007/gt ; Code: https://github.com/wulu007/geetest-bypass . Provided AS-IS, without warranty of any kind.",
+      "description": "wulu007/geetest-bypass 公开权重 | Geetest v4 word（文字点选）+ phrase（短语点选）通用单字定位模型（LibreYOLO9t，单类 target，320 输入，输出角点格式 xyxy）。权重发布地址：https://huggingface.co/wulu007/gt ；源码仓库：https://github.com/wulu007/geetest-bypass 。本权重为公开权重，仅供学习、研究与技术交流使用，禁止任何非法用途；转载、引用或二次分发请注明作者 wulu007 与上述来源。请勿将其用于任何违反当地法律法规或平台服务条款的用途；权重按\"现状\"提供，不附带任何明示或暗示的担保，一切使用风险与后果由使用者自行承担。 | Public weights for study and research only. Illegal use is prohibited. Weights: https://huggingface.co/wulu007/gt ; Code: https://github.com/wulu007/geetest-bypass . Provided AS-IS, without warranty of any kind.",
       "schema_version": "1.0",
       "license": "MIT",
       "targets": "word,phrase"
@@ -207,7 +207,7 @@
     "custom": {
       "ultralytics_version": "8.4.177",
       "end2end": "False",
-      "description": "wulu007/geetest-bypass \u516c\u5f00\u6743\u91cd | Geetest v4 phrase\uff08\u77ed\u8bed\u70b9\u9009\uff09\u9a8c\u8bc1\u7801\u5355\u5b57\u68c0\u6d4b\u6a21\u578b\uff08YOLO26n\uff0c\u5355\u7c7b target\uff09\u3002\u6743\u91cd\u53d1\u5e03\u5730\u5740\uff1ahttps://huggingface.co/wulu007/gt \uff1b\u6e90\u7801\u4ed3\u5e93\uff1ahttps://github.com/wulu007/geetest-bypass \u3002\u672c\u6743\u91cd\u4e3a\u516c\u5f00\u6743\u91cd\uff0c\u4ec5\u4f9b\u5b66\u4e60\u3001\u7814\u7a76\u4e0e\u6280\u672f\u4ea4\u6d41\u4f7f\u7528\uff0c\u7981\u6b62\u4efb\u4f55\u975e\u6cd5\u7528\u9014\uff1b\u8f6c\u8f7d\u3001\u5f15\u7528\u6216\u4e8c\u6b21\u5206\u53d1\u8bf7\u6ce8\u660e\u4f5c\u8005 wulu007 \u4e0e\u4e0a\u8ff0\u6765\u6e90\u3002\u8bf7\u52ff\u5c06\u5176\u7528\u4e8e\u4efb\u4f55\u8fdd\u53cd\u5f53\u5730\u6cd5\u5f8b\u6cd5\u89c4\u6216\u5e73\u53f0\u670d\u52a1\u6761\u6b3e\u7684\u7528\u9014\uff1b\u6743\u91cd\u6309\"\u73b0\u72b6\"\u63d0\u4f9b\uff0c\u4e0d\u9644\u5e26\u4efb\u4f55\u660e\u793a\u6216\u6697\u793a\u7684\u62c5\u4fdd\uff0c\u4e00\u5207\u4f7f\u7528\u98ce\u9669\u4e0e\u540e\u679c\u7531\u4f7f\u7528\u8005\u81ea\u884c\u627f\u62c5\u3002 | Public weights for study and research only. Illegal use is prohibited. Weights: https://huggingface.co/wulu007/gt ; Code: https://github.com/wulu007/geetest-bypass . Provided AS-IS, without warranty of any kind.",
+      "description": "wulu007/geetest-bypass 公开权重 | Geetest v4 phrase（短语点选）验证码单字检测模型（YOLO26n，单类 target）。权重发布地址：https://huggingface.co/wulu007/gt ；源码仓库：https://github.com/wulu007/geetest-bypass 。本权重为公开权重，仅供学习、研究与技术交流使用，禁止任何非法用途；转载、引用或二次分发请注明作者 wulu007 与上述来源。请勿将其用于任何违反当地法律法规或平台服务条款的用途；权重按\"现状\"提供，不附带任何明示或暗示的担保，一切使用风险与后果由使用者自行承担。 | Public weights for study and research only. Illegal use is prohibited. Weights: https://huggingface.co/wulu007/gt ; Code: https://github.com/wulu007/geetest-bypass . Provided AS-IS, without warranty of any kind.",
       "repo_weights": "https://huggingface.co/wulu007/gt",
       "channels": "3",
       "author": "wulu007",
@@ -293,6 +293,20 @@
           3,
           96,
           96
+        ]
+      }
+    ]
+  },
+  "nine-pic": {
+    "custom": {},
+    "inputs": [
+      {
+        "name": "input.1",
+        "shape": [
+          9,
+          3,
+          224,
+          224
         ]
       }
     ]

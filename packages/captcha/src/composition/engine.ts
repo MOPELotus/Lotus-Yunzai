@@ -7,6 +7,7 @@ import { HttpClient } from '../infrastructure/http.ts'
 import { ModelPool } from '../infrastructure/models.ts'
 import { GridClassifier, GridMatcher } from '../solvers/grid.ts'
 import { GridSemanticRecovery } from '../solvers/grid-recovery.ts'
+import { NinePicGridSolver, NinePicPredictor } from '../solvers/nine-pic.ts'
 import { EmbeddedClickSolver } from '../solvers/embedded-adapter.ts'
 import { BoardSolver, SilentSolver } from '../solvers/board.ts'
 import { SlideSolver } from '../solvers/slide.ts'
@@ -34,13 +35,14 @@ export function createEngine(
   ])
     protocols.register(protocol)
   const solvers = new SolverRegistry()
+  const ninePic = new NinePicPredictor(models)
   const builtins: Solver[] = [
     new SilentSolver(),
     new BoardSolver(),
     new SlideSolver(),
     new SvgSolver(),
     new GridMatcher(models),
-    new GridSemanticRecovery(models),
+    new NinePicGridSolver(new GridSemanticRecovery(models), (puzzle, context) => ninePic.predict(puzzle, context)),
     new GridClassifier(models, { emptyFallback: true }),
     new GridClassifier(models),
     new EmbeddedClickSolver(models, 'embedded-pairs'),

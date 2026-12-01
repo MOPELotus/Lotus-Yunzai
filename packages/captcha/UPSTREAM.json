@@ -83,6 +83,23 @@
       "license": "MIT",
       "originalAuthor": "wulu007",
       "licenseFile": "third_party/wulu-geetest-bypass/LICENSE"
+    },
+    {
+      "repository": "https://github.com/gfriendyelin/captcha-tools-go",
+      "commit": "198c56126b25ece3fc1ed784c3f4d6c645cbaaea",
+      "implementationCommit": "d1bd678d5b0e3f7b03e36e8e99c23664ac939a62",
+      "license": "NSL-1.0",
+      "licenseFile": "third_party/captcha-tools-go/LICENSE",
+      "scope": "v3-nine-pic-classification-confidence-gates",
+      "adaptedFiles": [
+        "src/solvers/nine-pic.ts",
+        "src/composition/engine.ts",
+        "src/application/engine.ts"
+      ],
+      "resources": [
+        "resources/nine-pic-hints/SOURCES.json",
+        "resources/models.json"
+      ]
     }
   ]
 }

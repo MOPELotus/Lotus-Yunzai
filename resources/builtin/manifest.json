@@ -18,13 +18,468 @@
     },
     {
       "path": "packages/captcha/resources/model-metadata.json",
-      "bytes": 8946,
-      "sha256": "6ffd23fe9f85c6d68814c6f23723f3ac07aa41c48b49e763d7033d5b86387fa9"
+      "bytes": 8129,
+      "sha256": "d86c58413f4f883c043a27b9ee86ee501ad4ddf714b3ef47db2887af7d5dff06"
     },
     {
       "path": "packages/captcha/resources/models.json",
-      "bytes": 5273,
-      "sha256": "af8816eb489d9a418ec55d9a4fd94953658506dcde60803508a92335a0a961c8"
+      "bytes": 5581,
+      "sha256": "0893c00083e15e2bd35799e7ef90ba11cb873e8ff0c1493ab26ceec569f65dd4"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/SOURCES.json",
+      "bytes": 12055,
+      "sha256": "7ee46de541d5c99e5ae4747fe5899d032a81de7ad7b687a9718f238b4a8a7c44"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_0.jpg",
+      "bytes": 1420,
+      "sha256": "90cbb2b64e173761df4079b05f05adb59b6b27a1ee30466aa7b3fbbe1244c7e2"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_1.jpg",
+      "bytes": 1506,
+      "sha256": "534bfc73a0b8161949e5ebe33b5ac5e3d2784cc49b2c5baf89f145f6283be5e1"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_10.jpg",
+      "bytes": 1350,
+      "sha256": "10786c2dbb3c9cecc941c84f03440fba0c89661a68a6e388627a8dad5c400168"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_11.jpg",
+      "bytes": 1328,
+      "sha256": "3aeec3224c21c784324d3ebd5e50b06dbdea831c6982979e5041a9b7bcc8f431"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_12.jpg",
+      "bytes": 1454,
+      "sha256": "b77f07d9ed7f4b65c131a35fa4fbac3c41406b3017a496749ba7b95961ec9b28"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_13.jpg",
+      "bytes": 1664,
+      "sha256": "47fa146a8b5b1ab78b00485b2d661eb8f5c15d0f5bb2589745e3235a9a222b0f"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_14.jpg",
+      "bytes": 1589,
+      "sha256": "84a2508ee3384d3b82fc49505ea14d26fdb2989fd1066ed216a53e9992dfdc6e"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_15.jpg",
+      "bytes": 1092,
+      "sha256": "36e4753f6065e5e13127839a6840d0aaf470689902b0d80d24ee98548241b484"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_16.jpg",
+      "bytes": 1373,
+      "sha256": "769a51b4e19d6e9730def586482525094b378efb03482b94856f107cac2aab02"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_17.jpg",
+      "bytes": 1396,
+      "sha256": "69ca8937cb29c0d69a7f9a79431d61db38cda49593c4a711c5139ee26dcfbc47"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_18.jpg",
+      "bytes": 1190,
+      "sha256": "24caa0e8fd7e72923fcc850b35bc8767cd3e8638553bb6b45b9d0b33f05c2ffa"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_19.jpg",
+      "bytes": 1301,
+      "sha256": "b7962a41b2ec2a205a3febf792b3a9bd7842c7f40012e2cf61ce80ccb2e29b95"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_2.jpg",
+      "bytes": 1467,
+      "sha256": "25407388a7ea0fe9da4ebf051af4c790540589c1ccebf6512acc5cccbc291ad8"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_20.jpg",
+      "bytes": 1476,
+      "sha256": "544d80645716c69e27be5c13155166a0f1cbed52af4e6f4925789d3688fb69c4"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_21.jpg",
+      "bytes": 1264,
+      "sha256": "bacb2621f2f0f8c0631676be84ec890b6909a925a0a5c15484303f8a60afea10"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_22.jpg",
+      "bytes": 1385,
+      "sha256": "81c6958ddf6d4ddde186c4017cce105f5de3aeef5946b9b1afbbb071b8a3a00d"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_23.jpg",
+      "bytes": 1455,
+      "sha256": "f9400f850a7ffab4100e5ff69ae2b4447d79c2bc17107a859b8c593f3cb08e2c"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_24.jpg",
+      "bytes": 1278,
+      "sha256": "fdbc92863d2928132219845c9f1014ee187216a6bac9361b586a56aa3096cbf8"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_25.jpg",
+      "bytes": 1219,
+      "sha256": "01d080c655f2472eeb6e11faf6a7f311b65ea8abf499c8716ec6b10938d3ad26"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_26.jpg",
+      "bytes": 1498,
+      "sha256": "f0e2919de857d85ecf841d560588f691c28d172bfe4bce6667417f2da23d8b98"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_27.jpg",
+      "bytes": 1438,
+      "sha256": "37234d1de9fc8e08fdd4be8feee651380f2a215779ac27420e09983cbc585eac"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_28.jpg",
+      "bytes": 1512,
+      "sha256": "5b1d75e3be5d955e76fd2f6c0a09af818617943dd177940c160f06d651b87ff4"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_29.jpg",
+      "bytes": 1337,
+      "sha256": "f264c569cd816340aa79ae89b1c3b7f90d2aa2a2dee53f7e90d32a506db3d963"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_3.jpg",
+      "bytes": 1273,
+      "sha256": "48691f74259978cb1d2a24b79dcca9feaf560969102f471c6848f7f621e0ef40"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_30.jpg",
+      "bytes": 1269,
+      "sha256": "f52030f27defcdc09f862be8c1e966f3da71f4500f414beb4b13e430fb249991"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_31.jpg",
+      "bytes": 1452,
+      "sha256": "abd6126501cb8786604b733926129bb90e95a074aa819f86a39c8dbbc6f326af"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_32.jpg",
+      "bytes": 1299,
+      "sha256": "4dd40833fcbdbe88f02b34dbb5073e48c101ab93999f1e3d9d9b2b74dd4f8003"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_33.jpg",
+      "bytes": 1412,
+      "sha256": "d5bb07afdf5e35c74060f629cab76a6937dceb1a2a7db504e9e78765ead44d92"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_34.jpg",
+      "bytes": 1500,
+      "sha256": "ca8060b81abbecc44a62ee787d4f1de547ebcf4cf3b6557bcfec3cad26a356ad"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_35.jpg",
+      "bytes": 1499,
+      "sha256": "a0eba7824fa54c4e523c882439f0e4968d89385672511f54fcc5ca8d84f379b3"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_36.jpg",
+      "bytes": 1579,
+      "sha256": "45d653d5a525e02031d15bea0c4627cf826be6aab3df2a563aa8affe9635af9f"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_37.jpg",
+      "bytes": 1820,
+      "sha256": "ccc73eb4fa709ed9fe0bcb9e76c6eceeb9abd6133e35707d7c00e372e3a97c19"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_38.jpg",
+      "bytes": 1433,
+      "sha256": "d8e1a0cbbccb74cccb8c392f4949b3e216f86226e50902b560180b246541633a"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_39.jpg",
+      "bytes": 1517,
+      "sha256": "d5c914ee23af81aa392e0212bf846d39597a78efd39b4a6a6de232a9823a7f98"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_4.jpg",
+      "bytes": 1538,
+      "sha256": "a26c46df2020ab2e4380b089d6e05ddb37fa680605922c370f41a43de6393b41"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_40.jpg",
+      "bytes": 1084,
+      "sha256": "ffe0e5fbd3996148c93e8b533e0541c19b2cd07e12d67a1a69d5e1642dd533e4"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_41.jpg",
+      "bytes": 1228,
+      "sha256": "ed2e91007b25ab9d005d2378684fe85378a85715d51b100c1c3697e18b6de010"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_42.jpg",
+      "bytes": 1368,
+      "sha256": "4d821331e5c6cf91a403574e41c2187cf133bb5ebeb486207e642c10ee0b6e87"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_43.jpg",
+      "bytes": 1503,
+      "sha256": "9f9ad008046c6160a3a4c3d09aa4bad198c16798be3cd29b590409d00ecff4eb"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_44.jpg",
+      "bytes": 1388,
+      "sha256": "0eed3affc18c5ebc577ed46f8d7cf0dcc10eb498d83e48399ed0987e53339374"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_45.jpg",
+      "bytes": 1771,
+      "sha256": "8642fabb4c74819d44dfbe3c467a3ebabd19a8b239a61d34a5c9abc20095b9b1"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_46.jpg",
+      "bytes": 1738,
+      "sha256": "8cf100c21ed3cf8163008372327531285f44e51827a334e0a4f38bd8562a66ac"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_47.jpg",
+      "bytes": 1631,
+      "sha256": "fd6593442e8d2c39475b2a48f0979e772f30748077251454e737115b4bbebfdb"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_48.jpg",
+      "bytes": 1307,
+      "sha256": "3bb9f0ee90c6afab005549341bf94ec48f929d6d842b236fe06590d3ca6a68fd"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_49.jpg",
+      "bytes": 1401,
+      "sha256": "531d48505559c36cafd173d9e207b0e41f0e9b9e0eafb2ffb6c509c5c68e5023"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_5.jpg",
+      "bytes": 1297,
+      "sha256": "e99ab12e95438f4868aa5143d6c9875276b6641730d07174fcd4d4b42ce54cde"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_50.jpg",
+      "bytes": 1366,
+      "sha256": "52ec0858bf65400fa235ff4e37877dfb71a0370e10a6e848e245c2c1c99a3f9b"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_51.jpg",
+      "bytes": 1471,
+      "sha256": "003bbec7b62584f3667d64f402f50036af0a60bd6f9a5aa4ebd2c8dac59e1260"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_52.jpg",
+      "bytes": 1346,
+      "sha256": "6bd3bf3b764a78a81f289cc2c409c0410eeeaeaa11595aebc853f697d6448fe1"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_53.jpg",
+      "bytes": 1118,
+      "sha256": "02f4d9b8498fcce2937fd7654867f9b6cbcb5a2214e0e039b2c4a3f1190b4d24"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_54.jpg",
+      "bytes": 1090,
+      "sha256": "b224e9d1d51938cdf94756289d1cb28b7a0cabf4f4a90a1b12d929a844497593"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_55.jpg",
+      "bytes": 948,
+      "sha256": "41cccde42be166cdf89c261618bb11a9414090fa1eee6848a153749f4cfeee44"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_56.jpg",
+      "bytes": 1552,
+      "sha256": "8b55287d931f3e899a4cb10de86d9313270170ada67eea154e030fe7b7250fa1"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_57.jpg",
+      "bytes": 1447,
+      "sha256": "58381605325a26243c78400802118e00657f059f614702d9ed7492f847004575"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_58.jpg",
+      "bytes": 1511,
+      "sha256": "d91567c1ce475f316676ec70c28ce3f7247f94a2ab3ea2f1528d44279e84458f"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_59.jpg",
+      "bytes": 1289,
+      "sha256": "a8b29cea3c69c366576a8eee95ea15e23c72f00f0759a024a4056c579d66a7e7"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_6.jpg",
+      "bytes": 1427,
+      "sha256": "870f28b374583e42fe3fa440205779e71b6388cc734068cb8aa1f22907c064c8"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_60.jpg",
+      "bytes": 1100,
+      "sha256": "5ceb7845b75e0c1f7a6ace23a3064d47e2857cc7f6db8a2a2e25ec5b2b9e17bc"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_61.jpg",
+      "bytes": 1332,
+      "sha256": "ffe5cc548a52404de6ffa15ede6184fa42b568e9a72b6cf666ad68cce567370f"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_62.jpg",
+      "bytes": 1491,
+      "sha256": "9b4e9e0ba3bcea47dba8b917093e15dd511141efebdcc446f1641cc41f2b4084"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_63.jpg",
+      "bytes": 1638,
+      "sha256": "de5ccacd8df99cba38a461550563f42f3dc4f80adf1bd8121dc9bf7fb36b5bc9"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_64.jpg",
+      "bytes": 1646,
+      "sha256": "2880ea2756b6e528d35c571e9259045c023e65ce6bd4b74ed8dd4e80e96aa8a5"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_65.jpg",
+      "bytes": 1352,
+      "sha256": "f4983b85c3d4b92af7a41f8ea883ee0bf52e7ca2afd35923687987c96771ed09"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_66.jpg",
+      "bytes": 1321,
+      "sha256": "4124a0921c0dae9a1b7a0a2fd9c3755a97f6db84694b8bf13fdfaa41b04e57d8"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_67.jpg",
+      "bytes": 1282,
+      "sha256": "fb6ceab20eab91b7e79b3facf3ea6cddef34ea2804ba2725043395d3857a81a2"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_68.jpg",
+      "bytes": 1234,
+      "sha256": "6fd5db7d7f8f3bfede376332be679dffb29ceae14c18325f40556f3dc84f82b3"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_69.jpg",
+      "bytes": 1301,
+      "sha256": "4e097fbfc193aeec522e2499208a0c57ea52a463a9b00e3cfc6cc67f15618d52"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_7.jpg",
+      "bytes": 1656,
+      "sha256": "96aac0c753eae1c07bcd305249b031fa7f599dc8311eb92766bcc23cdbf18ec5"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_70.jpg",
+      "bytes": 1505,
+      "sha256": "1a21fcdd8e5c7eac1cfd0ee0ef38046dc3c8cbee21f07c53f6a20920d2db1929"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_71.jpg",
+      "bytes": 1092,
+      "sha256": "8cae5961d4b5f8813d12a34f68a1fe6532294689a7ac82530a3a540a06b6b6af"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_72.jpg",
+      "bytes": 1384,
+      "sha256": "be89a5e3db5317813cb3f35a95920f6d8e3ee12191e38c548601608cb7388724"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_73.jpg",
+      "bytes": 1264,
+      "sha256": "ddbcd8694f537d2edc24f1cf2224c2ed692799e8c885d09073a27766051b5f4f"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_74.jpg",
+      "bytes": 1698,
+      "sha256": "6a0e506fe9b39d7d57a7db8a8d3a754237c5700ce8bb30c375c5a6db333735b5"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_75.jpg",
+      "bytes": 1729,
+      "sha256": "997ee21f7c21e9444d8d601d56a8c00871d858cef63c6d023209c00be3c014a5"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_76.jpg",
+      "bytes": 1755,
+      "sha256": "7e1bcd84bedb09dc255813bf6dcbc69d0d22b53556e5819b2013a5a72a658aee"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_77.jpg",
+      "bytes": 1444,
+      "sha256": "9a45a3a62eca9d5873baec9a46be88c744d84ce4f212b6b83033af469afd6c74"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_78.jpg",
+      "bytes": 1163,
+      "sha256": "d705b0701bc991d310749073eb3d88aaaa5675fca0a477cf8137a044dff97601"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_79.jpg",
+      "bytes": 1601,
+      "sha256": "7e87e9911dadecf40c03fa5b9217deef3a1887c8da0a2c36d0901be89ff2125b"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_8.jpg",
+      "bytes": 1405,
+      "sha256": "70d838ec7b8f1e4df5a444adfec8e149c78844fface5397fbf74a5e4f2ef7726"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_80.jpg",
+      "bytes": 1649,
+      "sha256": "b8fd75638b1fe6a4a20e58002175bfe760479ec6f0b432d8f5dc8d70b811d082"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_81.jpg",
+      "bytes": 1635,
+      "sha256": "ea519373538fc8e00f60dc8353a7c471fa746bcc08e49f38419fafca8f7f4c9a"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_82.jpg",
+      "bytes": 1659,
+      "sha256": "0e7b81eb3b5ad4472a57745217c794fbab163fe709ac4e3428fd0068d84a0694"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_83.jpg",
+      "bytes": 1241,
+      "sha256": "409a145fa4808eda974f951eeeb3949fb51e6c5dd842fdcec077ee4442b8569c"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_84.jpg",
+      "bytes": 1477,
+      "sha256": "002f8e471c27370ec5da8e65c09ec7864e203c2a46fc5a47c4945fd97c417947"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_85.jpg",
+      "bytes": 1329,
+      "sha256": "65f92bd27d562258427e2874805201abccdd0d9905605119ce7cf329f66c510a"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_86.jpg",
+      "bytes": 1171,
+      "sha256": "9eddfa8eb8899fee75cbda57b0a693230130741b9b4edba89dca6f11a1362eca"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_87.jpg",
+      "bytes": 1333,
+      "sha256": "4f644fee1b6025f1724993a1a2a21b02ec55beb7cc70815f0ec12748f2db3101"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_88.jpg",
+      "bytes": 1734,
+      "sha256": "4be8f5c71b4c5f86fb3e58f8cfef794087cbe01ca098d215d4f9d49e522b9ecb"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_89.jpg",
+      "bytes": 1906,
+      "sha256": "2edbfb1943372d777185883aae01d0e152bfced7ade42b8d273df3289b5f246d"
+    },
+    {
+      "path": "packages/captcha/resources/nine-pic-hints/hint_9.jpg",
+      "bytes": 1745,
+      "sha256": "e66b9e258479bf8880a9ce907d7de4197fad4f617ed374ab35cfa9ad712c8cdc"
     },
     {
       "path": "packages/captcha/resources/ocr-characters.json",

@@ -34,6 +34,7 @@ export class SolveEngine {
         break
       } catch (error) {
         signal.throwIfAborted()
+        if (error instanceof CaptchaError && error.code === 'recognition_low_confidence') throw error
         last = error
       }
     }

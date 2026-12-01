@@ -124,3 +124,5 @@ production defaults.
 This project incorporates portions of gfriendyelin/captcha-tools-go (commit f7eeb37, retry logic referencing b0bcaa5), copyright (c) 2026 gfriendyelin, used under the full NSL license for the adapted request retry logic.
 
 The maintenance script scripts/update-captcha-config.mjs is derived from scripts/extract-config.mjs, copyright (c) 2026 wulu007, and is provided as an explicit MIT License exception.
+
+The nine-pic model, 90 prompt templates, and ported classification/fusion strategy originate from gfriendyelin/captcha-tools-go at commit 198c56126b25ece3fc1ed784c3f4d6c645cbaaea. These original components are licensed under NSL1.0 (not MIT), and the original LICENSE is retained. This integration is an internal Bun/TS adaptation and does not introduce any Go service or HTTP deployment.
