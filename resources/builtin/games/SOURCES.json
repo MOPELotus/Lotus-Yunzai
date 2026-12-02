@@ -41440,8 +41440,8 @@
       },
       {
         "path": "map/BangbooId2Data.json",
-        "bytes": 15422,
-        "sha256": "ad3284601592841a0bceab9fc45c01e690320b4b1d309ec34e8e194784ee759d"
+        "bytes": 15411,
+        "sha256": "8006bd489b82a7083fe3a1b38263b73763bcce02536bb27db0646de14aec5579"
       },
       {
         "path": "map/ElementData.json",
@@ -41465,8 +41465,8 @@
       },
       {
         "path": "map/PartnerId2Data.json",
-        "bytes": 295953,
-        "sha256": "edcc260e8150de1a380ead9c39bc59fd65b791cd245c46ad3feab6445d54be74"
+        "bytes": 301103,
+        "sha256": "023a5872e0f9bf83e2ff24c3f629fa8e0de0d64883ec5c34f0d7def54dbd21e2"
       },
       {
         "path": "map/Property2Name.json",
@@ -41475,13 +41475,13 @@
       },
       {
         "path": "map/SuitData.json",
-        "bytes": 15369,
-        "sha256": "cd7707e4ef02977ebeef88ca9690a6f11283a7ea42521d2e8954304a337d8493"
+        "bytes": 15400,
+        "sha256": "d1ba2d225bd6c96d13fc6d68ea1577d9d7dd35bff8d5490ed632aee294b580fd"
       },
       {
         "path": "map/WeaponId2Data.json",
-        "bytes": 977159,
-        "sha256": "9128cd25013497e859c91264dbff9e30ecdc54585291a99b5d4fdf8d658750d1"
+        "bytes": 995483,
+        "sha256": "334a9e43b1e6d7747d31f1f1b58ea29408a6a0896a34d09c33739e284f2ba7bf"
       },
       {
         "path": "monthly/collect.css",
@@ -42156,13 +42156,17 @@
       },
       {
         "path": "alias.yaml",
-        "bytes": 8230,
-        "sha256": "4bc6123e83f20e1c1dc6561f7b9fb34ca63d219d2c7ef0d50f80d64dafb590e7",
+        "bytes": 8494,
+        "sha256": "3cf8a7babc3e5e53ed0611b2213a86dce65bec1204b547fb6b853ce0380ac981",
         "sourcePath": "defSet/alias.yaml"
       }
     ],
     "patchSources": {
-      "map/SuitData.json": "https://static.nanoka.cc/zzz/3.4.12+20835659/equipment.json"
+      "map/SuitData.json": "https://github.com/ZZZure/ZZZ-Plugin/blob/f02b7727f43cc851affbbd920547c27e63cc0399/resources/map/SuitData.json",
+      "map/BangbooId2Data.json": "https://github.com/ZZZure/ZZZ-Plugin/blob/f02b7727f43cc851affbbd920547c27e63cc0399/resources/map/BangbooId2Data.json",
+      "map/PartnerId2Data.json": "https://github.com/ZZZure/ZZZ-Plugin/blob/f02b7727f43cc851affbbd920547c27e63cc0399/resources/map/PartnerId2Data.json",
+      "map/WeaponId2Data.json": "https://github.com/ZZZure/ZZZ-Plugin/blob/f02b7727f43cc851affbbd920547c27e63cc0399/resources/map/WeaponId2Data.json",
+      "alias.yaml": "https://github.com/ZZZure/ZZZ-Plugin/blob/f02b7727f43cc851affbbd920547c27e63cc0399/defSet/alias.yaml"
     }
   },
   {

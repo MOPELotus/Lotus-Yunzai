@@ -829,6 +829,12 @@
       "url": "https://static.nanoka.cc/assets/zzz/Weapon_S_Common_04.webp",
       "bytes": 42134,
       "sha256": "e83de3dc0d2305b05716901b845b098bd21e4075033eaf63844ed08b40583769"
+    },
+    {
+      "path": "role/IconRole1671.webp",
+      "url": "https://static.nanoka.cc/assets/zzz/IconRole1671.webp",
+      "bytes": 1558620,
+      "sha256": "07f866f9e518b2b38d127387b7822fc7497771de69a6e4b2ecb11dabea022fd9"
     }
   ]
 }

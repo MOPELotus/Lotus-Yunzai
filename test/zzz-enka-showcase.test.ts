@@ -147,3 +147,15 @@ test("独立公开归档按同 QQ、地区和 UID 保存，隐去旧角色，拒
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("3.4 bundled and original tables agree for Cecilia and the new W-Engine", async () => {
+  const { loadEnkaPanelTables } = await import("../plugins/zzz/enka-panel-data.ts");
+  const original = new URL("../resources/builtin/games/zzz/", import.meta.url).pathname;
+  const bundled = await loadEnkaPanelTables(undefined), full = await loadEnkaPanelTables(original);
+  expect(bundled).toBeDefined(); expect(full).toBeDefined();
+  const raw = { ...agent, Id: 1671, Weapon: { ...agent.Weapon, Id: 14167 } };
+  const avatar = formatEnkaPanel(raw, bundled!)!;
+  expect(avatar).toBeDefined(); expect(avatar.name_mi18n).toBe("塞西莉亚");
+  expect(avatar).toEqual(formatEnkaPanel(raw, full!)!);
+  expect(buildZzzPanelDetail(avatar).weapon?.id).toBe(14167);
+});
