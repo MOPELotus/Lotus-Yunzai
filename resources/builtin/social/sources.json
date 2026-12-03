@@ -1241,6 +1241,78 @@
       "originalPath": "resources/img/role/鹿野院平藏.png",
       "sha256": "5d9a17178fc73a6b21d3960b52e884b448c903808b42423bc6736285d97151ad",
       "size": 9488
+    },
+    {
+      "path": "guides/img/role/伊法.png",
+      "source": "https://gitee.com/Rrrrrrray/mora-plugin.git",
+      "revision": "0060d4a754cefe96196557db6ef3176f31ab2a2a",
+      "originalPath": "resources/img/role/伊法.png",
+      "sha256": "9119c9c869314e992159f7c0b8db676887eb925bfc2dfadaa3145ab37c0f2f00",
+      "size": 9793
+    },
+    {
+      "path": "guides/img/role/克洛琳德.png",
+      "source": "https://gitee.com/Rrrrrrray/mora-plugin.git",
+      "revision": "0060d4a754cefe96196557db6ef3176f31ab2a2a",
+      "originalPath": "resources/img/role/克洛琳德.png",
+      "sha256": "bb21b7c18d2da3390dab6581ba4e31788fa83c88ec687d740799b88f067a361b",
+      "size": 10612
+    },
+    {
+      "path": "guides/img/role/卡齐娜.png",
+      "source": "https://gitee.com/Rrrrrrray/mora-plugin.git",
+      "revision": "0060d4a754cefe96196557db6ef3176f31ab2a2a",
+      "originalPath": "resources/img/role/卡齐娜.png",
+      "sha256": "85dd3ddb0486d81e38cfcafb0a18633f8431f9302566e9febb9f5f789d2ba0dc",
+      "size": 10718
+    },
+    {
+      "path": "guides/img/role/希格雯.png",
+      "source": "https://gitee.com/Rrrrrrray/mora-plugin.git",
+      "revision": "0060d4a754cefe96196557db6ef3176f31ab2a2a",
+      "originalPath": "resources/img/role/希格雯.png",
+      "sha256": "f1ded1eaf46a8449d9c66a3f99015f3bc8419ecc721b2bcdb20b821d2d8b6fcc",
+      "size": 8672
+    },
+    {
+      "path": "guides/img/role/恰斯卡.png",
+      "source": "https://gitee.com/Rrrrrrray/mora-plugin.git",
+      "revision": "0060d4a754cefe96196557db6ef3176f31ab2a2a",
+      "originalPath": "resources/img/role/恰斯卡.png",
+      "sha256": "4597efa7e52f27a1ccc1a62e8eea70fc488df225fd2cebee4022f46d050d99b4",
+      "size": 9668
+    },
+    {
+      "path": "guides/img/role/玛拉妮.png",
+      "source": "https://gitee.com/Rrrrrrray/mora-plugin.git",
+      "revision": "0060d4a754cefe96196557db6ef3176f31ab2a2a",
+      "originalPath": "resources/img/role/玛拉妮.png",
+      "sha256": "85cb7c77560f2a4e715574d0bbef1442569d4937947bcbe6656c94b1ee4830df",
+      "size": 10125
+    },
+    {
+      "path": "guides/img/role/瓦列里.png",
+      "source": "https://gitee.com/Rrrrrrray/mora-plugin.git",
+      "revision": "0060d4a754cefe96196557db6ef3176f31ab2a2a",
+      "originalPath": "resources/img/role/瓦列里.png",
+      "sha256": "caa14e82866ce19beff0ad827a2a33d7ebc5878a65a8748970fe7618e6acb7e3",
+      "size": 10802
+    },
+    {
+      "path": "guides/img/role/米提亚.png",
+      "source": "https://gitee.com/Rrrrrrray/mora-plugin.git",
+      "revision": "0060d4a754cefe96196557db6ef3176f31ab2a2a",
+      "originalPath": "resources/img/role/米提亚.png",
+      "sha256": "5ae13f6fe76b3b0f6ff6988b58bf99c6805d74416d491769748c478d7f2e6c85",
+      "size": 9304
+    },
+    {
+      "path": "guides/img/role/雅珂达.png",
+      "source": "https://gitee.com/Rrrrrrray/mora-plugin.git",
+      "revision": "0060d4a754cefe96196557db6ef3176f31ab2a2a",
+      "originalPath": "resources/img/role/雅珂达.png",
+      "sha256": "66333b13af7c4db321168e49e25368aec23868bfe6cd9dee347e1c829da71899",
+      "size": 9792
     }
   ]
 }
