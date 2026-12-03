@@ -76,7 +76,7 @@ async function run(binary: string, cwd: string, args: string[], signal?: AbortSi
       PATH: process.env.PATH, LC_ALL: "C", GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1",
       GIT_ALLOW_PROTOCOL: "file", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1",
       GIT_OPTIONAL_LOCKS: "0",
-    }, command, 45_000, signal, result => {
+    }, command, args[0] === "fetch" ? 180_000 : 45_000, signal, result => {
       if (result.code !== 0 || result.timedOut) console.warn($t("lib.update-checkout.git-failed", {
         step: args[0] ?? "git", code: result.timedOut ? "timeout" : result.code,
         details: sanitizeNativeDiagnostic(result.stderr),
@@ -112,7 +112,7 @@ export async function checkoutUpdateRevision(
   signal?.throwIfAborted();
   const target = await destinationDirectory(directory, destination);
   await run(binary, target, ["init", "--quiet", "--template=", `--object-format=${revision.length === 64 ? "sha256" : "sha1"}`], signal);
-  await run(binary, target, ["fetch", "--quiet", "--update-shallow", "--no-tags", "--no-write-fetch-head", "--no-auto-gc",
+  await run(binary, target, ["fetch", "--quiet", "--depth=1", "--update-shallow", "--no-tags", "--no-write-fetch-head", "--no-auto-gc",
     "--no-recurse-submodules", "--upload-pack=git-upload-pack", "--", pathToFileURL(directory).href, revision], signal);
   await run(binary, target, ["checkout", "--quiet", "--detach", revision, "--"], signal);
   const verify = createLocalGit();

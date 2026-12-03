@@ -147,3 +147,17 @@ test.skipIf(!executable)("拒绝不完整或缺失的提交、仓库内目标和
   await expect(checkoutUpdateRevision(source, revision, destination)).rejects.toThrow("查询参数或片段");
   expect(await readdir(root)).not.toContain("declined");
 }));
+
+ test.skipIf(!executable)("full source checkout excludes historical objects and remains independent", () => fixture(async (root, source) => {
+  const first = await commit(source, "historical-only-payload\n");
+  const historicalBlob = git(source, "rev-parse", `${first}:tracked.txt`);
+  const revision = await commit(source, "current payload\n");
+  const target = join(root, "current-only");
+  await checkoutUpdateRevision(source, revision, target);
+  expect(git(source, "rev-parse", "--is-shallow-repository")).toBe("false");
+  expect(git(target, "rev-parse", "--is-shallow-repository")).toBe("true");
+  expect(git(target, "rev-list", "--count", "HEAD")).toBe("1");
+  expect(Bun.spawnSync([executable!, "cat-file", "-e", historicalBlob], { cwd: target }).exitCode).not.toBe(0);
+  expect(await readFile(join(target, "tracked.txt"), "utf8")).toBe("current payload\n");
+  expect(git(target, "fsck", "--connectivity-only", "--no-dangling")).toBe("");
+}));

@@ -65,7 +65,7 @@ test.skipIf(!executable)("恢复当地分支和非 origin 上游后，候选可�
     await candidate.release();
   }
   const stageIndex = await readFile(join(staged, ".git/index"));
-  git(staged, "update-ref", "refs/remotes/managed/unrelated", base);
+  git(staged, "update-ref", "refs/remotes/managed/unrelated", next);
   await expect(restoreUpdateTracking(source, staged, base, next, "0".repeat(64))).rejects.toThrow("上游已变更");
   expect(git(staged, "branch", "--show-current")).toBe("");
   await restoreUpdateTracking(source, staged, base, next, candidate.binding);
