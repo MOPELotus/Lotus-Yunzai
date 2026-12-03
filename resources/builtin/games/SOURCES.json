@@ -25671,11 +25671,6 @@
         "sha256": "9bd7a8be75fcedd91e8c88bb15f5a9263e2454094e73e4127e067a1f0cd3af23"
       },
       {
-        "path": "meta-sr/character/刃/imgs/face.webp",
-        "bytes": 5948,
-        "sha256": "7aada58a469230a35b3106ca1913facdc52e8c4026758876fe9f6304656feac0"
-      },
-      {
         "path": "meta-sr/character/刃/imgs/preview.webp",
         "bytes": 5948,
         "sha256": "7aada58a469230a35b3106ca1913facdc52e8c4026758876fe9f6304656feac0"
@@ -26021,11 +26016,6 @@
         "sha256": "e4b5328952fb33db5f9a59d41bfd63db8136bcee201e936402eabe0b7c466b99"
       },
       {
-        "path": "meta-sr/character/千冶•刃/imgs/face.webp",
-        "bytes": 10330,
-        "sha256": "d043dd240fdbfa3b9da9db8d49e1f3b15242dcecc4bfd9c0a22988dd97469f5f"
-      },
-      {
         "path": "meta-sr/character/千冶•刃/imgs/preview.webp",
         "bytes": 125136,
         "sha256": "708a1bf3643d811d4d36332b766c1dddd76e7d262b666a4ab40e5adbd7bd5908"
@@ -26366,11 +26356,6 @@
         "sha256": "b3224e6e72430e70a078641895fdbc31886f0ddaf5c71d24b9882ff5a933ad3e"
       },
       {
-        "path": "meta-sr/character/吉尔伽美什/imgs/face.webp",
-        "bytes": 8442,
-        "sha256": "0107fc7b5a6351766770c5cc467d94c715e5bb9849582af21bf036e1dbfac753"
-      },
-      {
         "path": "meta-sr/character/吉尔伽美什/imgs/preview.webp",
         "bytes": 75470,
         "sha256": "35616ecce66f33d353d4d3a127bc8a46908299f05c23480744615a6f0afb5d0e"
@@ -26704,11 +26689,6 @@
         "path": "meta-sr/character/姬子•启行/imgs/cons-6.webp",
         "bytes": 10720,
         "sha256": "fd5b8d5e5a4b8eb7bc585a080ac8ae630389614787643854a5fc190a53993485"
-      },
-      {
-        "path": "meta-sr/character/姬子•启行/imgs/face.webp",
-        "bytes": 10530,
-        "sha256": "84192face8a5dbad4ca81d6afa53abcf81ae6d295f65171563fabbdca1f204ca"
       },
       {
         "path": "meta-sr/character/姬子•启行/imgs/preview.webp",
@@ -32054,11 +32034,6 @@
         "path": "meta-sr/character/远坂凛/imgs/cons-6.webp",
         "bytes": 9506,
         "sha256": "503e3503914888c25c3f9be903c4451e23d9a88fab6c9f025ab846cb2bcce993"
-      },
-      {
-        "path": "meta-sr/character/远坂凛/imgs/face.webp",
-        "bytes": 9766,
-        "sha256": "ede58c5977fc3a7eec939533a112e019f9001db802c5d333e40337d0d91a252f"
       },
       {
         "path": "meta-sr/character/远坂凛/imgs/preview.webp",
@@ -45005,6 +44980,39 @@
         "path": "SR.ttf",
         "bytes": 12089904,
         "sha256": "fa22f43829cf0bd0e27273ee3f5e23cc35ae0f0d4ee4f3f748acc2e5fd548e43"
+      }
+    ]
+  },
+  {
+    "repository": "https://github.com/yoimiya-kokomi/miao-plugin.git",
+    "revision": "c1f85b26177f373adb0b491f794572b6747e1251",
+    "destination": "miao",
+    "sourcePrefix": "resources",
+    "files": [
+      {
+        "path": "meta-sr/character/刃/imgs/face.webp",
+        "bytes": 8506,
+        "sha256": "e7f0d6dcaee9f310bfd1f97b745eacb0c3c97d14af4dcf67dd80a2db32d34cc4"
+      },
+      {
+        "path": "meta-sr/character/千冶•刃/imgs/face.webp",
+        "bytes": 8900,
+        "sha256": "faf167d9ce2839c18562583afa1641bde99334653988734ac0c1e03064ffd9a9"
+      },
+      {
+        "path": "meta-sr/character/吉尔伽美什/imgs/face.webp",
+        "bytes": 8180,
+        "sha256": "b6f377051d7fb61de08f0e735caaeb7ae7d896c89ef456a410f72660f08ecb10"
+      },
+      {
+        "path": "meta-sr/character/姬子•启行/imgs/face.webp",
+        "bytes": 18876,
+        "sha256": "0e4a476e0cc5b93287660b8a0da113e2fccfb332ebd1670c37b0e89ce2c65d28"
+      },
+      {
+        "path": "meta-sr/character/远坂凛/imgs/face.webp",
+        "bytes": 8464,
+        "sha256": "61a9c4ab57a9fb93ed085944fc07c8d556269512b92c4f30cb802d2ae81b06c2"
       }
     ]
   }
