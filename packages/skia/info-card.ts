@@ -75,7 +75,7 @@ async function loadTheme(directory: string) {
     const candidates = file === "MiSans-VF.ttf" ? [direct, join(dirname(directory), "fonts", file)] : [direct];
     for (const filename of candidates) {
       if (!await Bun.file(filename).exists()) continue;
-      FontLibrary.use(family, [filename]);
+      FontLibrary.load(family, [filename]);
       break;
     }
   }
@@ -143,7 +143,7 @@ async function prepareInfoCard({ title, eyebrow, metadata, icon, width = 900 }: 
     const use = (path: string | undefined, fallback: string) => {
       if (!path) return fallback;
       const family = "LotusInfoCustom" + createHash("sha256").update(path).digest("hex").slice(0, 16);
-      FontLibrary.use(family, [path]);
+      FontLibrary.load(family, [path]);
       return `"${family}", ${builtinFontFallback}`;
     };
     typography = { body: use(bodyFontPath, typography?.body ?? font), title: use(titleFontPath, typography?.title ?? font) };

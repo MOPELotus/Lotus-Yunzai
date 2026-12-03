@@ -17,7 +17,7 @@ const font = `"LotusRankStats", ${builtinFontFallback}`;
 let fontRegistered = false;
 function prepareFont() {
   if (!fontRegistered) {
-    FontLibrary.use("LotusRankStats", ["NotoSansCJKsc-Regular.otf", "NotoSansCJKsc-Bold.otf"].map(file =>
+    FontLibrary.load("LotusRankStats", ["NotoSansCJKsc-Regular.otf", "NotoSansCJKsc-Bold.otf"].map(file =>
       join(builtinResourceDirectory("core/rank-fonts"), file)));
     fontRegistered = true;
   }

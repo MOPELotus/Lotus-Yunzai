@@ -30,7 +30,7 @@ async function loadTheme(directory: string) {
     const candidates = file === "MiSans-VF.ttf" ? [direct, join(dirname(directory), "fonts", file)] : [direct];
     for (const filename of candidates) {
       if (!await Bun.file(filename).exists()) continue;
-      FontLibrary.use(family, [filename]);
+      FontLibrary.load(family, [filename]);
       break;
     }
   }

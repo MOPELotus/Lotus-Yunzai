@@ -87,8 +87,8 @@ async function loadTheme(directory: string, game: Game): Promise<Theme> {
     originalAsset(directory, `fonts/${design.labelFont}`),
     originalAsset(directory, `fonts/${design.numberFont}`),
   ]);
-  FontLibrary.use(labelFont, [labelFile]);
-  FontLibrary.use(numberFont, [numberFile]);
+  FontLibrary.load(labelFont, [labelFile]);
+  FontLibrary.load(numberFont, [numberFile]);
   return { background, icon, labelFont, numberFont };
 }
 

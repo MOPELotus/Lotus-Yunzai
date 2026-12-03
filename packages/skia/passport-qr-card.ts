@@ -50,7 +50,7 @@ async function loadTheme(directory: string) {
   ] as const) {
     const fontPath = join(directory, file);
     if (!await Bun.file(fontPath).exists()) throw new Error($t("passport-qr-card.text_a1ba9d524f", { "file": file }));
-    FontLibrary.use(name, [fontPath]);
+    FontLibrary.load(name, [fontPath]);
   }
 
   const themePath = join(directory, "source-templates/miao/common/theme");

@@ -70,7 +70,7 @@ async function loadTheme(directory: string) {
   ] as const) {
     const fontPath = join(directory, file);
     if (!await Bun.file(fontPath).exists()) throw new Error($t("profile-card.text_0ae1c81d69", { "file": file }));
-    FontLibrary.use(name, [fontPath]);
+    FontLibrary.load(name, [fontPath]);
   }
   const background = await loadImage(join(directory, "miao-theme/bg/bg-hydro.webp"));
   const text = `"${body}", "${miSans}", ${builtinFontFallback}`;

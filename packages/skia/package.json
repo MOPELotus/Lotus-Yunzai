@@ -26,6 +26,6 @@
   },
   "dependencies": {
     "@lotus-yunzai/gacha": "workspace:*",
-    "skia-canvas": "4.0.1"
+    "skia-canvas": "4.0.2"
   }
 }

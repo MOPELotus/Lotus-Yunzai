@@ -99,7 +99,7 @@ async function loadTheme(directory: string) {
   ] as const) {
     const fontPath = join(directory, file);
     if (!await Bun.file(fontPath).exists()) throw new Error($t("daily-note-card.text_24a88328e5", { "file": file }));
-    FontLibrary.use(name, [fontPath]);
+    FontLibrary.load(name, [fontPath]);
   }
 
   const images = new Map<Icon, Image>();

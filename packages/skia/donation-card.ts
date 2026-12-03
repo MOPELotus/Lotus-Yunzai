@@ -28,7 +28,7 @@ async function loadResources() {
     ["LotusDonationTitle", "source-templates/miao-stat/fonts/NZBZ.ttf"],
   ] as const) {
     const path = join(fontDirectory, relative);
-    if (await Bun.file(path).exists()) FontLibrary.use(family, [path]);
+    if (await Bun.file(path).exists()) FontLibrary.load(family, [path]);
   }
   return Promise.all([
     loadImage(fileURLToPath(new URL("bg-01.jpg", assets))),

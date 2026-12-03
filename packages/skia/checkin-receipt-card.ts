@@ -52,7 +52,7 @@ async function loadTheme(directory: string) {
   ] as const) {
     const filename = join(directory, file);
     if (!await Bun.file(filename).exists()) throw new Error($t("checkin-receipt-card.text_458830452d", { "file": file }));
-    FontLibrary.use(font, [filename]);
+    FontLibrary.load(font, [filename]);
   }
   const background = await loadImage(join(directory, "miao-theme/bg/bg-hydro.webp"));
   const textFont = `"${body}", "${miSans}", ${builtinFontFallback}`;
