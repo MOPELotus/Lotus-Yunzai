@@ -1123,6 +1123,32 @@ export function createProfileStore(directory: string | URL = new URL("../../data
       return { ...previewRedeemPreference(document.auto_redeem), revision, loggedIn: state.summary.loggedIn,
         notify: profileNotifications(record(document.profile).notify) };
     },
+    async listPlanetRedeemProfiles(signal?: AbortSignal) {
+      const targets: { qq: string; profileId: number }[] = [];
+      for (const { qq, profileId } of await listSlots()) {
+        signal?.throwIfAborted();
+        if (!/^[1-9][0-9]{0,18}$/u.test(qq)) continue;
+        const profile = await readDocument(qq, profileId).catch(() => undefined);
+        if (profile?.state.summary.loggedIn && previewRedeemPreference(profile.document.auto_redeem).enabled &&
+          record(profile.document.auto_redeem).planet === true) targets.push({ qq, profileId });
+      }
+      return targets;
+    },
+    async planetRedeemSettings(qq: string, profileId: number) {
+      const { document, state, revision } = await readDocument(qq, profileId);
+      return { enabled: previewRedeemPreference(document.auto_redeem).enabled && record(document.auto_redeem).planet === true,
+        revision, loggedIn: state.summary.loggedIn, notify: profileNotifications(record(document.profile).notify) };
+    },
+    async setPlanetRedeemEnabled(qq: string, profileId: number, expectedRevision: string, enabled: boolean,
+      signal?: AbortSignal) {
+      if (typeof enabled !== "boolean") invalidCheckinSettings();
+      return updateCheckinProfile(qq, profileId, expectedRevision, (document, state) => {
+        if (enabled && (!state.summary.loggedIn || !previewRedeemPreference(document.auto_redeem).enabled)) {
+          throw new ProfileError("login-required", $t("index.text_ec1c922d00"));
+        }
+        return { ...document, auto_redeem: { ...record(document.auto_redeem), planet: enabled } };
+      }, signal);
+    },
     async previewRedeemAccount(qq: string, profileId: number, game: Game) {
       if (!profileGames.includes(game)) throw new ProfileError("invalid", $t("index.text_eef3f07f3c"));
       const { document, state, revision } = await readDocument(qq, profileId);

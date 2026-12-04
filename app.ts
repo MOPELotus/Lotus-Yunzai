@@ -80,6 +80,7 @@ import { gameCheckinCommands, namedCheckinCommand } from "./lib/game-checkin-com
 import { isPreviewRedeemSetting, redeemCodeCommands } from "./lib/redeem-code-commands.ts";
 import { createManualRedeemCommand, isManualRedeemCommand } from "./lib/redeem-code-manual.ts";
 import { createPreviewRedeemRunner } from "./lib/redeem-code-runner.ts";
+import { createPlanetAutoRedeemRunner } from "./plugins/planet/auto-redeem.ts";
 import { createInternationalRedeemRunner } from "./lib/international-redeem-runner.ts";
 import { readMilkySettings } from "./lib/adapters/milky-config.ts";
 import { createMilkyGroupReviews } from "./lib/adapters/milky-group-reviews.ts";
@@ -3301,10 +3302,24 @@ if (import.meta.main) {
           return notifyCheckin({userId:Number(qq),settings:settings.notify,reply,transports:subscriptionTransport(),signal,verifySend:async()=>{await verifySend();return true;}});
         },
       });
+      const planetRedeem = createPlanetAutoRedeemRunner(checkinProfiles, hoyoTransport, {
+        journal: fileURLToPath(new URL("data/planet/redeem-ledger.json", root)), signal: previewSignal,
+        async notify({ qq, profileId }, reply, signal, verifySend) {
+          const settings = await checkinProfiles.planetRedeemSettings(qq, profileId);
+          await verifySend();
+          return notifyCheckin({ userId: Number(qq), settings: settings.notify, reply,
+            transports: subscriptionTransport(), signal, verifySend: async () => { await verifySend(); return true; } });
+        },
+      });
       registerModuleTask($t("app.text_8041e6891b"), "0 */5 * * * *",
         async () => {
-          await preview.scan(previewSignal, diagnostic => console.warn($t("app.text_c664cebfcc", { "diagnostic": diagnostic })));
-          await internationalRedeem.run();
+          await Promise.all([
+            (async () => {
+              await preview.scan(previewSignal, diagnostic => console.warn($t("app.text_c664cebfcc", { "diagnostic": diagnostic })));
+              await internationalRedeem.run();
+            })(),
+            planetRedeem.run(),
+          ]);
         });
       previewSettings = {
         async read({ qq, profileId }, signal, verifyLogin) {
