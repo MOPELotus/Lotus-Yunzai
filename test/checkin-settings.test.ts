@@ -19,8 +19,6 @@ const registrationTasks = {
     cn: { enable: true, genshin: { checkin: true, black_list: ["100000001"] }, honkai2: { checkin: true },
       honkai3rd: { checkin: true }, tears_of_themis: { checkin: true }, honkai_sr: { checkin: true },
       zzz: { checkin: true }, hna: { checkin: true }, planet: { checkin: true } },
-    os: { enable: true, genshin: { checkin: true }, honkai_sr: { checkin: true }, zzz: { checkin: true },
-      honkai3rd: { checkin: true }, tears_of_themis: { checkin: true } },
   },
   mihoyobbs: { enable: true, tasks: { checkin: true }, checkin_list: ["1", "2", "3", "4", "5", "6", "8", "9", "10"] },
   auto_redeem: { enable: true, games: ["gs", "sr", "zzz"], planet: true, local_enrollment: true },

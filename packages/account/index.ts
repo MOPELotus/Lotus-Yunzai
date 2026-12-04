@@ -468,17 +468,21 @@ function planetRoles(roles: readonly GameRole[]): GameRole[] {
 
 function allRegisteredTaskDefaults(document: Record<string, unknown>) {
   const games = record(document.games), cn = record(games.cn), os = record(games.os);
-  const profile = record(document.profile);
-  const updated = applyCheckinSettings(document, { type: "community", enabled: true });
+  const profile = record(document.profile), account = record(document.account);
+  const domestic = Boolean(text(account.cookie) && (text(account.stoken) || text(account.stoken_cookie)));
+  const overseas = Boolean(verifiedInternationalAccount(os, os.cookie) || verifiedInternationalAccount(os, os.verified_activity_cookie));
+  const updated = domestic ? applyCheckinSettings(document, { type: "community", enabled: true }) : document;
   return {
     ...updated,
     games: { ...games,
-      cn: { ...cn, enable: true, ...Object.fromEntries(cnCheckinKeys.map(key => [key, { ...record(cn[key]), checkin: true }])) },
-      os: { ...os, enable: true, ...Object.fromEntries(internationalWebGames.map(key => [key, { ...record(os[key]), checkin: true }])) },
+      ...(domestic && { cn: { ...cn, enable: true, ...Object.fromEntries(cnCheckinKeys.map(key => [key, { ...record(cn[key]), checkin: true }])) } }),
+      ...(overseas && { os: { ...os, enable: true, ...Object.fromEntries(internationalWebGames.map(key => [key, { ...record(os[key]), checkin: true }])) } }),
     },
-    mihoyobbs: { ...record(updated.mihoyobbs), checkin_list: [...defaultCommunityForums] },
-    auto_redeem: { ...record(document.auto_redeem), enable: true, games: [...profileGames], planet: true, local_enrollment: true },
-    profile: { ...profile, defaults_migrated: { ...record(profile.defaults_migrated), planet_community: true } },
+    auto_redeem: { ...record(document.auto_redeem), enable: true, games: [...profileGames], ...(domestic && { planet: true }), local_enrollment: true },
+    ...(domestic && {
+      mihoyobbs: { ...record(updated.mihoyobbs), checkin_list: [...defaultCommunityForums] },
+      profile: { ...profile, defaults_migrated: { ...record(profile.defaults_migrated), planet_community: true } },
+    }),
   };
 }
 

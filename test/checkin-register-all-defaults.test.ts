@@ -22,10 +22,11 @@ async function fixture(run: (store: ReturnType<typeof createProfileStore>, path:
   finally { await rm(root, { recursive: true, force: true }); }
 }
 async function read(path: string) { return Bun.YAML.parse(await readFile(path, 'utf8')) as any; }
-function checkAll(value: any) {
-  expect(value.games.cn.enable).toBe(true);expect(value.games.os.enable).toBe(true);
+function checkAll(value: any, overseas = false) {
+  expect(value.games.cn.enable).toBe(true);
+  if (overseas) expect(value.games.os.enable).toBe(true);
   for (const key of cn) expect(value.games.cn[key].checkin).toBe(true);
-  for (const key of os) expect(value.games.os[key].checkin).toBe(true);
+  if (overseas) for (const key of os) expect(value.games.os[key].checkin).toBe(true);
   expect(value.mihoyobbs.enable).toBe(true);expect(value.mihoyobbs.tasks.checkin).toBe(true);expect(value.mihoyobbs.checkin_list).toEqual(forums);
   expect(value.auto_redeem).toMatchObject({ enable: true, games: ['gs', 'sr', 'zzz'], planet: true, local_enrollment: true });
 }
@@ -37,7 +38,7 @@ test('first registration enables every supported default without requiring a UID
   expect(saved.enabled).toBe(true);expect(saved.profile).toEqual({ ...original.profile, defaults_migrated: { planet_community: true } });
   for (const key of ['user', 'account', 'device', 'schedule', 'cloud_games', 'extra']) expect(saved[key]).toEqual((original as any)[key]);
   expect(saved.games.cn.genshin).toEqual({ ...original.games.cn.genshin, checkin: true });
-  expect(saved.games.os.genshin).toEqual({ ...original.games.os.genshin, checkin: true });
+  expect(saved.games.os).toEqual(original.games.os);
   expect(saved.games.os.cookie).toBe('');expect(saved.games.os.lang).toBe('en-us');
   expect(saved.mihoyobbs.tasks).toEqual({ ...original.mihoyobbs.tasks, checkin: true });
   expect(saved.auto_redeem.custom).toBe('retained');
@@ -45,7 +46,7 @@ test('first registration enables every supported default without requiring a UID
 
 test('repeated registration preserves individual opt-outs, while explicit re-enrollment resets defaults', () => fixture(async (store, path) => {
   let settings = await store.checkinSettings('42', 1);await store.setCheckinEnabled('42', 1, settings.revision, true);
-  const customized = await read(path);customized.games.cn.genshin.checkin = false;customized.games.os.zzz.checkin = false;
+  const customized = await read(path);customized.games.cn.genshin.checkin = false;customized.games.os.zzz = { checkin: false };
   customized.mihoyobbs.checkin_list = ['2'];customized.auto_redeem.planet = false;customized.auto_redeem.games = ['sr'];
   await writeFile(path, Bun.YAML.stringify(customized));settings = await store.checkinSettings('42', 1);
   const bytes = await readFile(path, 'utf8');
@@ -166,3 +167,37 @@ test('saving an unchanged explicit web forum selection seals the legacy migratio
   const saved = await read(path);expect(saved.mihoyobbs.checkin_list).toEqual(['2']);expect(saved.profile.defaults_migrated.planet_community).toBe(true);
   expect(saved.schedule).toEqual(original.schedule);
 }, { ...original, enabled: true, mihoyobbs: { ...original.mihoyobbs, enable: true, tasks: { ...original.mihoyobbs.tasks, checkin: true } } }));
+
+const verifiedOs = { ...original.games.os, cookie: 'account_id_v2=77; cookie_token_v2=v2_fixture; account_mid_v2=fixture',
+  verified_account_id: '77', verified_realm: 'SG', verified_activity_cookie: 'ltuid_v2=77; ltoken_v2=v2_fixture; ltmid_v2=fixture' };
+
+test('verified hybrid profiles enable overseas defaults without replacing overseas credentials or preferences', () => fixture(async (store, path) => {
+  const settings = await store.checkinSettings('42', 1);await store.setCheckinEnabled('42', 1, settings.revision, true);
+  const saved = await read(path);checkAll(saved, true);
+  expect(saved.games.os.cookie).toBe(verifiedOs.cookie);expect(saved.games.os.verified_activity_cookie).toBe(verifiedOs.verified_activity_cookie);
+  expect(saved.games.os.lang).toBe(original.games.os.lang);expect(saved.games.os.genshin.black_list).toEqual(original.games.os.genshin.black_list);
+  expect(saved.account).toEqual(original.account);
+}, { ...original, games: { ...original.games, os: verifiedOs } }));
+
+test('unverified overseas cookies never opt a domestic profile into overseas defaults', () => fixture(async (store, path) => {
+  const settings = await store.checkinSettings('42', 1);await store.setCheckinEnabled('42', 1, settings.revision, true);
+  const saved = await read(path);checkAll(saved);expect(saved.games.os).toEqual({ ...original.games.os, cookie: 'unverified-cookie' });
+}, { ...original, games: { ...original.games, os: { ...original.games.os, cookie: 'unverified-cookie' } } }));
+
+test('domestic registration without any overseas section does not create one', () => fixture(async (store, path) => {
+  const settings = await store.checkinSettings('42', 1);await store.setCheckinEnabled('42', 1, settings.revision, true);
+  const saved = await read(path);checkAll(saved);expect(saved.games).not.toHaveProperty('os');
+}, { ...original, games: { cn: original.games.cn } }));
+
+test('OS-only registration enables verified overseas tasks without enabling CN community, games or planet redemption', () => fixture(async (store, path) => {
+  const settings = await store.checkinSettings('42', 1);expect(settings.loggedIn).toBe(true);
+  await store.setCheckinEnabled('42', 1, settings.revision, true);const saved = await read(path);
+  expect(saved.enabled).toBe(true);expect(saved.games.os.enable).toBe(true);for (const key of os) expect(saved.games.os[key].checkin).toBe(true);
+  expect(saved.games.cn).toEqual(original.games.cn);expect(saved.mihoyobbs).toEqual(original.mihoyobbs);expect(saved.profile).toEqual(original.profile);
+  expect(saved.auto_redeem).toEqual({ ...original.auto_redeem, enable: true, games: ['gs', 'sr', 'zzz'], local_enrollment: true });
+  expect(saved.auto_redeem.planet).toBe(false);expect(saved.schedule).toEqual(original.schedule);expect(saved.cloud_games).toEqual(original.cloud_games);
+}, { ...original, account: {}, games: { ...original.games, os: verifiedOs } }));
+
+test('a domestic profile with only verified overseas activity credentials is recognized as hybrid', () => fixture(async (store, path) => {
+  const settings = await store.checkinSettings('42', 1);await store.setCheckinEnabled('42', 1, settings.revision, true);checkAll(await read(path), true);
+}, { ...original, games: { ...original.games, os: { ...verifiedOs, cookie: '' } } }));
