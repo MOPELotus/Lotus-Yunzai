@@ -8,7 +8,8 @@
     "./miyoushe-exchange": "./miyoushe-exchange.ts",
     "./miyoushe-shop": "./miyoushe-shop.ts",
     "./redeem-preview": "./redeem-preview/index.ts",
-    "./redeem-submit": "./redeem-submit.ts"
+    "./redeem-submit": "./redeem-submit.ts",
+    "./redeem-renew": "./redeem-renew.ts"
   },
   "dependencies": {
     "@lotus-yunzai/account": "workspace:*",

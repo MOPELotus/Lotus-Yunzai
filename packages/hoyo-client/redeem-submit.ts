@@ -44,7 +44,7 @@ export interface RedeemDiagnostic {
   readonly retcode?: number;
   readonly errorCode?: string;
 }
-type RedeemDiagnosticHandler = (diagnostic: RedeemDiagnostic) => void | Promise<void>;
+export type RedeemDiagnosticHandler = (diagnostic: RedeemDiagnostic) => void | Promise<void>;
 
 export function isRedeemCode(value: string) {
   return codePattern.test(value);
@@ -215,7 +215,7 @@ async function requestRedemption<T extends InternationalRedeemStatus>(
     }
     const payload = await readGameRecordPayload(response, responseLimit, deadline);
     const status = deadline.aborted ? "unknown" : read(payload);
-    if (status === "unknown") {
+    if (status === "unknown" || status === "blocked" || status === "login-expired") {
       const retcode = typeof payload?.retcode === "number" && Number.isSafeInteger(payload.retcode) ? payload.retcode : undefined;
       report(deadline.aborted ? "timeout" : retcode === undefined ? "response" : "api", retcode === undefined ? {} : { retcode });
     }

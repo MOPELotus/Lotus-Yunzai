@@ -3,7 +3,9 @@ import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import { MAX_PROFILE_ID, ProfileError, type createProfileStore } from "@lotus-yunzai/account";
 import { createHoyoClient, HoyoRequestError } from "@lotus-yunzai/hoyo-client";
-import { isRedeemCode, openHoYoLabRedemption, previewRedeemIdentity, submitPreviewCode } from "@lotus-yunzai/hoyo-client/redeem-submit";
+import { isRedeemCode, openHoYoLabRedemption, previewRedeemIdentity } from "@lotus-yunzai/hoyo-client/redeem-submit";
+import { createCredentialExchange } from "../packages/hoyo-client/credentials.ts";
+import { createCnRedeemSession, isRedeemLoginRefusal } from "../packages/hoyo-client/redeem-renew.ts";
 import type { CommandContext } from "./commands.ts";
 import { createManualRedeemLedger, redeemResultText } from "./redeem-code-runner.ts";
 
@@ -15,10 +17,10 @@ export function isManualRedeemCommand(input: string) {
 }
 
 export function createManualRedeemCommand(
-  profiles: Pick<ReturnType<typeof createProfileStore>, "internationalRedeemContext" | "requestSelectedContext" | "accountContext" | "selectedShopRoleUid">,
+  profiles: Pick<ReturnType<typeof createProfileStore>, "internationalRedeemContext" | "requestSelectedContext" | "accountContext" | "selectedShopRoleUid" | "saveRefreshedCredentials" | "saveRoles" | "credentialRefreshScope">,
   ledgerFile: string, signal: AbortSignal, transport: Parameters<typeof openHoYoLabRedemption>[2],
 ) {
-  const ledger = createManualRedeemLedger(ledgerFile), domesticClient = createHoyoClient(transport);
+  const ledger = createManualRedeemLedger(ledgerFile), domesticClient = createHoyoClient(transport, { profiles, exchange: createCredentialExchange(transport), scope: profiles.credentialRefreshScope, syncRoles: true });
   return async (message: string, context: CommandContext) => {
     const match = command.exec(message.trim());
     if (!match || context.isDelegated || context.message_type === "terminal") return;
@@ -61,20 +63,23 @@ export function createManualRedeemCommand(
         });
       }
       if (domestic) {
-        const account = domestic;
+        let account = domestic;
         const identity = previewRedeemIdentity(account);
         if (!identity) return loginTip;
         if (selected && selected.revision !== account.revision) return $t("lib.redeem-code-manual.text_3a686f6291");
         const selectedUid = selected?.role.uid ?? await profiles.selectedShopRoleUid(qq, id, game);
-        const verify = async () => {
+        const verify = async (candidate = account) => {
           active.throwIfAborted();
           const current = await profiles.accountContext(qq, id);
-          if (current.revision !== account.revision || previewRedeemIdentity(current) !== identity) {
+          if (current.revision !== candidate.revision || previewRedeemIdentity(current) !== identity) {
             throw new ProfileError("changed", $t("lib.redeem-code-manual.text_8a1edc5158"));
           }
           active.throwIfAborted();
         };
-        const roles = (await domesticClient.fetchCheckinRoles(account, game, active)).filter(role => role.gameBiz === cnBiz);
+        const bound = await domesticClient.fetchBoundRoles(account, game, active);
+        if (previewRedeemIdentity(bound.context) !== identity) return $t("lib.redeem-code-manual.text_3a686f6291");
+        account = bound.context;
+        const roles = bound.roles.filter(role => role.gameBiz === cnBiz);
         const candidates = selectedUid ? roles.filter(role => role.uid === selectedUid && (!selected?.role.region || role.region === selected.role.region))
           : roles.length === 1 ? roles : roles.filter(role => role.chosen);
         if (candidates.length !== 1) return missingRole();
@@ -82,12 +87,32 @@ export function createManualRedeemCommand(
         await verify();
         claim = await ledger.claim(identity, game, role, code);
         if (!claim) return $t("lib.redeem-code-manual.text_789ecedc4f");
-        let expiredCredential = false;
-        const result = await submitPreviewCode(account, game, role, code, redemptionTransport, active, verify, diagnostic => {
-          expiredCredential = diagnostic.httpStatus === 401 || [-100, -1071, 10001, 10101, 10102, 10103].includes(diagnostic.retcode ?? 0);
-          console.warn({ event: "manual-redeem-diagnostic", game, diagnostic });
+        const session = createCnRedeemSession(account, game, redemptionTransport, {
+          verify,
+          async renew(candidate, target, activeSignal) {
+            activeSignal?.throwIfAborted();
+            const refreshed = await domesticClient.refreshCredentials(candidate);
+            activeSignal?.throwIfAborted();
+            const current = await profiles.accountContext(qq, id);
+            const selected = await profiles.selectedShopRoleUid(qq, id, game);
+            if (current.revision !== refreshed.revision || selected && selected !== target.uid) {
+              throw new ProfileError("changed", $t("lib.redeem-code-manual.text_8a1edc5158"));
+            }
+            const freshRoles = await domesticClient.fetchCheckinRoles(current, game, activeSignal);
+            if (!freshRoles.some(item => item.uid === target.uid && item.region === target.region && item.gameBiz === cnBiz)) {
+              throw new ProfileError("changed", $t("lib.redeem-code-manual.text_8a1edc5158"));
+            }
+            account = current;
+            return current;
+          },
+          onDiagnostic: diagnostic => {
+            const expiredCredential = isRedeemLoginRefusal(diagnostic);
+            if (expiredCredential) possiblySent = false;
+            console.warn({ event: "manual-redeem-diagnostic", game, diagnostic });
+          },
         });
-        if (expiredCredential && result.status !== "succeeded" && result.status !== "already-used") {
+        const result = await session.submit(code, role, active);
+        if (result.retryAfterLogin) {
           await claim.release();
           return loginTip;
         }
@@ -136,6 +161,7 @@ export function createManualRedeemCommand(
         if (error.code === "missing" || error.code === "login-required") return loginTip;
         if (error.code === "changed") return $t("lib.redeem-code-manual.text_3a686f6291");
       }
+      if (error instanceof HoyoRequestError && error.code === "profile-changed") return $t("lib.redeem-code-manual.text_3a686f6291");
       if (error instanceof HoyoRequestError && (error.retcode === -100 || error.status === 401)) return loginTip;
       return $t("lib.redeem-code-manual.text_b85b62bf4a");
     }

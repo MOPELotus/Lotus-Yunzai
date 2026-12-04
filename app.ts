@@ -23,7 +23,8 @@ import { sampleGachaCharacterReturns } from "@lotus-yunzai/gacha/character-retur
 import { calculateGachaPulls } from "@lotus-yunzai/gacha/expectation";
 import { bbsCheckinForums, createProfileHoyoClient, isZzzGachaLinkMessage, type BbsCheckinForum } from "@lotus-yunzai/hoyo-client";
 import { RedeemCodeService } from "@lotus-yunzai/hoyo-client/redeem-preview";
-import { previewRedeemIdentity, submitPreviewCode } from "@lotus-yunzai/hoyo-client/redeem-submit";
+import { previewRedeemIdentity } from "@lotus-yunzai/hoyo-client/redeem-submit";
+import { createCnRedeemSession } from "./packages/hoyo-client/redeem-renew.ts";
 import { nativeImageRasterScale, setImageRenderPreset, setImageFooter } from "@lotus-yunzai/skia";
 import { renderDailyNoteReminderCard } from "@lotus-yunzai/skia/daily-note-reminder";
 import { closeStorage, connectStorage, readStorageCommand, storage } from "@lotus-yunzai/storage";
@@ -3265,21 +3266,39 @@ if (import.meta.main) {
           if (!initial || !previewRedeemIdentity(initial)) return;
           const result = await previewClient.fetchBoundRoles(initial, game, signal);
           const account = await checkinProfiles.previewRedeemAccount(qq, profileId, game);
-          if (!account || account.revision !== result.context.revision || account.selectedUid !== initial.selectedUid) return;
+          if (!account || account.revision !== result.context.revision || (account.selectedUid !== initial.selectedUid &&
+            (initial.selectedUid || result.roles.filter(role => role.uid === account.selectedUid).length !== 1))) return;
           const accountId = previewRedeemIdentity(account);
           if (!accountId) return;
-          const checkBinding = async () => {
-            const current = await checkinProfiles.previewRedeemAccount(qq, profileId, game);
-            return current?.revision === account.revision;
-          };
+          let acceptedSelectedUid = account.selectedUid;
+          const session = createCnRedeemSession(account, game, hoyoTransport, {
+            async verify(candidate) {
+              const current = await checkinProfiles.previewRedeemAccount(qq, profileId, game);
+              if (!current || current.revision !== candidate.revision || current.selectedUid !== acceptedSelectedUid ||
+                previewRedeemIdentity(current) !== accountId) throw new Error($t("app.text_8d9a71e17f"));
+            },
+            async renew(candidate, role, active) {
+              active?.throwIfAborted();
+              await previewClient.refreshCredentials(candidate);
+              active?.throwIfAborted();
+              const current = await checkinProfiles.previewRedeemAccount(qq, profileId, game);
+              if (!current || (current.selectedUid !== acceptedSelectedUid && (acceptedSelectedUid || current.selectedUid !== role.uid)) || previewRedeemIdentity(current) !== accountId) {
+                throw new Error($t("app.text_8d9a71e17f"));
+              }
+              const owned = await previewClient.fetchCheckinRoles(current, game, active);
+              if (!owned.some(item => item.uid === role.uid && item.region === role.region)) throw new Error($t("app.text_8d9a71e17f"));
+              acceptedSelectedUid = current.selectedUid;
+              return current;
+            },
+            onDiagnostic: diagnostic => console.warn({ event: 'preview-redeem-diagnostic', game, diagnostic }),
+          });
+          const checkBinding = () => session.verify().then(() => true, () => false);
           return {
             accountId, roles: result.roles, selectedUid: account.selectedUid,
-            submit: (code, role, active) => submitPreviewCode(account, game, role, code, fetch, active, async () => {
-              if (!await checkBinding()) throw new Error($t("app.text_8d9a71e17f"));
-            }, diagnostic => console.warn({ event: 'preview-redeem-diagnostic', game, diagnostic })),
+            submit: session.submit,
             async notify(reply, active) {
               const settings = await checkinProfiles.previewRedeemSettings(qq, profileId);
-              if (settings.revision !== account.revision) return;
+              if (settings.revision !== session.current.revision) return;
               await notifyCheckin({
                 userId: Number(qq), settings: settings.notify, reply, transports: subscriptionTransport(),
                 signal: active ?? previewSignal, verifySend: checkBinding,

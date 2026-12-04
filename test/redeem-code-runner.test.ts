@@ -164,7 +164,7 @@ test("仅有旧路径时保留只读来源，后来旧路径丢失仍暂停既�
   });
 });
 
-test("多个实例的批次争用只认同一份持久 started，结果不明停止后续并发送一次通知", async () => {
+test("多个实例的批次争用只认同一份持久 started，结果不明停止后续且仅留内部记录", async () => {
   await fixture(async paths => {
     const competing = Promise.withResolvers<void>();
     const sending = Promise.withResolvers<void>();
@@ -194,10 +194,7 @@ test("多个实例的批次争用只认同一份持久 started，结果不明停
     }
     await createPreviewRedeemRunner(options).scan();
     expect(calls).toBe(1);
-    expect(notices).toHaveLength(1);
-    expect(notices[0]).not.toContain("结果未确认");
-    expect(notices[0]).toContain("未提交");
-    expect(notices[0]).toContain("星际列车：未提交");
+    expect(notices).toEqual([]);
     expect(await readFile(paths.journal, "utf8")).not.toContain(codes[0]!);
   });
 });
@@ -338,8 +335,9 @@ test("选择同档国服角色，明确失败可继续，活动到期后停止�
     });
     await service.scan();
     expect(calls).toEqual(codes.slice(0, 2));
-    expect(notice).toContain("CODEDEF：未提交");
-    expect(notice).toContain("CODEABC：兑换码无效");
+    expect(notice).toBe("");
+    const batch = Object.values(JSON.parse(await readFile(paths.journal, "utf8"))).find((entry: any) => entry?.results) as any;
+    expect(batch.results.some((result: any) => result.status === "invalid")).toBe(true);
   });
 });
 
@@ -424,5 +422,36 @@ test('新批次账本逐码记录成功、结果未知和未提交，代码仅�
   expect(saved.results).toEqual(codes.map((code,index)=>({codeHash:createHash('sha256').update(code.toLowerCase()).digest('hex'),status:uncertain?(index===0?'succeeded':index===1?'unknown':'not-submitted'):'succeeded'})));
   for(const code of codes)expect(raw).not.toContain(code);
   expect(writes).toBe(uncertain?2:3);
+ });
+});
+
+test('all-rejected background redemption batches retain results without notifying groups; mixed confirmations remain visible',async()=>{
+ for(const succeededFirst of [false,true])await fixture(async paths=>{
+ let writes=0,notices:string[]=[];
+ const runner=createPreviewRedeemRunner({...paths,now:()=>stamp,lookup:async()=>activity,listProfiles:async()=>[profile],readRoles:async()=>({accountId:'250',roles:[role],selectedUid:role.uid,submit:async()=>({status:succeededFirst&&++writes===1?'succeeded':'blocked'} as const)}),notify:async(_p,text)=>{notices.push(text);}});
+ await runner.scan();await runner.scan();
+ const entries=Object.values(JSON.parse(await readFile(paths.journal,'utf8'))).filter((value:any)=>typeof value==='object') as any[];
+ expect(entries.some(entry=>entry.results?.some((result:any)=>result.status==='blocked'))).toBe(true);
+ expect(entries.some(entry=>entry.results?.some((result:any)=>result.status==='not-submitted'))).toBe(true);
+ expect(notices.length).toBe(succeededFirst?1:0);if(succeededFirst)expect(notices[0]).toContain('CODEABC');
+ });
+});
+
+test('explicit login rejection resumes after relogin without replaying confirmed earlier codes, including a restarted runner',async()=>{
+ await fixture(async paths=>{
+ let now=stamp,loggedIn=false;const sent:string[]=[];
+ const options={...paths,now:()=>now,wait:async(ms:number)=>{now+=ms;},lookup:async()=>({...activity,expiry:{ms:stamp+60*60_000}}),listProfiles:async()=>[profile],readRoles:async()=>({accountId:'260',roles:[role],selectedUid:role.uid,submit:async(code:string)=>{sent.push(code);return code===codes[1]&&!loggedIn?{status:'blocked' as const,retryAfterLogin:true}:confirmed;}})};
+ const runner=createPreviewRedeemRunner(options);await runner.scan();await runner.scan();expect(sent).toEqual(codes.slice(0,2));
+ const pending=JSON.parse(await readFile(paths.journal,'utf8'))[key('260',role.uid)];expect(pending.status).toBe('retry-login');expect(pending.results[0].status).toBe('succeeded');
+ loggedIn=true;now+=30*60_000;await createPreviewRedeemRunner(options).scan();expect(sent).toEqual([codes[0]!,codes[1]!,codes[1]!,codes[2]!]);
+ const done=JSON.parse(await readFile(paths.journal,'utf8'))[key('260',role.uid)];expect(done.status).toBe('finished');expect(done.results.map((item:any)=>item.status)).toEqual(['succeeded','succeeded','succeeded']);
+ });
+});
+
+test('historical confirmed codes do not cause repeated auth-failure notifications on later scans',async()=>{
+ await fixture(async paths=>{
+ let now=stamp;const notices:string[]=[],sent:string[]=[];
+ const runner=createPreviewRedeemRunner({...paths,now:()=>now,wait:async(ms)=>{now+=ms;},lookup:async()=>({...activity,expiry:{ms:stamp+2*60*60_000}}),listProfiles:async()=>[profile],readRoles:async()=>({accountId:'261',roles:[role],selectedUid:role.uid,submit:async(code)=>{sent.push(code);return code===codes[0]?confirmed:{status:'blocked',retryAfterLogin:true};}}),notify:async(_profile,text)=>{notices.push(text);}});
+ await runner.scan();expect(notices).toHaveLength(1);now+=30*60_000;await runner.scan();expect(notices).toHaveLength(1);now+=30*60_000;await runner.scan();expect(notices).toHaveLength(1);expect(sent).toEqual([codes[0]!,codes[1]!,codes[1]!,codes[1]!]);
  });
 });

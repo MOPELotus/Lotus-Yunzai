@@ -44,7 +44,7 @@ interface PreviewBinding {
 
 export interface PreviewRoleAccess extends PreviewBinding {
   readonly roles: readonly PreviewRole[];
-  readonly submit: (code: string, role: PreviewRole, signal?: AbortSignal) => Promise<{ status: PreviewSubmissionStatus }>;
+  readonly submit: (code: string, role: PreviewRole, signal?: AbortSignal) => Promise<{ status: PreviewSubmissionStatus; retryAfterLogin?: boolean }>;
   readonly notify?: (reply: string, signal?: AbortSignal) => Promise<unknown>;
 }
 
@@ -190,15 +190,23 @@ function createJournal(file: string, legacy: readonly string[], requireExisting:
 
   return {
     async hasHistory() { return hasHistory(await sources()); },
-    async inventory(profiles: readonly PreviewProfile[]) {
+    async pending(key: string) { return record((await sources()).primary?.[key]); },
+    retry(keys: readonly string[], time: number, results: readonly BatchCodeResult[], retryAt: number) {
+      return edit(data => {
+        if (keys.some(key => { const entry = record(data[key]); return entry?.status !== "started" || entry.time !== time; })) return false;
+        for (const key of keys) data[key] = { time, status: "retry-login", retryAt, results };
+        return true;
+      });
+    },
+    async inventory(profiles: readonly PreviewProfile[], time: number) {
       const source = await sources();
-      const recorded = new Set([source.primary, ...source.historical].flatMap(data => data ? Object.keys(data) : []));
+      const recorded = new Set([source.primary, ...source.historical].flatMap(data => data ? Object.keys(data).filter(key => { const entry = record(data[key]); return entry?.status !== "retry-login" || typeof entry.retryAt !== "number" || entry.retryAt > time; }) : []));
       return { profiles: profiles.filter(profile => canUse(source, profile)), recorded };
     },
     claim(keys: readonly string[], time: number, profile?: PreviewProfile) {
       return edit((data, source) => {
         if ((profile && !canUse(source, profile)) ||
-          keys.some(key => Object.hasOwn(data, key) || source.historical.some(journal => Object.hasOwn(journal, key)))) return false;
+          keys.some(key => (Object.hasOwn(data, key) && !(record(data[key])?.status === "retry-login" && Number(record(data[key])?.retryAt) <= time)) || source.historical.some(journal => Object.hasOwn(journal, key)))) return false;
         for (const key of keys) data[key] = { time, status: "started" };
         return true;
       });
@@ -263,6 +271,7 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
     if (!role) return;
     const keys = [legacyBatchKey(access.accountId, game, current.version, role.uid)];
     if (!access.selectedUid) keys.push(legacyBatchKey(access.accountId, game, current.version, "implicit"));
+    const pending = await store.pending(keys[0]!);
     const time = now();
     if (signal?.aborted || isExpired(current.expiry, time) || keys.some(key => recorded.has(key)) ||
         !await store.claim(keys, time, profile)) return;
@@ -272,10 +281,17 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
     const results: { codeHash: string; status: BatchCodeResult["status"] }[] = current.codes.map(code => ({
       codeHash: createHash("sha256").update(code.toLowerCase()).digest("hex"), status: "not-submitted",
     }));
-    let stopped = false, throttled = false, lastSubmissionAt: number | undefined;
+    if (pending?.status === "retry-login" && Array.isArray(pending.results)) {
+      for (const result of results) {
+        const saved = pending.results.map(record).find(entry => entry?.codeHash === result.codeHash);
+        if (saved && ["succeeded", "already-used", "expired", "invalid"].includes(String(saved.status))) result.status = saved.status as BatchCodeResult["status"];
+      }
+    }
+    let stopped = false, throttled = false, retryAfterLogin = false, confirmedThisRun = false, lastSubmissionAt: number | undefined;
     const active = signal ?? new AbortController().signal;
     for (const [index, code] of current.codes.entries()) {
       if (signal?.aborted) return;
+      if (results[index]!.status !== "not-submitted") continue;
       if (stopped || isExpired(current.expiry, now())) {
         lines.push($t("lib.redeem-code-runner.text_8b917e12c0", { "code": code }));
         continue;
@@ -297,6 +313,7 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
         try {
           const result = await access.submit(code, role, request);
           if (Object.hasOwn(redeemResultText, result?.status)) status = result.status;
+          retryAfterLogin ||= result?.retryAfterLogin === true && status === "blocked";
         } catch { /* A result may have been lost after the request reached the server. */ }
         if (status !== "rate-limited") break;
       }
@@ -305,19 +322,23 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
         continue;
       }
       results[index]!.status = status;
+      confirmedThisRun ||= status === "succeeded" || status === "already-used";
       if (status !== "unknown") lines.push(`${code}：${redeemResultText[status]}`);
       throttled = status === "rate-limited";
       stopped = status === "blocked" || status === "unknown" || throttled;
     }
     if (signal?.aborted) return;
-    if (throttled) {
+    if (retryAfterLogin) {
+      if (!await store.retry(keys, time, results, now() + expiryBackoff)) return;
+      cooldown.set(retryKey, now() + expiryBackoff);
+    } else if (throttled) {
       for (const key of keys) {
         await store.release(key, time);
         recorded.delete(key);
       }
       cooldown.set(retryKey, now() + expiryBackoff);
     } else if (!await store.finish(keys, time, undefined, results)) return;
-    if (!lines.length) return;
+    if (!lines.length || !confirmedThisRun) return;
     const reply = $t("lib.redeem-code-runner.text_20218dea25", { "name": redeemGames[game].name, "version": current.version, "profileId": profile.profileId, "uid": role.uid, "value5": lines.join("\n") });
     if (access.notify) await access.notify(reply, signal);
     else await notify?.(profile, reply, signal);
@@ -328,7 +349,7 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
       if (signal?.aborted) return;
       const available = (await listProfiles(signal)).filter(profile => profile.games.length);
       if (signal?.aborted || !available.length) return;
-      const { profiles, recorded } = await store.inventory(available);
+      const { profiles, recorded } = await store.inventory(available, now());
       if (signal?.aborted || !profiles.length) return;
       for (const game of Object.keys(redeemGames) as PreviewGame[]) {
         if (signal?.aborted) return;

@@ -613,6 +613,17 @@ export function createHoyoClient(
     async fetchCheckinRoles(context: ProfileAccountContext, game: CnGameCheckinSource["game"], signal?: AbortSignal) {
       return checkinRoleCatalog(await list(context, game, signal))[game];
     },
+    async fetchBoundCheckinRoles(context: ProfileAccountContext, game: CnGameCheckinSource["game"], signal?: AbortSignal) {
+      const result = await retrieve(context, async (profile) => {
+        signal?.throwIfAborted();
+        await ensureCurrentProfile(profile);
+        const data = await list(profile, game, signal);
+        await ensureCurrentProfile(profile);
+        signal?.throwIfAborted();
+        return data;
+      }, signal);
+      return { context: result.context, roles: checkinRoleCatalog(result.data)[game] };
+    },
     async fetchDailyNotes(sources: readonly ProfileRequestContext[], options: DailyNoteOptions & {
       readonly verifyReadOnly?: () => Promise<void>;
       readonly onCredentialRefresh?: (profile: ProfileAccountContext) => void;

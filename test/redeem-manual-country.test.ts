@@ -50,3 +50,27 @@ test('an overseas selection missing from the live account cannot fall back to an
  let writes=0;const command=createManualRedeemCommand(profiles,journal,new AbortController().signal,async(url)=>{if(url.hostname==='api-account-os.hoyolab.com')return ok({list:[{...osRole,game_uid:'800000099'}]});writes++;return ok({});});
  expect(await command('#兑换码使用 OS_OWNED_ONLY',context)).toContain('#角色列表');expect(writes).toBe(0);
 }));
+test('manual domestic exchange renews a rejected CookieToken through the existing Stoken exchange before one retry',()=>fixture({account:cn},async(profiles,journal)=>{
+ const cookies:string[]=[],refreshPaths:string[]=[];let grants=0;
+ const command=createManualRedeemCommand(profiles,journal,new AbortController().signal,async(url,init)=>{
+  if(url.pathname==='/account/auth/api/getLTokenBySToken'){refreshPaths.push(url.pathname);return ok({ltoken:'fresh-ltoken',uid:'123'});}
+  if(url.pathname==='/auth/api/getCookieAccountInfoBySToken'){refreshPaths.push(url.pathname);return ok({cookie_token:'fresh-cookie',uid:'123'});}
+  if(url.hostname==='api-takumi.mihoyo.com')return ok({list:[cnRole]});
+  expect(url.hostname).toBe('hk4e-api.mihoyo.com');grants++;cookies.push(new Headers(init.headers).get('Cookie')!);return Response.json({retcode:grants===1?-1071:0});
+ });
+ expect(await command('#兑换码使用 RENEW_CODE',context)).toContain('成功');expect(grants).toBe(2);expect(refreshPaths).toHaveLength(2);expect(cookies[0]).toContain('cookie_token=fixture');expect(cookies[1]).toContain('cookie_token=fresh-cookie');
+ expect(await command('#兑换码使用 RENEW_CODE',context)).toContain('已提交过');expect(grants).toBe(2);
+}),10_000);
+test('manual rejected login releases its claim for relogin while an unknown renewed write stays reserved',async()=>{
+ for(const uncertain of [false,true])await fixture({account:cn},async(profiles,journal,file)=>{
+ let grants=0,relogged=false;const command=createManualRedeemCommand(profiles,journal,new AbortController().signal,async(url)=>{
+  if(url.pathname==='/account/auth/api/getLTokenBySToken')return uncertain?ok({ltoken:'fresh-ltoken',uid:'123'}):Response.json({retcode:-100});
+  if(url.pathname==='/auth/api/getCookieAccountInfoBySToken')return ok({cookie_token:'fresh-cookie',uid:'123'});
+  if(url.hostname==='api-takumi.mihoyo.com')return ok({list:[cnRole]});
+  grants++;if(relogged)return ok({});if(grants===1)return Response.json({retcode:-1071});throw Error('reset after renewed write');
+ });
+ const reply=await command('#兑换码使用 LOGIN_RECOVERY',context);expect(reply).toContain(uncertain?'未确认':'登录');expect(grants).toBe(uncertain?2:1);
+ const doc=Bun.YAML.parse(await readFile(file,'utf8')) as any;doc.account.cookie='account_id=123; cookie_token=relogged';await writeFile(file,Bun.YAML.stringify(doc));relogged=true;
+ const next=await command('#兑换码使用 LOGIN_RECOVERY',context);expect(next).toContain(uncertain?'已提交过':'成功');expect(grants).toBe(uncertain?2:2);
+ });
+},15_000);

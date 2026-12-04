@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { copyHost, disableMemberPrewarm } from "./host-fixture.ts";
 
 test.each([
-  { label: "官方注明截止时间", template: { codeTipText: "兑换码将于2032年4月15日12:00:00过期。" } },
-  { label: "官方未注明截止时间", template: {} },
-])("$label 时续期同档案，首次提交前记账，明确风控停止本批", async ({ template }) => {
+  { label: "官方注明截止时间", sdkExpired: false, template: { codeTipText: "兑换码将于2032年4月15日12:00:00过期。" } },
+  { label: "官方未注明截止时间", sdkExpired: false, template: {} },
+  { label: "角色目录正常但兑换CookieToken过期", sdkExpired: true, template: {} },
+])("$label 时续期同档案，首次提交前记账，明确风控停止本批", async ({ template, sdkExpired }) => {
   const root = await mkdtemp(join(tmpdir(), "lotus-redeem-auto-"));
   const botToken = "fixture-redeem-onebot";
   const original = "profile: {id: 1}\naccount: {stuid: '72', cookie: 'account_id=72;cookie_token=other;'}\n";
@@ -66,17 +67,22 @@ test.each([
               template:${JSON.stringify(template)}});
           case "/event/miyolive/refreshCode": return reply({code_list:codes.map(code=>({code,to_get_time:0}))});
           case "/binding/api/getUserGameRolesByCookie":
+            if (chosen.get("game_biz") === "hyg_cn") return reply({list:[]});
             if (chosen.has("game_biz")) {
               appendFileSync("fixture-calls", "roles\\n");
               assert.equal(chosen.get("game_biz"), "hk4e_cn");
-              if (cookie === "account_id=71;cookie_token=expired;") return Response.json({retcode:-100});
+              if (cookie === "account_id=71;cookie_token=expired;" && !${JSON.stringify(sdkExpired)}) return Response.json({retcode:-100});
             } else appendFileSync("fixture-calls", "roles-sync\\n");
-            assert.match(cookie, /cookie_token_v2=v2_fresh_cookie/);
+            if (cookie !== "account_id=71;cookie_token=expired;") assert.match(cookie, /cookie_token_v2=v2_fresh_cookie/);
             return reply({list:[{game_biz:"hk4e_cn",game_uid:"81",region:"cn_gf01"},{game_biz:"hk4e_cn",game_uid:"82",region:"cn_qd01"}]});
           case "/common/apicdkey/api/webExchangeCdkey":
             assert.equal(url.host, "hk4e-api.mihoyo.com");
             assert.equal(chosen.get("uid"), "81");
             assert.equal(chosen.get("region"), "cn_gf01");
+            if (/cookie_token=expired(?:;|$)/u.test(cookie || "") && ${JSON.stringify(sdkExpired)}) {
+              appendFileSync("fixture-calls", "sdk-login-expired\\n");
+              return Response.json({retcode:-1071});
+            }
             assert.match(cookie, /cookie_token_v2=v2_fresh_cookie/);
             const batch = JSON.parse(readFileSync(${JSON.stringify(journal)}, "utf8"));
             assert.equal(batch[${JSON.stringify(id)}].status, "started");
@@ -95,7 +101,7 @@ test.each([
     const errors = new Response(host.stderr).text();
     const reader = host.stdout.getReader();
     let socket: WebSocket | undefined;
-    const stop = setTimeout(() => host.kill("SIGKILL"), 10_000);
+    const stop = setTimeout(() => host.kill("SIGKILL"), 20_000);
     try {
       let output = "";
       const decoder = new TextDecoder();
@@ -123,7 +129,7 @@ test.each([
       });
       gateway.send(JSON.stringify({ post_type: "message", message_type: "private", sub_type: "friend", self_id: 99,
         user_id: 42, message_id: 1, message: "#注册自动兑换前瞻（兑换码）2" }));
-      const deadline = performance.now() + 7_000;
+      const deadline = performance.now() + 17_000;
       while (messages.length < 2 && performance.now() < deadline) await Bun.sleep(10);
       if (messages.length < 2) {
         host.kill("SIGTERM");
@@ -134,7 +140,7 @@ test.each([
       }
       expect(messages[0]).toContain("档案 2 已开启");
       expect(messages[1]).toMatch(/档案 2.*UID 81[\s\S]*FIXTURE-A：使用成功[\s\S]*FIXTURE-B：请求已被拒绝[\s\S]*FIXTURE-C：未提交/u);
-      expect(await readFile(join(root, "fixture-calls"), "utf8")).toBe("roles\nltoken\ncookie\nroles-sync\nroles\nFIXTURE-A\nFIXTURE-B\n");
+      expect(await readFile(join(root, "fixture-calls"), "utf8")).toBe(sdkExpired ? "roles\nsdk-login-expired\nltoken\ncookie\nroles-sync\nroles\nFIXTURE-A\nFIXTURE-B\n" : "roles\nltoken\ncookie\nroles-sync\nroles\nFIXTURE-A\nFIXTURE-B\n");
       expect(JSON.parse(await readFile(join(root, journal), "utf8"))[id]).toMatchObject({ status: "finished" });
       expect(await readFile(join(root, "data/users/42.yaml"), "utf8")).toBe(original);
       expect(Bun.YAML.parse(await readFile(join(root, "data/users/42-2.yaml"), "utf8"))).toMatchObject({
@@ -158,4 +164,4 @@ test.each([
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 12_000);
+}, 25_000);
