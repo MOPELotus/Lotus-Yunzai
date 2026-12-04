@@ -24,6 +24,16 @@ test('published overseas code feed carries no credentials and deduplicates offic
  expect(await readHoYoLabRedeemCodes('gs',async()=>ok({modules:[]}))).toEqual([]);
 });
 
+test('unreleased overseas livestream slots do not invalidate already published codes',async()=>{
+ const data={modules:[{exchange_group:{bonuses:[
+  {exchange_code:'THEWORLDSHELOVES',code_status:'ON'},
+  {exchange_code:'',code_status:'OFF'},
+  {exchange_code:'',code_status:'OFF'},
+ ]}}]};
+ expect(await readHoYoLabRedeemCodes('gs',async()=>ok(data))).toEqual(['THEWORLDSHELOVES']);
+ await expect(readHoYoLabRedeemCodes('gs',async()=>ok({modules:[{exchange_group:{bonuses:[{exchange_code:'',code_status:'ON'}]}}]}))).rejects.toThrow();
+});
+
 test('three overseas redemptions use the official method, credential family and selected owned role',async()=>{
  for(const game of ['gs','sr','zzz'] as const){
   let writes=0,reserved=false;

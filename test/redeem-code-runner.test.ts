@@ -89,7 +89,7 @@ test("旧 journal 两个路径的 started、finished 与隐式角色键均阻止
     expect(posted).toEqual(codes.map(code => "103:" + code));
     expect(await readFile(paths.legacyJournal, "utf8")).toBe(historicalBytes);
     const updated = JSON.parse(await readFile(paths.journal, "utf8"));
-    expect(updated).toEqual({ ...primary, [key("103", role.uid)]: { time: stamp, status: "finished" } });
+    expect(updated).toMatchObject({ ...primary, [key("103", role.uid)]: { time: stamp, status: "finished" } });
   });
 });
 
@@ -133,7 +133,7 @@ test("旧档案缺失历史保持暂停，新登记档案新建 journal 后也�
     expect(await first.hasHistory()).toBe(false);
     await createPreviewRedeemRunner(options).scan();
     expect(entered).toEqual(["2", "2"]);
-    expect(JSON.parse(await readFile(paths.journal, "utf8"))).toEqual({
+    expect(JSON.parse(await readFile(paths.journal, "utf8"))).toMatchObject({
       __lotusPreviewJournalVersion: 1, [key("110", role.uid)]: { time: stamp, status: "finished" },
     });
     expect((await stat(paths.journal)).mode & 0o777).toBe(0o600);
@@ -156,7 +156,7 @@ test("仅有旧路径时保留只读来源，后来旧路径丢失仍暂停既�
     await runner.scan();
     expect(profileReads).toBe(1);
     expect(await readFile(paths.legacyJournal, "utf8")).toBe(bytes);
-    expect(JSON.parse(await readFile(paths.journal, "utf8"))[key("111", role.uid)]).toEqual({ time: stamp, status: "finished" });
+    expect(JSON.parse(await readFile(paths.journal, "utf8"))[key("111", role.uid)]).toMatchObject({ time: stamp, status: "finished" });
     await rm(paths.legacyJournal);
     expect(await runner.hasHistory()).toBe(false);
     await runner.scan();
@@ -287,7 +287,7 @@ test("官宣已开播且官方发齐后，无明确截止也按旧账本键提�
     expect(mailed).toHaveLength(1);
     expect(mailed[0]).toContain("CODEDEF：使用成功");
     const saved = JSON.parse(await readFile(paths.journal, "utf8"));
-    expect(saved[key("143", role.uid)]).toEqual({ time: stamp, status: "finished" });
+    expect(saved[key("143", role.uid)]).toMatchObject({ time: stamp, status: "finished" });
   });
 });
 
@@ -314,7 +314,7 @@ test("无明确截止的活动也会在提交结果未知或任务取消时停�
       expect(sent).toBe(1);
       expect(requestAborted).toBe(abort);
       const saved = JSON.parse(await readFile(paths.journal, "utf8"));
-      expect(saved[key("144", role.uid)]).toEqual({ time: stamp, status: abort ? "started" : "finished" });
+      expect(saved[key("144", role.uid)]).toMatchObject({ time: stamp, status: abort ? "started" : "finished" });
     });
   }
 });
@@ -410,5 +410,18 @@ test('前瞻兑换等待期间中止不会提交下一个码，未知结果不�
   let attempts=0;
   const unknown=createPreviewRedeemRunner({...paths,now:()=>stamp,lookup:async()=>activity,listProfiles:async()=>[profile],readRoles:async()=>({accountId:'203',roles:[role],selectedUid:role.uid,submit:async()=>{attempts++;return {status:'unknown'};}})});
   await unknown.scan();await unknown.scan();expect(attempts).toBe(1);
+ });
+});
+
+test('新批次账本逐码记录成功、结果未知和未提交，代码仅保存哈希', async () => {
+ for (const uncertain of [false,true]) await fixture(async paths => {
+  let writes=0;
+  const runner=createPreviewRedeemRunner({...paths,now:()=>stamp,lookup:async()=>activity,listProfiles:async()=>[profile],readRoles:async()=>({accountId:'220',roles:[role],selectedUid:role.uid,submit:async()=>{writes++;return {status:uncertain&&writes===2?'unknown':'succeeded'};}})});
+  await runner.scan();
+  const raw=await readFile(paths.journal,'utf8'),saved=JSON.parse(raw)[key('220',role.uid)];
+  expect(saved.status).toBe('finished');
+  expect(saved.results).toEqual(codes.map((code,index)=>({codeHash:createHash('sha256').update(code.toLowerCase()).digest('hex'),status:uncertain?(index===0?'succeeded':index===1?'unknown':'not-submitted'):'succeeded'})));
+  for(const code of codes)expect(raw).not.toContain(code);
+  expect(writes).toBe(uncertain?2:3);
  });
 });

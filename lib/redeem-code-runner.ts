@@ -67,6 +67,10 @@ const submissionTimeout = 20_000;
 const identity = /^\d{1,20}$/u;
 const codePattern = /^[\p{L}\p{N}_-]{1,64}$/u;
 type Journal = Record<string, unknown>;
+interface BatchCodeResult {
+  readonly codeHash: string;
+  readonly status: PreviewSubmissionStatus | "not-submitted";
+}
 
 const requestErrorText = {
   "invalid-input": $t("lib.redeem-code-runner.text_1c180b0905"), transport: $t("lib.redeem-code-runner.text_89c4766afc"), http: $t("lib.redeem-code-runner.text_1514ef8794"), response: $t("lib.redeem-code-runner.text_ab5b6d99e5"),
@@ -199,13 +203,13 @@ function createJournal(file: string, legacy: readonly string[], requireExisting:
         return true;
       });
     },
-    finish(keys: readonly string[], time: number, outcome?: PreviewSubmissionStatus) {
+    finish(keys: readonly string[], time: number, outcome?: PreviewSubmissionStatus, results?: readonly BatchCodeResult[]) {
       return edit(data => {
         if (keys.some(key => {
           const value = record(data[key]);
           return value?.status !== "started" || value.time !== time;
         })) return false;
-        for (const key of keys) data[key] = { time, status: "finished", ...(outcome && { outcome }) };
+        for (const key of keys) data[key] = { time, status: "finished", ...(outcome && { outcome }), ...(results && { results }) };
         return true;
       });
     },
@@ -265,9 +269,12 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
     for (const key of keys) recorded.add(key);
 
     const lines: string[] = [];
+    const results: { codeHash: string; status: BatchCodeResult["status"] }[] = current.codes.map(code => ({
+      codeHash: createHash("sha256").update(code.toLowerCase()).digest("hex"), status: "not-submitted",
+    }));
     let stopped = false, throttled = false, lastSubmissionAt: number | undefined;
     const active = signal ?? new AbortController().signal;
-    for (const code of current.codes) {
+    for (const [index, code] of current.codes.entries()) {
       if (signal?.aborted) return;
       if (stopped || isExpired(current.expiry, now())) {
         lines.push($t("lib.redeem-code-runner.text_8b917e12c0", { "code": code }));
@@ -297,6 +304,7 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
         lines.push($t("lib.redeem-code-runner.text_8b917e12c0", { "code": code }));
         continue;
       }
+      results[index]!.status = status;
       lines.push(`${code}：${redeemResultText[status]}`);
       throttled = status === "rate-limited";
       stopped = status === "blocked" || status === "unknown" || throttled;
@@ -308,7 +316,7 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
         recorded.delete(key);
       }
       cooldown.set(retryKey, now() + expiryBackoff);
-    } else if (!await store.finish(keys, time)) return;
+    } else if (!await store.finish(keys, time, undefined, results)) return;
     const reply = $t("lib.redeem-code-runner.text_20218dea25", { "name": redeemGames[game].name, "version": current.version, "profileId": profile.profileId, "uid": role.uid, "value5": lines.join("\n") });
     if (access.notify) await access.notify(reply, signal);
     else await notify?.(profile, reply, signal);

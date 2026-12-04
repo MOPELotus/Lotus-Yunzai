@@ -38,7 +38,9 @@ export async function readHoYoLabRedeemCodes(game:Game,transport:HoyoTransport,s
   const bonuses=object(group)?.bonuses;
   if(!Array.isArray(bonuses)||bonuses.length>256)throw new HoyoRequestError('response','hoyolab-code-group');
   for(const bonus of bonuses){
-   const code=object(bonus)?.exchange_code;
+   const item=object(bonus);
+   if(item?.code_status==='OFF')continue;
+   const code=item?.exchange_code;
    if(typeof code!=='string'||!isRedeemCode(code.trim()))throw new HoyoRequestError('response','hoyolab-code-format');
    if(!codes.has(code.trim().toLowerCase()))codes.set(code.trim().toLowerCase(),code.trim());
    if(codes.size>256)throw new HoyoRequestError('response','hoyolab-code-count');
