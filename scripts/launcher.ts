@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { managedDispatchPauseFile } from "../lib/managed-dispatch-pause.ts";
 import { lockFile, managedStartupLockPath } from "../lib/file-lock.ts";
 import { stopForeground } from "../lib/foreground-control.ts";
+import { managedBootTimeoutMs } from "../lib/plugin-load-progress.ts";
 import { backgroundCleanStop } from "../lib/managed-exit.ts";
 import { recoverMigrationPublicationForStartup } from "../lib/migration-publication.ts";
 import { realpathSync } from "node:fs";
@@ -19,7 +20,7 @@ const name = "LOTUS-YUNZAI";
 const legacyName = "lotus-yunzai";
 const startToken = "LOTUS_PM2_START_TOKEN";
 const workerReadiness = "LOTUS_PM2_WORKER_READINESS";
-const listenTimeoutMs = 120_000;
+const listenTimeoutMs = managedBootTimeoutMs + 25_000;
 const registrationGraceMs = 5_000;
 const cancelledRegistrationGraceMs = 750;
 
@@ -450,7 +451,7 @@ async function pm2(binary: string | undefined, root: string, action: "start:bg" 
     signal?.throwIfAborted();
   }
 
-  const start = Bun.spawn(pm2Command(binary, "start", config, "--only", appName), spawn);
+  const start = Bun.spawn(pm2Command(binary, "start", config, "--only", appName), { ...spawn, timeout: listenTimeoutMs + 25_000 });
   const cancelled = Promise.withResolvers<void>();
   const interrupt = () => cancelled.resolve();
   signal?.addEventListener("abort", interrupt, { once: true });

@@ -7,7 +7,7 @@ import type { ManagedEndpoints } from "./managed-handoff.ts";
 import { parseStorageSnapshot, storageRevision, type StorageSnapshot } from "./valkey-config.ts";
 import { isManagedPluginDirectory, isManagedUpdateProgress, isManagedUpdateRequestId, isTerminalManagedUpdateProgress, managedUpdateDirectoryLimit, parseManagedLegacyScripts, parseManagedUpdateRequest,
   type ManagedUpdateProgress, type ManagedUpdateRequest } from "./managed-update-protocol.ts";
-import { pluginStartupGraceMs, readPluginLoading } from "./plugin-load-progress.ts";
+import { managedBootTimeoutMs, managedColdStartTimeoutMs, pluginStartupGraceMs, readPluginLoading } from "./plugin-load-progress.ts";
 
 type StopSignal = "SIGINT" | "SIGTERM";
 
@@ -84,6 +84,7 @@ export function spawnManagedWorker(root: string, options: ManagedWorkerOptions =
   const updateRequests = new Set<string>();
   let startupError: Error | undefined;
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
+  let bootTimer: ReturnType<typeof setTimeout> | undefined;
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
   const processGroup = process.platform !== "win32" && !process.stdin.isTTY;
 
@@ -176,6 +177,7 @@ export function spawnManagedWorker(root: string, options: ManagedWorkerOptions =
           activationAck = held === true && "activationAck" in message && message.activationAck === true;
           ready = true;
           clearTimeout(startupTimer);
+          clearTimeout(bootTimer);
           readiness.resolve();
         }
       } else if (message.type === "lotus-activated" && confirmActivation) {
@@ -256,11 +258,16 @@ export function spawnManagedWorker(root: string, options: ManagedWorkerOptions =
   }
 
   // Static imports and plugin discovery run before the first plugin progress IPC.
-  watchStartup(120_000 - pluginStartupGraceMs);
+  watchStartup(managedColdStartTimeoutMs - pluginStartupGraceMs);
+  bootTimer = setTimeout(() => {
+    startupError = new Error($t("lib.managed-worker.text_82f623f416"));
+    void stop();
+  }, managedBootTimeoutMs);
   const exited = child.exited.then(async (code) => {
     stopping = true;
     pendingUpdate = undefined;
     clearTimeout(startupTimer);
+    clearTimeout(bootTimer);
     clearTimeout(stopTimer);
     signalGroup("SIGKILL");
     // Power state may be the worker's last IPC message during cleanup.
@@ -277,6 +284,7 @@ export function spawnManagedWorker(root: string, options: ManagedWorkerOptions =
     if (!stopping && child.exitCode === null && child.signalCode === null) {
       stopping = true;
       clearTimeout(startupTimer);
+      clearTimeout(bootTimer);
       startupError ??= new Error($t("lib.managed-worker.text_b440a28bba"));
       const timeout = !ready ? startupStopTimeout : replacementNotice ? legacyCleanupStopTimeout : gracefulStopTimeout;
       stopTimer = setTimeout(() => signalGroup("SIGKILL"), timeout);
