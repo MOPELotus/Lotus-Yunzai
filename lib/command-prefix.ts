@@ -14,10 +14,22 @@ export function normalizeOriginalPictureCommand(message: string): string {
   return originalPicture.test(message.slice(prefix.length)) ? $t("lib.command-prefix.text_66fed98e1f", { "prefix": prefix }) : message;
 }
 
+export function normalizePlanetSymbolCommand(message: string): string {
+  const matched = /^[&＆]\s*(.*)$/u.exec(message);
+  if (!matched) return message;
+  const command = matched[1]!.trim();
+  const community = /^(?:社区|米游社|mys)签到([1-9]\d{0,2})?$/iu.exec(command);
+  if (community) return '#米游社星布谷地签到' + (community[1] ?? '');
+  const setting = /^(启用|开启|关闭|禁用)(游戏)?签到([1-9]\d{0,2})?$/u.exec(command);
+  if (setting) return '#' + setting[1] + '星布谷地' + (setting[2] ?? '') + '签到' + (setting[3] ?? '');
+  return '#星布谷地' + command;
+}
+
 export function normalizeGameCommand(event: MessageEvent): MessageEvent {
   const { msg } = event;
   const game = starRail.test(msg) ? "sr" : zenless.test(msg) ? "zzz" : event.game;
-  const command = game === "sr" ? msg.replace(starRail, "#星铁")
+  const planetCommand = normalizePlanetSymbolCommand(msg);
+  const command = planetCommand !== msg ? planetCommand : game === "sr" ? msg.replace(starRail, "#星铁")
     : game === "zzz" ? msg.replace(zenless, "#绝区零") : msg;
   return {
     ...event,
