@@ -83,3 +83,19 @@ test('credential/registration changes during official lookup stop all submission
  const runner=createInternationalRedeemRunner(profiles,async()=>{writes++;return roleReply()},{journal:join(path,'auto.json'),signal:new AbortController().signal,codes:async()=>{const saved=await profiles.previewRedeemSettings('42',1);await profiles.setPreviewRedeemSettings('42',1,saved.revision,false);return ['GLOBAL-1']},notify:async()=>{throw Error('must not notify')}});
  await runner.run();expect(writes).toBe(0);
 }));
+
+test('overseas automatic codes pace attempts and retry explicit cooldown without repeating unknown dispatch',async()=>fixture(async(path,profiles)=>{
+ let clock=100,calls=0;const at:number[]=[],pauses:number[]=[];
+ const runner=createInternationalRedeemRunner(profiles,async(url)=>{
+  if(url.hostname==='api-account-os.hoyolab.com')return roleReply();
+  at.push(clock);calls++;return Response.json({retcode:calls===1?-2016:0});
+ },{journal:join(path,'cooldown.json'),signal:new AbortController().signal,codes:async()=>['GLOBAL-1','GLOBAL-2'],now:()=>clock,wait:async(ms)=>{pauses.push(ms);clock+=ms;},notify:async()=>{}});
+ await runner.run();await runner.run();expect(at).toEqual([100,6100,12100]);expect(pauses).toEqual([6000,6000]);expect(calls).toBe(3);
+}));
+test('overseas exhausted cooldown releases the reservation and resumes after backoff',async()=>fixture(async(path,profiles)=>{
+ let clock=100,calls=0,cold=true;
+ const runner=createInternationalRedeemRunner(profiles,async(url)=>{
+  if(url.hostname==='api-account-os.hoyolab.com')return roleReply();calls++;return Response.json({retcode:cold?-2016:0});
+ },{journal:join(path,'exhausted.json'),signal:new AbortController().signal,codes:async()=>['GLOBAL-1'],now:()=>clock,wait:async(ms)=>{clock+=ms;},notify:async()=>{}});
+ await runner.run();await runner.run();expect(calls).toBe(3);cold=false;clock+=30*60_000;await runner.run();expect(calls).toBe(4);
+}));

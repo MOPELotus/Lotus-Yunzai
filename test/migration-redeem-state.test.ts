@@ -68,7 +68,7 @@ test("活动提示、空旧账本和带标记的新版记录不解除旧授权�
   const result = await stageLegacyRedeemState(source, other);
   expect(result.journal).toMatchObject({ entries: 1, pending: 1, authoritative: false });
   expect(await Bun.file(join(other, own, "auto.json")).json()).toHaveProperty(marker, 1);
-  const runner = createPreviewRedeemRunner({
+  const runner = createPreviewRedeemRunner({ wait: async () => {},
     journal: join(other, own, "auto.json"),
     listProfiles: async () => [{ qq: "42", profileId: 1, games: ["gs"] }],
     lookup: async () => { throw new Error("旧授权未补证，不能进入查码链"); },
@@ -83,7 +83,7 @@ test("主账本能拦截原隐式批次的待确认请求", async () => runFixtu
   await write(source, refactor + "/auto.json", { [implicit]: started });
   await stageLegacyRedeemState(source, stage);
   let lookups = 0, reads = 0;
-  const runner = createPreviewRedeemRunner({
+  const runner = createPreviewRedeemRunner({ wait: async () => {},
     journal: join(stage, own, "auto.json"),
     now: () => 1001,
     listProfiles: async () => [{ qq: "42", profileId: 1, games: ["gs"] }],

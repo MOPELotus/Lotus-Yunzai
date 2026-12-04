@@ -40,7 +40,7 @@ test("旧档普通保存仍阻止无账本运行，本人显式注册恢复扫�
     expect(settings.allowNewJournal).toBe(false);
     let lookups = 0;
     const journal = join(root, "auto.json");
-    const runner = createPreviewRedeemRunner({ journal, listProfiles: profiles.listPreviewRedeemProfiles,
+    const runner = createPreviewRedeemRunner({ wait: async () => {}, journal, listProfiles: profiles.listPreviewRedeemProfiles,
       lookup: async () => { lookups++; return {}; }, readRoles: async () => undefined });
     await runner.scan();
     expect(lookups).toBe(0);

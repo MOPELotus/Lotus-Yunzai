@@ -18,9 +18,9 @@ const confirmed = { status: "succeeded" } as const;
 const key = (accountId: string, uid: string) => createHash("sha256")
   .update(JSON.stringify([accountId, "gs", "7.2", uid])).digest("hex");
 
-async function fixture(use: (paths: { journal: string; legacyJournal: string }) => Promise<void>) {
+async function fixture(use: (paths: { journal: string; legacyJournal: string; wait: (milliseconds: number, signal: AbortSignal) => Promise<void> }) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "lotus-preview-redeem-"));
-  try { await use({ journal: join(root, "auto.json"), legacyJournal: join(root, "legacy.json") }); }
+  try { await use({ journal: join(root, "auto.json"), legacyJournal: join(root, "legacy.json"), wait: async () => {} }); }
   finally { await rm(root, { force: true, recursive: true }); }
 }
 
@@ -379,4 +379,36 @@ test("异常旧 journal 无法解析时直接阻断扫描且保留原件", async
     expect(looked).toBe(false);
     expect(await readFile(paths.legacyJournal, "utf8")).toBe("corrupt fixture");
   });
+});
+
+test('前瞻兑换逐码间隔六秒，冷却只原地重试同一码，成功后继续', async () => {
+ await fixture(async paths => {
+  let now=stamp,first=0;const sent:{code:string;at:number}[]=[],pauses:number[]=[];
+  const runner=createPreviewRedeemRunner({...paths,now:()=>now,wait:async(ms,signal)=>{signal.throwIfAborted();pauses.push(ms);now+=ms;},lookup:async()=>activity,listProfiles:async()=>[profile],
+   readRoles:async()=>({accountId:'200',roles:[role],selectedUid:role.uid,submit:async(code)=>{sent.push({code,at:now});return {status:code===codes[0]&&first++===0?'rate-limited':'succeeded'};}})});
+  await runner.scan();
+  expect(sent).toEqual([{code:codes[0]!,at:stamp},{code:codes[0]!,at:stamp+6000},{code:codes[1]!,at:stamp+12000},{code:codes[2]!,at:stamp+18000}]);
+  expect(pauses).toEqual([6000,6000,6000]);await runner.scan();expect(sent).toHaveLength(4);
+ });
+});
+test('前瞻兑换冷却三次耗尽释放批次，有限退避后仍可重试', async () => {
+ await fixture(async paths => {
+  let now=stamp,cooling=true;const sent:string[]=[];
+  const runner=createPreviewRedeemRunner({...paths,now:()=>now,wait:async(ms)=>{now+=ms;},lookup:async()=>({...activity,expiry:{ms:stamp+60*60_000}}),listProfiles:async()=>[profile],
+   readRoles:async()=>({accountId:'201',roles:[role],selectedUid:role.uid,submit:async(code)=>{sent.push(code);return {status:cooling?'rate-limited':'succeeded'};}})});
+  await runner.scan();await runner.scan();expect(sent).toEqual([codes[0]!,codes[0]!,codes[0]!]);
+  const saved=JSON.parse(await readFile(paths.journal,'utf8'));expect(saved[key('201',role.uid)]).toBeUndefined();
+  now+=30*60_000;cooling=false;
+  await runner.scan();expect(sent).toEqual([codes[0]!,codes[0]!,codes[0]!,...codes]);
+ });
+});
+test('前瞻兑换等待期间中止不会提交下一个码，未知结果不会重试', async () => {
+ await fixture(async paths => {
+  const controller=new AbortController();const sent:string[]=[];
+  const runner=createPreviewRedeemRunner({...paths,now:()=>stamp,wait:async(_ms,signal)=>{controller.abort();signal.throwIfAborted();},lookup:async()=>activity,listProfiles:async()=>[profile],readRoles:async()=>({accountId:'202',roles:[role],selectedUid:role.uid,submit:async(code)=>{sent.push(code);return confirmed;}})});
+  await runner.scan(controller.signal);expect(sent).toEqual([codes[0]!]);
+  let attempts=0;
+  const unknown=createPreviewRedeemRunner({...paths,now:()=>stamp,lookup:async()=>activity,listProfiles:async()=>[profile],readRoles:async()=>({accountId:'203',roles:[role],selectedUid:role.uid,submit:async()=>{attempts++;return {status:'unknown'};}})});
+  await unknown.scan();await unknown.scan();expect(attempts).toBe(1);
+ });
 });

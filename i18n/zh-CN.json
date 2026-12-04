@@ -4219,6 +4219,7 @@
     "lib.redeem-code-runner.text_5c1578a971": "使用成功",
     "lib.redeem-code-runner.text_8497899325": "米游社返回 {retcode}",
     "lib.redeem-code-runner.text_86d53e605e": "前瞻自动兑换记录",
+    "lib.redeem-code-runner.rate-limited": "兑换冷却中，请稍后再试",
     "lib.redeem-code-runner.text_88824a30ba": "请求已被拒绝，请在官方客户端检查账号状态",
     "lib.redeem-code-runner.text_89c4766afc": "连接失败",
     "lib.redeem-code-runner.text_8b917e12c0": "{code}：未提交",

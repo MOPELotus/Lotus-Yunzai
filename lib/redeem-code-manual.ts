@@ -63,7 +63,8 @@ export function createManualRedeemCommand(
         await claim?.release().catch(() => undefined);
         return loginTip;
       }
-      await claim?.finish().catch(() => undefined);
+      if (result === "rate-limited") await claim?.release().catch(() => undefined);
+      else await claim?.finish(result).catch(() => undefined);
       if (!active.aborted) return $t("lib.redeem-code-manual.text_8b852ebfd3", { "label": label, "id": id, "value3": redeemResultText[result] });
     } catch (error) {
       // submit() throws only before the network write. Once it is sent it returns a classified outcome.

@@ -3,6 +3,7 @@ import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { mkdir, open, rename, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { HoyoRequestError } from "@lotus-yunzai/hoyo-client";
@@ -27,6 +28,7 @@ export interface PreviewRole {
 }
 
 export const redeemResultText = {
+  "rate-limited": $t("lib.redeem-code-runner.rate-limited"),
   succeeded: $t("lib.redeem-code-runner.text_5c1578a971"),
   "already-used": $t("lib.redeem-code-runner.text_9845c16515"),
   expired: $t("lib.redeem-code-runner.text_cf21a4e956"),
@@ -55,6 +57,7 @@ interface Options {
   readonly readRoles: (profile: PreviewProfile, game: PreviewGame, signal?: AbortSignal) => Promise<PreviewRoleAccess | undefined>;
   readonly notify?: (profile: PreviewProfile, reply: string, signal?: AbortSignal) => Promise<unknown>;
   readonly now?: () => number;
+  readonly wait?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   readonly requireExistingJournal?: boolean;
 }
 
@@ -196,13 +199,13 @@ function createJournal(file: string, legacy: readonly string[], requireExisting:
         return true;
       });
     },
-    finish(keys: readonly string[], time: number) {
+    finish(keys: readonly string[], time: number, outcome?: PreviewSubmissionStatus) {
       return edit(data => {
         if (keys.some(key => {
           const value = record(data[key]);
           return value?.status !== "started" || value.time !== time;
         })) return false;
-        for (const key of keys) data[key] = { time, status: "finished" };
+        for (const key of keys) data[key] = { time, status: "finished", ...(outcome && { outcome }) };
         return true;
       });
     },
@@ -224,23 +227,25 @@ export function createManualRedeemLedger(file: string) {
       const key = createHash("sha256").update(JSON.stringify([verifiedAccount, game, role.region, role.uid, code.toLowerCase()])).digest("hex");
       const time = Date.now();
       if (!await store.claim([key], time)) return;
-      return { finish: () => store.finish([key], time), release: () => store.release(key, time) };
+      return { finish: (outcome?: PreviewSubmissionStatus) => store.finish([key], time, outcome), release: () => store.release(key, time) };
     },
   };
 }
 
-export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, listProfiles, readBinding, readRoles, notify, now = Date.now,
+export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, listProfiles, readBinding, readRoles, notify, now = Date.now, wait = (milliseconds, signal) => delay(milliseconds, undefined, { signal }),
   requireExistingJournal = false }: Options) {
   const journalPath = resolve(journal);
   const historicalPaths = new Set((typeof legacyJournal === "string" ? [legacyJournal] : legacyJournal ?? []).map(path => resolve(path)));
   historicalPaths.delete(journalPath);
   const store = createJournal(journalPath, [...historicalPaths], requireExistingJournal);
   const nextLookup = new Map<PreviewGame, number>();
+  const cooldown = new Map<string, number>();
   let running: Promise<void> | undefined;
 
   async function redeem(profile: PreviewProfile, game: PreviewGame, current: NonNullable<ReturnType<typeof batch>>,
     recorded: Set<string>, signal?: AbortSignal) {
-    if (signal?.aborted || isExpired(current.expiry, now())) return;
+    const retryKey = JSON.stringify([profile.qq, profile.profileId, game, current.version]);
+    if (signal?.aborted || isExpired(current.expiry, now()) || (cooldown.get(retryKey) ?? 0) > now()) return;
     if (readBinding) {
       const binding = await readBinding(profile, game, signal);
       if (!binding || !identity.test(binding.accountId) || (binding.selectedUid && !identity.test(binding.selectedUid)) ||
@@ -260,25 +265,50 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
     for (const key of keys) recorded.add(key);
 
     const lines: string[] = [];
-    let stopped = false;
+    let stopped = false, throttled = false, lastSubmissionAt: number | undefined;
+    const active = signal ?? new AbortController().signal;
     for (const code of current.codes) {
       if (signal?.aborted) return;
-      const remaining = current.expiry === null ? submissionTimeout : current.expiry - now();
-      if (stopped || remaining <= 0) {
+      if (stopped || isExpired(current.expiry, now())) {
         lines.push($t("lib.redeem-code-runner.text_8b917e12c0", { "code": code }));
         continue;
       }
-      const deadline = AbortSignal.timeout(Math.min(remaining, 2_147_483_647));
-      const request = signal ? AbortSignal.any([signal, deadline]) : deadline;
-      let status: PreviewSubmissionStatus = "unknown";
-      try {
-        const result = await access.submit(code, role, request);
-        if (Object.hasOwn(redeemResultText, result?.status)) status = result.status;
-      } catch { /* A result may have been lost after the request reached the server. */ }
+      let status: PreviewSubmissionStatus = "unknown", attempted = false;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (lastSubmissionAt !== undefined) {
+          const pause = Math.max(0, 6_000 - (now() - lastSubmissionAt));
+          if (pause) await wait(pause, active);
+        }
+        if (active.aborted) return;
+        const remaining = current.expiry === null ? submissionTimeout : current.expiry - now();
+        if (remaining <= 0) break;
+        const deadline = AbortSignal.timeout(Math.min(remaining, 2_147_483_647));
+        const request = signal ? AbortSignal.any([signal, deadline]) : deadline;
+        status = "unknown";
+        attempted = true;
+        lastSubmissionAt = now();
+        try {
+          const result = await access.submit(code, role, request);
+          if (Object.hasOwn(redeemResultText, result?.status)) status = result.status;
+        } catch { /* A result may have been lost after the request reached the server. */ }
+        if (status !== "rate-limited") break;
+      }
+      if (!attempted) {
+        lines.push($t("lib.redeem-code-runner.text_8b917e12c0", { "code": code }));
+        continue;
+      }
       lines.push(`${code}：${redeemResultText[status]}`);
-      stopped = status === "blocked" || status === "unknown";
+      throttled = status === "rate-limited";
+      stopped = status === "blocked" || status === "unknown" || throttled;
     }
-    if (signal?.aborted || !await store.finish(keys, time)) return;
+    if (signal?.aborted) return;
+    if (throttled) {
+      for (const key of keys) {
+        await store.release(key, time);
+        recorded.delete(key);
+      }
+      cooldown.set(retryKey, now() + expiryBackoff);
+    } else if (!await store.finish(keys, time)) return;
     const reply = $t("lib.redeem-code-runner.text_20218dea25", { "name": redeemGames[game].name, "version": current.version, "profileId": profile.profileId, "uid": role.uid, "value5": lines.join("\n") });
     if (access.notify) await access.notify(reply, signal);
     else await notify?.(profile, reply, signal);

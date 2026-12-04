@@ -35,7 +35,7 @@ const codePattern = /^[\p{L}\p{N}_-]{1,64}$/u;
 const blockedCodes = new Set([-2016, -1071, -1033, -1035, -2008, -2011, -2021, 1034, 10035, 10041, -3101]);
 const responseLimit = 64 * 1024;
 
-export type PreviewRedeemStatus = "succeeded" | "already-used" | "expired" | "invalid" | "blocked" | "unknown";
+export type PreviewRedeemStatus = "succeeded" | "already-used" | "expired" | "invalid" | "blocked" | "rate-limited" | "unknown";
 export type InternationalRedeemStatus = PreviewRedeemStatus | "login-expired";
 export type InternationalRedeemGame = Game;
 
@@ -87,6 +87,7 @@ export function previewRedeemIdentity(source: ProfileAccountContext): string | u
 function responseStatus(payload: Record<string, unknown> | undefined): PreviewRedeemStatus {
   const retcode = payload?.retcode;
   if (typeof retcode !== "number" || !Number.isSafeInteger(retcode)) return "unknown";
+  if (retcode === -2016) return "rate-limited";
   if (blockedCodes.has(retcode)) return "blocked";
   if (retcode === -2001) return "expired";
   if ([-2003, -2004, -2006, -2014, -1065].includes(retcode)) return "invalid";
