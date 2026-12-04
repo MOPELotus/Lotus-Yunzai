@@ -5,7 +5,7 @@ import { createHash, randomInt } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { transientReadResponse } from "@lotus-yunzai/http";
 import type { Game } from "@lotus-yunzai/account";
-import { captchaManualAllowed, getDefaultCaptchaSolver, type CaptchaChallenge, type CaptchaEvent, type CaptchaProof } from "./captcha.ts";
+import { captchaManualAllowed, getDefaultCaptchaSolver, hasCompatibleCaptchaVersion, type CaptchaChallenge, type CaptchaEvent, type CaptchaProof } from "./captcha.ts";
 import type { HoyoTransport } from "./credentials.ts";
 import { CaptchaBusinessRejectedError, CaptchaResourceBusyError, HoyoRequestError } from "./errors.ts";
 import { readGameRecordPayload } from "./game-record.ts";
@@ -45,7 +45,7 @@ function risk(payload: Json) {
 function inline(payload: Json): V3Challenge | undefined {
   const data = obj(payload.data);
   const challenge = obj(data?.gt_result) ?? data;
-  if (!challenge || [challenge.captchaVersion, challenge.captcha_version, challenge.version].some(version => version !== undefined && version !== "" && ![3, "3", "v3"].includes(version as number | string)) ||
+  if (!challenge || !hasCompatibleCaptchaVersion(challenge, 3) ||
       [challenge.captchaId, challenge.captcha_id].some(id => id !== undefined && id !== "") || !field(challenge.gt, 256) || !field(challenge.challenge, 1024)) return;
   const flag = (value: unknown) => value === true || value === false || value === 0 || value === 1 ? value : undefined;
   return { captchaVersion: 3, gt: challenge.gt, challenge: challenge.challenge, new_captcha: flag(challenge.new_captcha), success: flag(challenge.success) };

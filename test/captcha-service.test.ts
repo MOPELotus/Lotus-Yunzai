@@ -168,6 +168,19 @@ test("拒绝版本混合、冲突字段及不完整证明；旧本地endpoint不
   expect(captchaConfig({ test_nine: { endpoint: "not-an-address" } }).local).toEqual({ enabled: true, timeoutMs: 120000 });
 });
 
+test("证明的空版本别名不覆盖实际版本，显式冲突和缺失证明仍拒绝", () => {
+  const c3 = { captchaVersion: 3, gt: "gt", challenge: "c" } as const;
+  for (const key of ["captchaVersion", "captcha_version", "version"]) {
+    expect(normalizeCaptchaProof({ validate: "v", [key]: "" }, c3)).toEqual({ challenge: "c", validate: "v", seccode: "v|jordan" });
+    expect(normalizeCaptchaProof({ ...wire4("lot"), [key]: "" }, v4)).toMatchObject({ captchaVersion: 4, lotNumber: "lot" });
+    expect(normalizeCaptchaProof({ validate: "v", [key]: 4 }, c3)).toBeUndefined();
+    expect(normalizeCaptchaProof({ ...wire4("lot"), [key]: 3 }, v4)).toBeUndefined();
+    expect(normalizeCaptchaProof({ [key]: "" }, c3)).toBeUndefined();
+    expect(normalizeCaptchaProof({ [key]: "" }, v4)).toBeUndefined();
+  }
+  expect(normalizeCaptchaProof({ validate: "v", captchaVersion: 3, captcha_version: "", version: 4 }, c3)).toBeUndefined();
+});
+
 test("关闭人工节点时不获取人工挑战、不发布链接", async () => {
   const service = createCaptchaService({ config: { providers: ["manual"], gtmanual: { enable: false } } });
   let challenges = 0, manual = 0;

@@ -1,4 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+
+/** Empty optional version labels occur in official v3 responses; explicit labels must agree. */
+export function hasCompatibleCaptchaVersion(data: Readonly<Record<string, unknown>>, expected: 3 | 4): boolean {
+  return [data.captchaVersion, data.captcha_version, data.version].every(value =>
+    value === undefined || value === "" || value === expected || value === String(expected) || value === `v${expected}`);
+}
+
 /** Provider orchestration is supplied by the host; business adapters own acceptance. */
 export type CaptchaChallenge =
   | { readonly captchaVersion: 3; readonly gt: string; readonly challenge: string;

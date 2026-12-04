@@ -4,6 +4,7 @@ const $t = createTextTranslator("hoyo-client", messageCatalog.messages);
 import { createHash, randomInt } from "node:crypto";
 import type { Game, ProfileRequestContext } from "@lotus-yunzai/account";
 import type { HoyoTransport } from "./credentials.ts";
+import { hasCompatibleCaptchaVersion } from "./captcha.ts";
 import { HoyoRequestError } from "./errors.ts";
 import { GameRecordRequestError, genshinCnRecordRegion, readGameRecordPayload } from "./game-record.ts";
 
@@ -90,8 +91,7 @@ function passthroughFlag(value: unknown) {
 function getInlineChallenge(data: Json | undefined): GameCheckinChallenge | undefined {
   const gt = data?.gt;
   const challenge = data?.challenge;
-  const versions = [data?.captchaVersion, data?.captcha_version].filter(value => value !== undefined && value !== "");
-  if (versions.some(version => version !== 3 && version !== "3" && version !== "v3") ||
+  if (!data || !hasCompatibleCaptchaVersion(data, 3) ||
       [data?.captchaId, data?.captcha_id].some(id => id !== undefined && id !== gt)) return;
   if (!proofField(gt, 256) || !proofField(challenge, 1024)) return;
   return { captchaVersion: 3, gt, challenge, success: passthroughFlag(data?.success), new_captcha: passthroughFlag(data?.new_captcha) };

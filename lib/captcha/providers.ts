@@ -3,6 +3,7 @@ import messageCatalog from "../../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CaptchaChallenge, CaptchaProof } from "@lotus-yunzai/hoyo-client";
+import { hasCompatibleCaptchaVersion } from "../../packages/hoyo-client/captcha.ts";
 import { readGameRecordPayload } from "@lotus-yunzai/hoyo-client";
 
 export type ProviderId = "local" | "ttocr" | "manual";
@@ -59,8 +60,7 @@ export function normalizeCaptchaProof(raw: unknown, challenge: CaptchaChallenge)
     if (data[a] !== undefined && data[b] !== undefined && data[a] !== data[b]) return;
   }
   const alias = (a: string, b: string) => data[a] !== undefined && data[b] !== undefined && data[a] !== data[b] ? undefined : data[a] ?? data[b];
-  const versions = [data.captchaVersion, data.captcha_version, data.version].filter(value => value !== undefined).map(value => String(value).replace(/^v/u, ""));
-  if (versions.some(value => value !== String(challenge.captchaVersion))) return;
+  if (!hasCompatibleCaptchaVersion(data, challenge.captchaVersion)) return;
   if (challenge.captchaVersion === 4) {
     if ([data.validate, data.geetest_validate, data.seccode, data.geetest_seccode].some(value => value !== undefined)) return;
     const captchaId = alias("captchaId", "captcha_id") ?? challenge.captchaId;
