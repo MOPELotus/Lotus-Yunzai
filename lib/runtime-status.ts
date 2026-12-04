@@ -83,9 +83,7 @@ export function createRuntimeStatus(options: {
   return async (context: CommandContext, pro: boolean): Promise<RuntimeStatusSnapshot | undefined> => {
     const { runtimeStatusScope: scope, self_id: id, message_type, privateCredentialSignal } = context;
     if (!scope || context.isDelegated || privateCredentialSignal?.aborted) return;
-    const terminal = scope === "terminal" && message_type === "terminal" && context.isMaster;
-    const ownerPrivate = message_type === "private" && (scope === "milky" ? context.runtimeDiagnosticsScope === "milky" : context.isMaster);
-    if (pro && !terminal && !ownerPrivate) return;
+    const terminal = scope === "terminal" && message_type === "terminal";
 
     const online = options.accounts();
     const current = terminal ? online : online.filter(account => account.id === id && account.adapter === scope);

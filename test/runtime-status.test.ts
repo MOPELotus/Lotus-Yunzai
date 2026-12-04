@@ -19,11 +19,11 @@ test("状态卡仅投影当前适配器，双连接不借用另一协议的统�
     },
   });
   expect(await status({ ...privateMessage, isMaster: true }, true)).toBeUndefined();
-  expect(await status({ ...privateMessage, runtimeStatusScope: "milky" }, true)).toBeUndefined();
+  expect((await status({ ...privateMessage, runtimeStatusScope: "milky" }, true))?.accounts).toEqual([{ adapter: "milky", name: "Milky", seconds: 2 }]);
   expect(await status({ ...privateMessage, runtimeStatusScope: "milky", runtimeDiagnosticsScope: "milky" }, true)).toEqual({
     accounts: [{ adapter: "milky", name: "Milky", seconds: 2 }], pluginCount: 2, scriptCount: 1,
   });
-  expect(await status({ ...privateMessage, runtimeStatusScope: "onebot", message_type: "group", isMaster: true }, true)).toBeUndefined();
+  expect((await status({ ...privateMessage, runtimeStatusScope: "onebot", message_type: "group", isMaster: false }, true))?.pluginCount).toBe(2);
   expect(await status({ ...privateMessage, runtimeStatusScope: "onebot", self_id: 100, message_type: "group" }, false)).toEqual({
     accounts: [{ adapter: "onebot", name: "OneBot", seconds: 42, sent: "4", received: "7", images: "4" }],
   });
@@ -68,7 +68,7 @@ test("Redis 明细只为已授权的 Pro 读取，剔除配置、进程标识和
   });
   const group = { ...privateMessage, runtimeStatusScope: "onebot", message_type: "group", isMaster: true } as const;
   expect((await status(group, false))?.redis).toBeUndefined();
-  expect(await status(group, true)).toBeUndefined();
+  expect((await status({ ...group, isMaster: false }, true))?.redis?.clients).toBe(2);
   const owner = { ...privateMessage, runtimeStatusScope: "onebot", isMaster: true } as const;
   expect((await status(owner, true))?.redis).toMatchObject({
     version: "8.1.1", usedMemory: 1024, peakMemory: 2048, clients: 2,
@@ -76,7 +76,7 @@ test("Redis 明细只为已授权的 Pro 读取，剔除配置、进程标识和
   });
   const model = await status(owner, true);
   expect(JSON.stringify(model)).not.toMatch(/secret|internal\.example|process_id/u);
-  expect(calls).toBe(2);
+  expect(calls).toBe(3);
 });
 
 test("空闲 Redis 监控只读取客户端数量，宿主关闭时丢弃未完成读取", async () => {

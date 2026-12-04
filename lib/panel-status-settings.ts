@@ -91,13 +91,12 @@ const orderOptions = [
   { label: $t("lib.panel-status-settings.text_de7d99729b"), value: "mem" }, { label: $t("lib.panel-status-settings.text_1fa83c3a02"), value: "cpu" }, { label: $t("lib.panel-status-settings.text_fc0f1ef272"), value: "cpu_mem" },
 ] as const;
 const chartVisibility = [
-  { label: $t("lib.panel-status-settings.text_3fd47edce4"), value: "off" }, { label: $t("lib.panel-status-settings.text_8ca4e5c223"), value: "pro" },
+  { label: $t("lib.panel-status-settings.text_3fd47edce4"), value: "off" },
   { label: $t("lib.panel-status-settings.text_9ebaeca40c"), value: "all" },
 ] as const;
 
 const fields: readonly Field[] = [
   booleanField("defaultState", $t("lib.panel-status-settings.text_8b4aab6e7b")),
-  booleanField("noPro", $t("lib.panel-status-settings.text_ae27f44959")),
   booleanField("showFastFetch", $t("lib.panel-status-settings.text_dc79ec37b6")),
   booleanField("showRedisInfo", $t("lib.panel-status-settings.text_fb419336cf"), $t("lib.panel-status-settings.text_cd84860407")),
   booleanField("hideIdleDiskIo", $t("lib.panel-status-settings.hideIdleDiskIo.label"), $t("lib.panel-status-settings.hideIdleDiskIo.hint")),
@@ -158,12 +157,11 @@ function effectiveValues(config: Config) {
     : resourceOrder;
   return {
     defaultState: config.defaultState === true,
-    noPro: config.noPro === true,
     showFastFetch: config.showFastFetch !== false,
     showRedisInfo: config.showRedisInfo !== false,
     hideIdleDiskIo: config.hideIdleDiskIo !== false,
     closedChart: config.closedChart === true,
-    "chartsCfg.show": charts?.show === true ? "all" : charts?.show === undefined || charts.show === "pro" ? "pro" : "off",
+    "chartsCfg.show": charts?.show === true || charts?.show === undefined || charts.show === "pro" ? "all" : "off",
     "chartsCfg.color": style.chartColors,
     systemResources: resources,
     "style.backdropDefault": typeof backdrop === "string" && background.test(backdrop) ? backdrop : "random",
