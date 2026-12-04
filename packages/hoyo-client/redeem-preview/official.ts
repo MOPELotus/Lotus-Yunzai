@@ -208,8 +208,8 @@ export class MiyoliveProvider {
         if (waitMs) await delay(waitMs, undefined, { signal: this.signal })
         const timeout = AbortSignal.timeout(Math.min(10000, Math.max(1, deadline - Date.now())))
         requestSignal = this.signal ? AbortSignal.any([this.signal, timeout]) : timeout
-        const init: RequestInit & { proxy: false } = { method: "GET", credentials: "omit", redirect: "error",
-          headers, signal: requestSignal, proxy: false }
+        const init: RequestInit = { method: "GET", credentials: "omit", redirect: "error",
+          headers, signal: requestSignal }
         response = await this.fetch(target.href, init)
         if (response.redirected || (response.url && response.url !== target.href)) {
           await response.body?.cancel().catch(() => undefined)

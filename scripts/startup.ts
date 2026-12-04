@@ -1,3 +1,5 @@
+import { configureOutboundProxy } from "../packages/http/outbound-proxy.ts";
+import { readLocalConfig } from "../lib/config.ts";
 import "../lib/i18n-preload.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
@@ -174,6 +176,7 @@ async function prepareThemes(root: URL, signal: AbortSignal, firstSetup: boolean
 }
 
 export async function prepareStartup(root: URL, requested: AtlasChannel | undefined, signal: AbortSignal, initialize = requested !== undefined) {
+  configureOutboundProxy((await readLocalConfig(root, "bot")).proxyAddress);
   if (!initialize) await assertInitializationComplete(root);
   const { persistAtlasChannel, readAtlasChannel } = await loadStartupConfig(root);
   if (await Bun.file(new URL("config/server.yaml", root)).exists()) {

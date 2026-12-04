@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import { hoyoTransportForBot } from "../lib/hoyolab-network.ts";
 import { withHoyoReadRetries } from "../packages/hoyo-client/read-retry.ts";
 
-test("旧国际服代理只隧道转发 HoYoLAB 核验和签到域名，失败不直连", async () => {
+test("bot proxy routes domestic and overseas official endpoints without direct fallback", async () => {
   const connections: string[] = [];
   const { promise: listening, resolve, reject } = Promise.withResolvers<void>();
   const proxy = createServer(socket => {
@@ -18,7 +18,7 @@ test("旧国际服代理只隧道转发 HoYoLAB 核验和签到域名，失败�
     const address = proxy.address();
     if (!address || typeof address === "string") throw new Error("代理测试监听地址无效。");
     const transport = hoyoTransportForBot(`http://fixture:proxy-password@127.0.0.1:${address.port}`);
-    const official = ["passport-api-sg.hoyolab.com", "passport-api-us.hoyolab.com", "passport-api-eu.hoyolab.com",
+    const official = ["hk4e-api.mihoyo.com", "api-takumi-record.mihoyo.com", "passport-api-sg.hoyolab.com", "passport-api-us.hoyolab.com", "passport-api-eu.hoyolab.com",
       "api-account-os.hoyolab.com", "api-account-os.hoyoverse.com", "public-operation-hk4e-sg.hoyoverse.com",
       "public-operation-hkrpg-sg.hoyoverse.com", "public-operation-common-sg.hoyoverse.com", "sg-act-public-api.hoyolab.com", "sg-public-api.hoyolab.com",
       "sg-act-nap-api.hoyolab.com", "bbs-api-os.hoyolab.com", "sg-cg-api.hoyoverse.com"];
@@ -42,8 +42,8 @@ test("旧国际服代理只隧道转发 HoYoLAB 核验和签到域名，失败�
   }
 });
 
-test("空的旧代理配置沿用原传输，无效地址只阻断国际服", async () => {
+test("unset proxy preserves transport; invalid proxy fails closed", async () => {
   for (const value of [undefined, null, false, ""]) expect(hoyoTransportForBot(value)).toBe(withHoyoReadRetries(fetch));
   const transport = hoyoTransportForBot("socks5://127.0.0.1:1080");
-  await expect(transport(new URL("https://api-account-os.hoyolab.com/"), {})).rejects.toThrow("国际服代理地址无效");
+  await expect(transport(new URL("https://api-account-os.hoyolab.com/"), {})).rejects.toThrow("代理配置无效");
 });

@@ -2,6 +2,17 @@ import { createTranslator as createTextTranslator } from "../../i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("hoyo-client", messageCatalog.messages);
 import https from "node:https"
+import { HttpsProxyAgent } from "https-proxy-agent"
+import { getOutboundProxyAddress, parseOutboundProxyAddress } from "@lotus-yunzai/http/outbound-proxy"
+
+const proxyAgents = new Map<string, HttpsProxyAgent<string>>()
+function officialProxyAgent() {
+  const address = getOutboundProxyAddress() ?? parseOutboundProxyAddress(process.env.HTTPS_PROXY || process.env.https_proxy || process.env.ALL_PROXY || process.env.all_proxy || process.env.HTTP_PROXY || process.env.http_proxy)
+  if (!address) return undefined
+  let agent = proxyAgents.get(address)
+  if (!agent) { agent = new HttpsProxyAgent(address); proxyAgents.set(address, agent) }
+  return agent
+}
 
 export const officialJsonByteLimit = 4 * 1024 * 1024
 
@@ -29,14 +40,13 @@ export interface OfficialJsonOptions {
   readonly signal?: AbortSignal
 }
 
-// Native HTTPS does not use Node's environment proxy dispatcher. Keep this
-// fallback scoped to our public official endpoints; never change global routing.
+// The alternate TLS transport obeys the same bot proxy policy as fetch.
 export function requestOfficialJson(url: string | URL, { headers = {}, timeoutMs = 10000, signal }: OfficialJsonOptions = {}): Promise<unknown> {
   const target = officialReadTarget(url)
   const timeout = AbortSignal.timeout(timeoutMs)
   const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
   return new Promise((resolve, reject) => {
-    const request = https.request(target, { method: "GET", headers: { ...headers, "accept-encoding": "identity" }, signal: deadline }, response => {
+    const request = https.request(target, { method: "GET", agent: officialProxyAgent(), headers: { ...headers, "accept-encoding": "identity" }, signal: deadline }, response => {
       if (response.statusCode !== 200) {
         response.resume()
         reject(new Error($t("redeem-preview.http.text_a7934a720b", { "statusCode": response.statusCode })))

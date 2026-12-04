@@ -130,6 +130,7 @@ import { createGachaBatch } from "./lib/gacha-batch.ts";
 import { createPanelRebuild } from "./lib/panel-rebuild.ts";
 import { gachaExpectationCommands, gachaExpectationModuleName, isGachaExpectationInput } from "./lib/gacha-expectation-commands.ts";
 import { hoyoLabProfileCommands, isHoYoLabCookieInput } from "./lib/hoyolab-profile-commands.ts";
+import { configureOutboundProxy } from "@lotus-yunzai/http/outbound-proxy";
 import { hoyoTransportForBot } from "./lib/hoyolab-network.ts";
 import { createCaptchaService } from "./lib/captcha/service.ts";
 import { runtimeTraceId, tracePanelCacheTask, type PanelCacheSummary } from "./lib/runtime-trace.ts";
@@ -521,6 +522,8 @@ if (import.meta.main) {
   let consoleInput: ReturnType<typeof createTerminalInput> | undefined;
   const servers: Pick<ReturnType<typeof startOneBot>, "stop">[] = [];
   const root = new URL("./", import.meta.url);
+  const botConfig = withDefaultUpdateSchedule(await readLocalConfig(root, "bot"));
+  configureOutboundProxy(botConfig.proxyAddress);
   const i18nSettings = await initializeI18n(root);
   const previous = !probingUpdate && handoff.managed && !handoff.accepting
     ? await previousUpdateDirectory(fileURLToPath(root)).catch(() => undefined)
@@ -3016,7 +3019,6 @@ if (import.meta.main) {
   }
   try {
     if (previous) await verifyMovedRuntimePaths(fileURLToPath(root), previous, Bun.env);
-    const botConfig = withDefaultUpdateSchedule(await readLocalConfig(root, "bot"));
     panelTransfer = configurePanelTransfer(botConfig.panelTransfer, lifecycle.signal);
     setImageRenderPreset(botConfig.imageRenderPreset);
     setImageFooter(botConfig.imageFooter);

@@ -1,3 +1,5 @@
+import { configureOutboundProxy } from "../packages/http/outbound-proxy.ts";
+import { readLocalConfig } from "../lib/config.ts";
 import "../lib/i18n-preload.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
@@ -27,6 +29,7 @@ if (channels.length > 1 || (channels[0] !== undefined && channels[0] !== "latest
 const channel = channels[0];
 
 const root = new URL("..", import.meta.url);
+configureOutboundProxy((await readLocalConfig(root, "bot")).proxyAddress);
 const options = { cwd: fileURLToPath(root), stdout: "inherit", stderr: "inherit" } as const;
 const initializationRun = buildOnly ? undefined : await beginInitialization(root);
 

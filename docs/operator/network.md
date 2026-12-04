@@ -1,6 +1,6 @@
 # 网络与代理配置
 
-服务端的网络监听、协议接入路径、鉴权规则、管理面板安全配置、人工验证码域名、Milky 主动连接参数以及 HoYoLAB 出站代理均通过配置文件与环境变量协同控制。配置文件整体结构与环境变量加载方式请参阅[配置说明](configuration.md)，日常启停与运行维护请参阅[运维操作](operations.md)。
+服务端的网络监听、协议接入路径、鉴权规则、管理面板安全配置、人工验证码域名、Milky 主动连接参数以及 统一代理配置均通过配置文件与环境变量协同控制。配置文件整体结构与环境变量加载方式请参阅[配置说明](configuration.md)，日常启停与运行维护请参阅[运维操作](operations.md)。
 
 ## 一、监听端口与协议入口
 
@@ -144,16 +144,17 @@ webhook:
 - `ws`（默认）：主动连接 `<prefix>/event` WebSocket 接收事件。可通过 `ws.reconnect_interval`（重连间隔，单位秒，默认 `10`）与 `ws.heartbeat`（心跳间隔，单位秒，默认 `30`）调整连接保活参数。
 - `webhook`：通过 HTTP POST 回调接收事件。`webhook.path` 默认为 `/milky`，需为合法的非保留路径，服务端会自动移除末尾斜杠并转为小写。
 
-## 六、HoYoLAB 出站代理配置
+## 六、统一代理配置（proxyAddress）
 
-在 `config/bot.yaml` 中可通过 `proxyAddress` 为 HoYoLAB 国际区接口配置出站 HTTP(S) 代理：
+在 `config/bot.yaml` 中配置 `proxyAddress` 后，项目的外部请求将统一经由该代理转发，具体直连或出站由代理自身的分流规则决定（兼容旧路径 `config/config/bot.yaml`，优先读取现代路径）。
 
 ```yaml
 proxyAddress: http://127.0.0.1:7890
 ```
 
-- 格式要求：必须为 `http://` 或 `https://` 开头的根 URL，不能包含路径、查询参数或 `#` 片段。
-- 作用范围：`proxyAddress` 不是全局代理，仅对代码内置的 HoYoLAB 国际区 API 域名（如 `passport-api-sg.hoyolab.com`、`bbs-api-os.hoyolab.com`、`sg-cg-api.hoyoverse.com` 等）生效。本地 Milky 连接、本地验证码及其他普通 HTTP 请求不受此配置影响。
+- **生效范围**：初始化与运行进程均会读取该配置；配置生效后，业务代码中的 `proxy: false` 不会绕开此代理。
+- **直连规则**：`localhost`、RFC1918 私有网段及 IPv6 本地服务默认直连，不经过代理。
+- **环境变量**：仅在当前进程及子进程中注入 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 及其小写变量，并保留原有 `NO_PROXY`；清空或移除配置后恢复原环境行为，未配置时沿用原有环境设置。
 
 ## 七、反向代理部署核对顺序
 

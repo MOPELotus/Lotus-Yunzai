@@ -504,7 +504,7 @@ test("旧安装的前瞻缓存只作发现线索，通过官方作者校验后�
 test('public official 403 uses one credential-free native fallback after bounded fetch retries', async () => {
   let attempts=0,direct=0;
   const endpoint='https://api-takumi.mihoyo.com/event/miyolive/index';
-  const provider=new MiyoliveProvider({fetch:async(_url,init)=>{expect((init as RequestInit & {proxy?:false}).proxy).toBe(false);attempts++;return new Response('',{status:403});},directRequest:async(url,options)=>{direct++;expect(url).toBe(endpoint);expect(new Headers(options.headers).has('Cookie')).toBe(false);return {retcode:0,data:{template:{id:'fixture'}}};}});
+  const provider=new MiyoliveProvider({fetch:async(_url,init)=>{expect((init as RequestInit & {proxy?:false}).proxy).toBeUndefined();attempts++;return new Response('',{status:403});},directRequest:async(url,options)=>{direct++;expect(url).toBe(endpoint);expect(new Headers(options.headers).has('Cookie')).toBe(false);return {retcode:0,data:{template:{id:'fixture'}}};}});
   expect(await provider.request(endpoint)).toEqual({template:{id:'fixture'}});expect(attempts).toBe(3);expect(direct).toBe(1);
 });
 test('public official 403 stops after the single native fallback also refuses', async () => {
