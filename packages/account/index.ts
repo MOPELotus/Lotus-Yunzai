@@ -88,7 +88,7 @@ function previewRedeemPreference(value: unknown) {
   const raw = record(value);
   const games = Array.isArray(raw.games) && raw.games.every(game => profileGames.includes(game))
     ? [...new Set<Game>(raw.games)] : value === undefined ? [...profileGames] : [];
-  return { enabled: raw.enable === true && games.length > 0, games, allowNewJournal: raw.local_enrollment === true };
+  return { enabled: raw.enable === true && (games.length > 0 || raw.planet === true), games, allowNewJournal: raw.local_enrollment === true };
 }
 
 function profileNotifications(value: unknown) {
@@ -1168,11 +1168,22 @@ export function createProfileStore(directory: string | URL = new URL("../../data
         if (enabled && !state.summary.loggedIn) throw new ProfileError("login-required", $t("index.text_ec1c922d00"));
         const previous = previewRedeemPreference(document.auto_redeem);
         const selected = games ? [...new Set(games)] : previous.games;
-        if (enabled && !selected.length) throw new ProfileError("invalid", $t("index.text_004c23d73e"));
+        if (enabled && !selected.length && record(document.auto_redeem).planet !== true) throw new ProfileError("invalid", $t("index.text_004c23d73e"));
         if (document.auto_redeem === undefined && !enabled && games === undefined) return document;
         return { ...document, auto_redeem: { ...record(document.auto_redeem), enable: enabled, games: selected,
           ...((document.auto_redeem === undefined || options?.enroll) && { local_enrollment: true }) } };
       }, signal, verify);
+    },
+    async setAutomaticRedeemTargets(qq: string, profileId: number, expectedRevision: string,
+      games: readonly Game[], planet: boolean, signal?: AbortSignal) {
+      if (!Array.isArray(games) || games.some(game => !profileGames.includes(game)) || typeof planet !== "boolean") invalidCheckinSettings();
+      const selected = [...new Set(games)];
+      if (!selected.length && !planet) throw new ProfileError("invalid", $t("index.text_004c23d73e"));
+      return updateCheckinProfile(qq, profileId, expectedRevision, (document, state) => {
+        if (!state.summary.loggedIn) throw new ProfileError("login-required", $t("index.text_ec1c922d00"));
+        return { ...document, auto_redeem: { ...record(document.auto_redeem), enable: true,
+          games: selected, planet, local_enrollment: true } };
+      }, signal);
     },
     async accountContext(qq: string, id = 1) {
       const { account, device, revision } = await readLoggedIn(qq, id);
