@@ -1,4 +1,4 @@
-import { Path2D, type CanvasRenderingContext2D } from "skia-canvas";
+import type { CanvasRenderingContext2D } from "skia-canvas";
 
 type Transform = ReturnType<CanvasRenderingContext2D["getTransform"]>;
 
@@ -26,6 +26,35 @@ export function captureFooterDrawing(
     && Number.isFinite(width * initialA)
     && Number.isFinite(height * initialD);
   let lowest: number | undefined;
+  const tiles = new Map<unknown, { signature: string; top: number; height: number; count: number }>();
+
+  function continueTiledBackground(receiver: CanvasRenderingContext2D, args: unknown[], index: number): void {
+    if (!enabled || !Number.isFinite(extraHeight) || extraHeight <= 0) return;
+    const [x, y, w, h] = args.slice(index) as number[];
+    if (![x, y, w, h].every(value => typeof value === "number" && Number.isFinite(value)) || w! <= 0 || h! <= 0) return;
+    const t = receiver.getTransform();
+    if (!validTransform(t)) return;
+    const left = t.a * x! + t.e - initial.e;
+    const right = t.a * (x! + w!) + t.e - initial.e;
+    const top = t.d * y! + t.f - initial.f;
+    const tileHeight = t.d * h!;
+    if (left > 2 || right < width * initialA - 2 || tileHeight >= height * initialD) return;
+    const signature = JSON.stringify([index === 5 ? args.slice(1, 5) : [], x, w, h, t.a, t.d, t.e, t.f]);
+    const previous = tiles.get(args[0]);
+    const adjacent = previous?.signature === signature && Math.abs(top - previous.top - previous.height) <= 2;
+    if (!adjacent && (top > 2 || top + tileHeight <= 0)) return;
+    const current = { signature, top, height: tileHeight, count: adjacent ? previous.count + 1 : 1 };
+    tiles.set(args[0], current);
+    if (current.count < 2 || top + tileHeight < height * initialD - 2) return;
+    const targetBottom = (height + extraHeight) * initialD;
+    // Repeat only a confirmed full-width background sequence. Separate header
+    // and footer artwork, portraits and table-cell images must not be tiled.
+    for (let nextTop = top + tileHeight, count = 0; nextTop < targetBottom && count < 4096; nextTop += tileHeight, count++) {
+      const next = args.slice();
+      next[index + 1] = y! + (nextTop - top) / t.d;
+      Reflect.apply(originalDrawImage, receiver, next);
+    }
+  }
 
   function extendedHeight(
     receiver: CanvasRenderingContext2D,
@@ -79,8 +108,7 @@ export function captureFooterDrawing(
     this: CanvasRenderingContext2D,
     ...args: unknown[]
   ) {
-    const result: unknown = Reflect.apply(originalDrawImage, this, args);
-    let continuation = args.slice();
+    let background = args.slice();
     let index = args.length === 5 ? 1 : args.length === 9 ? 5 : undefined;
     if (args.length === 3) {
       const image = args[0];
@@ -93,41 +121,26 @@ export function captureFooterDrawing(
         };
         const w = dimensions.naturalWidth ?? dimensions.width;
         const h = dimensions.naturalHeight ?? dimensions.height;
-        continuation = [image, args[1], args[2], w, h];
+        background = [image, args[1], args[2], w, h];
         index = 1;
       }
     }
-    if (index === undefined) return result;
-    const extended = extendedHeight(this, continuation, index, true);
-    if (extended === undefined) return result;
+    if (index === undefined) return Reflect.apply(originalDrawImage, this, args);
+    if (extendedHeight(this, background, index, true) === undefined) {
+      const result: unknown = Reflect.apply(originalDrawImage, this, args);
+      continueTiledBackground(this, background, index);
+      return result;
+    }
     const t = this.getTransform();
     const originalBottom =
-      t.d *
-        (Number(continuation[index + 1]) +
-          Number(continuation[index + 3])) +
-      t.f;
-    const bandStart = Math.max(
-      initial.f + height * initialD,
-      originalBottom,
-    );
-    const bandEnd = initial.f + (height + extraHeight) * initialD;
-    if (bandStart >= bandEnd) return result;
-    continuation[index + 3] = extended;
-    const band = new Path2D();
-    band.rect(
-      (initial.e - t.e) / t.a,
-      (bandStart - t.f) / t.d,
-      width * initialA / t.a,
-      (bandEnd - bandStart) / t.d,
-    );
-    this.save();
-    try {
-      this.clip(band);
-      Reflect.apply(originalDrawImage, this, continuation);
-    } finally {
-      this.restore();
-    }
-    return result;
+      t.d * (Number(background[index + 1]) + Number(background[index + 3])) + t.f;
+    const footerBottom = initial.f + (height + extraHeight) * initialD;
+    if (originalBottom >= footerBottom) return Reflect.apply(originalDrawImage, this, args);
+    // Draw the background once in its complete destination rectangle. Appending
+    // a clipped, independently resized copy samples a different source row on
+    // either side of the old canvas boundary and creates a visible seam.
+    background[index + 3] = Number(background[index + 3]) + (footerBottom - originalBottom) / t.d;
+    return Reflect.apply(originalDrawImage, this, background);
   } as typeof originalDrawImage;
   ctx.fillText = function (
     this: CanvasRenderingContext2D,

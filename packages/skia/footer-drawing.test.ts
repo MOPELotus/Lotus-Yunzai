@@ -51,12 +51,11 @@ test('extends full backgrounds and clips, normalizes scale and translation, and 
   expect(f.rects).toEqual([[0, 0, 300, 140], [-10, -20, 320, 180], [10, 10, 30, 20]]);
   expect(f.fills).toEqual([[0, 0, 300, 140], [10, 10, 30, 20]]);
   expect(f.images.map(draw => draw.args.slice(1))).toEqual([
-    [0, 0, 300, 100], [0, 0, 300, 140],
-    [0, 0, 100, 100, 0, 0, 300, 100],
+    [0, 0, 300, 140],
     [0, 0, 100, 100, 0, 0, 300, 140],
   ]);
-  expect(f.images.map(draw => draw.clipped)).toEqual([false, true, false, true]);
-  expect(f.clips[0]?.bounds).toEqual(new Path2D('M0 100h300v40H0z').bounds);
+  expect(f.images.map(draw => draw.clipped)).toEqual([false, false]);
+  expect(f.clips).toHaveLength(0);
   expect(capture.brandBottom()).toBe(376);
   capture.restore();
   expect(ctx.rect).toBe(original.rect);
@@ -65,18 +64,18 @@ test('extends full backgrounds and clips, normalizes scale and translation, and 
   expect(ctx.fillText).toBe(original.fillText);
 });
 
-test('negative-origin cover images preserve original pixels and drawing state', () => {
+test('negative-origin cover images reach the footer in one continuous draw and retain drawing state', () => {
   const f = fixture();
   captureFooterDrawing(f.ctx, 1200, 400, 160);
   f.ctx.drawImage(image, -100, -50, 1400, 500);
   expect(f.images.map(draw => draw.args.slice(1))).toEqual([
-    [-100, -50, 1400, 500], [-100, -50, 1400, 660],
+    [-100, -50, 1400, 610],
   ]);
-  expect(f.images.map(draw => draw.clipped)).toEqual([false, true]);
+  expect(f.images.map(draw => draw.clipped)).toEqual([false]);
   expect(f.images.every(draw => draw.alpha === 0.02 && draw.composite === 'multiply')).toBe(true);
-  expect(f.clips[0]?.bounds).toEqual(new Path2D('M0 450h1200v110H0z').bounds);
+  expect(f.clips).toHaveLength(0);
   f.ctx.drawImage(image, 10, 10, 20, 20);
-  expect(f.images[2]?.clipped).toBe(false);
+  expect(f.images[1]?.clipped).toBe(false);
 });
 
 test('three-argument images use natural dimensions and fall back to width and height', () => {
@@ -88,8 +87,8 @@ test('three-argument images use natural dimensions and fall back to width and he
   f.ctx.drawImage(sized, 0, 0);
   f.ctx.drawImage(image, 0, 0);
   expect(f.images.map(draw => draw.args)).toEqual([
-    [natural, -100, -50], [natural, -100, -50, 1400, 660],
-    [sized, 0, 0], [sized, 0, 0, 1200, 560],
+    [natural, -100, -50, 1400, 610],
+    [sized, 0, 0, 1200, 560],
     [image, 0, 0],
   ]);
 });
@@ -117,4 +116,35 @@ test('cover overscan already reaching footer is not composited a second time', (
   f.ctx.drawImage(image, -100, -50, 1400, 900);
   expect(f.images).toHaveLength(1);
   expect(f.clips).toHaveLength(0);
+});
+
+test('confirmed full-width tiles continue to footer without stretching a tile or unrelated artwork', () => {
+  const f = fixture();
+  captureFooterDrawing(f.ctx, 1200, 400, 160);
+  f.ctx.drawImage(image, 0, -30, 1200, 150);
+  f.ctx.drawImage(image, 0, 120, 1200, 150);
+  f.ctx.drawImage(image, 0, 270, 1200, 150);
+  expect(f.images.map(draw => draw.args.slice(1))).toEqual([
+    [0, -30, 1200, 150], [0, 120, 1200, 150], [0, 270, 1200, 150], [0, 420, 1200, 150],
+  ]);
+  const decorative = {} as typeof image;
+  f.ctx.drawImage(decorative, 0, 350, 1200, 50);
+  f.ctx.drawImage(image, 20, 410, 80, 80);
+  expect(f.images.slice(4).map(draw => draw.args.slice(1))).toEqual([[0, 350, 1200, 50], [20, 410, 80, 80]]);
+});
+
+test('cropped tile source remains intact and background sequence does not cross crop changes', () => {
+  const f = fixture();
+  captureFooterDrawing(f.ctx, 1200, 400, 160);
+  f.ctx.drawImage(image, 10, 20, 80, 80, 0, 0, 1200, 200);
+  f.ctx.drawImage(image, 10, 20, 80, 80, 0, 200, 1200, 200);
+  expect(f.images.map(draw => draw.args.slice(1))).toEqual([
+    [10, 20, 80, 80, 0, 0, 1200, 200], [10, 20, 80, 80, 0, 200, 1200, 200],
+    [10, 20, 80, 80, 0, 400, 1200, 200],
+  ]);
+  const g = fixture();
+  captureFooterDrawing(g.ctx, 1200, 400, 160);
+  g.ctx.drawImage(image, 10, 20, 80, 80, 0, 0, 1200, 200);
+  g.ctx.drawImage(image, 10, 100, 80, 80, 0, 200, 1200, 200);
+  expect(g.images).toHaveLength(2);
 });
