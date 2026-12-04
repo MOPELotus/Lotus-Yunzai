@@ -1,3 +1,5 @@
+export const managedColdStartTimeoutMs = 120_000;
+export const managedBootTimeoutMs = 20 * 60_000;
 export const pluginStartupGraceMs = 10_000;
 export const maxPluginLoadMs = 2_147_483_647 - pluginStartupGraceMs;
 export const pluginProbeTokenEnvironment = "LOTUS_PROBE_STARTUP_TOKEN";

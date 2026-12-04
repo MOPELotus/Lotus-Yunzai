@@ -468,7 +468,7 @@ async function fixture() {
       "plugins/atlas/source-values.ts", "plugins/atlas/initialization-progress.ts",
       "plugins/atlas/theme-directories.ts"].map((path) =>
       copyFile(join(source, path), join(cwd, path))),
-    ...["config", "atlas-channel", "lotus-global-config", "file-lock", "foreground-control", "managed-dispatch-pause", "managed-exit", "migrated-onebot-setup",
+    ...["plugin-load-progress", "config", "atlas-channel", "lotus-global-config", "file-lock", "foreground-control", "managed-dispatch-pause", "managed-exit", "migrated-onebot-setup",
       "migration-publication", "startup-render-preset", "update-activation", "initialization-progress", "terminal-log-format", "terminal-output", "runtime-logs", "shanghai-date", "initialize-resources", "initialize-terminal-owner", "initialization-state"].map((name) => writeFile(join(cwd, "lib", `${name}.ts`),
       `export * from ${JSON.stringify(join(source, "lib", `${name}.ts`))};\n`)),
     writeFile(join(cwd, "plugins/atlas/catalog.ts"),
@@ -901,7 +901,11 @@ test.skipIf(process.platform === "win32")("PM2 启动入口先恢复中断的目
   expect(app.stop_exit_codes).not.toContain(backgroundStartupFailure);
   expect(app.max_restarts).toBe(5);
   expect(app.restart_delay).toBe(5_000);
-  expect(app.min_uptime).toBeGreaterThan(app.listen_timeout + 1_000);
+  expect(app.min_uptime).toBe(app.listen_timeout + 25_000);
+  expect(app.listen_timeout).toBe(20 * 60_000 + 25_000);
+  // All current native modules can consume their default load budgets after cold imports.
+  expect(app.listen_timeout).toBeGreaterThanOrEqual(120_000 + 13 * (60_000 + 10_000) + 25_000);
+  expect(app.listen_timeout).toBeLessThanOrEqual(20 * 60_000 + 25_000);
   const readyFile = join(home, "host-ready");
   await rm(readyFile);
 
