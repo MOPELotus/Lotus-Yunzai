@@ -97,6 +97,23 @@ test("record 业务拒绝后的尝试刷新挑战，tool 使用对应 app_key，
   expect([created, verified, reads]).toEqual([2, 2, 2]);
 }, solver(2)));
 
+test("官方空版本字段仍按有效 v3 挑战续读，显式其他版本继续拒绝", async () => scoped(async () => {
+  for (const version of ["", "3", "v3", 3, 4, "v4", null]) {
+    let verified = 0;
+    const client = createHoyoClient(async (url, init) => {
+      if (url.pathname.endsWith("/createVerification")) return ok({
+        gt: "fixture-gt", challenge: "fresh-challenge", captcha_version: version, v4: null,
+      });
+      if (url.pathname.endsWith("/verifyVerification")) { verified++; return ok({ challenge: "accepted" }); }
+      return new Headers(init.headers).has("x-rpc-challenge") ? ok({ current_stamina: 1, max_stamina: 300 }) : risk();
+    });
+    const [result] = await client.fetchDailyNotes([source]);
+    const supported = ["", "3", "v3", 3].includes(version!);
+    expect(result?.status).toBe(supported ? "fulfilled" : "rejected");
+    expect(verified).toBe(supported ? 1 : 0);
+  }
+}));
+
 test("10041、认证失败夹带旧挑战、429、网络故障及未知路由均不创建验证码", async () => {
   for (const response of [Response.json({ retcode: 10041 }), Response.json({ retcode: -100, data: { is_risk: true, gt: "old", challenge: "old" } }), Response.json({ retcode: 1034 }, { status: 429 })]) {
     let solves = 0, requests = 0;

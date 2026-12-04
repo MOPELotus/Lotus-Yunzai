@@ -105,7 +105,7 @@ test("只接受已校验的角色状态，过期、风险、限流和已经提�
 
 test("内联人工验证保留相同的活动和角色，只转发一次准确的 v3 证明头", async () => {
   const source = fixture(routes[0]);
-  const challenge = { risk_code: 375, gt: "fixture-gt", challenge: "source-challenge", success: 0 };
+  const challenge = { risk_code: 375, gt: "fixture-gt", challenge: "source-challenge", success: 0, captcha_version: "", v4: null };
   const blocked = () => Response.json({ retcode: 0, data: challenge });
   let attempt: unknown;
   try {
