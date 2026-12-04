@@ -48,22 +48,23 @@ test("状态面板继承旧配置，修改现行字段不改旧文件或无关 Y
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   const { values, fields } = await response.json();
   expect(values).toMatchObject({
-    defaultState: true, noPro: true, systemResources: ["CPU", "Bun", "GPU"],
+    defaultState: true, systemResources: ["CPU", "Bun", "GPU"],
     "monitor.open": false, "monitor.getDataInterval": 2000, "monitor.saveDataNumber": 17,
   });
   expect(fields.find((field: { key: string }) => field.key === "monitor.open").hint).toContain("重启");
-  const change = { previous: values, values: { ...values, noPro: false, "monitor.saveDataNumber": 70 } };
+  expect(fields.some((field: { key: string }) => field.key === "noPro")).toBe(false);
+  const change = { previous: values, values: { ...values, "monitor.saveDataNumber": 70 } };
   expect((await get("PUT", change, "other")).status).toBe(401);
   expect((await get("POST")).status).toBe(405);
   expect((await get("PUT", change)).status).toBe(200);
   const written = await readFile(file, "utf8");
   expect(written).toContain("# 保留注释");
   const local = Bun.YAML.parse(written) as Record<string, unknown>;
-  expect(local).toEqual({ custom: "old", noPro: false, monitor: { getDataInterval: 2000, extra: "keep", saveDataNumber: 70 } });
+  expect(local).toEqual({ custom: "old", monitor: { getDataInterval: 2000, extra: "keep", saveDataNumber: 70 } });
   expect(statusMonitorSettings(local)).toMatchObject({ interval: 2000, limit: 70 });
   expect(await readFile(legacy, "utf8")).toContain("saveDataNumber: 17");
   expect((await get("PUT", change)).status).toBe(409);
-  expect(await (await get()).json()).toMatchObject({ values: { noPro: false, "monitor.open": false, "monitor.saveDataNumber": 70 } });
+  expect(await (await get()).json()).toMatchObject({ values: { "monitor.open": false, "monitor.saveDataNumber": 70 } });
 }));
 
 test("状态面板沿用显式部署文件，保护锚点配置且不返回代理或 URL 中的秘密", () => fixture(async (root, write) => {
@@ -123,7 +124,7 @@ test("操作状态配色和自动分列时完整保留旧 YAML 嵌套键、锚�
   expect(values).toMatchObject({
     "style.startColumn": false, "style.progressBarColor.low": ["#abc"],
     "style.botInfoColor.contacts": ["#112233"], "style.botInfoColor.botRunTime": "#0ff",
-    "chartsCfg.show": "pro",
+    "chartsCfg.show": "all",
   });
   expect(fields.find((field: { key: string }) => field.key === "chartsCfg.color")).toMatchObject({ type: "list", separator: "line" });
   const updated = { ...values, "style.startColumn": true,
@@ -146,7 +147,10 @@ test("操作状态配色和自动分列时完整保留旧 YAML 嵌套键、锚�
     chartsCfg: { show: "pro", unused: "preserve" }, showRedisInfo: "pro", processLoad: { show: "pro", showCmd: false },
   });
   expect(await readFile(legacy, "utf8")).toContain("startColumn: false");
-  expect((await get("PUT", { previous: updated, values: { ...updated, "chartsCfg.show": "all" } })).status).toBe(200);
+  const hidden = { ...updated, "chartsCfg.show": "off" };
+  expect((await get("PUT", { previous: updated, values: hidden })).status).toBe(200);
+  expect(Bun.YAML.parse(await readFile(file, "utf8"))).toMatchObject({ chartsCfg: { show: false, unused: "preserve" } });
+  expect((await get("PUT", { previous: hidden, values: { ...hidden, "chartsCfg.show": "all" } })).status).toBe(200);
   expect(Bun.YAML.parse(await readFile(file, "utf8"))).toMatchObject({ chartsCfg: { show: true, unused: "preserve" } });
 }));
 
@@ -160,4 +164,13 @@ test("拒绝无法绘制的颜色、非法渐变和不可访问的诊断模式",
     expect((await get("PUT", { previous: values, values: { ...values, ...invalid } })).status).toBe(400);
   }
   expect(await readFile(file, "utf8")).toBe("noPro: false\n");
+}));
+
+test('idle disk visibility defaults on and can be disabled without changing legacy settings',()=>fixture(async(root,write)=>{
+ const legacy=await write('plugins/yenai-plugin/config/config/state.yaml','closedChart: true\n');
+ const get=requests(root);const initial=await(await get()).json();expect(initial.values.hideIdleDiskIo).toBe(true);
+ const saved=await get('PUT',{previous:initial.values,values:{...initial.values,hideIdleDiskIo:false}});expect(saved.status).toBe(200);
+ const updated=await(await get()).json();expect(updated.values.hideIdleDiskIo).toBe(false);expect(updated.values.closedChart).toBe(true);
+ expect(await readFile(legacy,'utf8')).toBe('closedChart: true\n');
+ expect((await get('PUT',{previous:updated.values,values:{...updated.values,hideIdleDiskIo:'false'}})).status).toBe(400);
 }));
