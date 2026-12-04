@@ -466,6 +466,17 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
           count("failed");
         }
         if (!selected.length) return;
+        if (!account.account.cookie.trim()) {
+          for (const row of selected) {
+            row.community = $t("lib.game-checkin-commands.text_fc50a99caa");
+            count("skipped");
+          }
+          if (manualTarget?.kind === "community") {
+            notes.push($t("lib.game-checkin-commands.text_9a361d5730", { name: $t("lib.game-checkin-commands.text_6ca05b2485") }));
+            count("failed");
+          }
+          return;
+        }
         const journal = input.communityWrites;
         function deferRemaining() {
           for (const waiting of selected.filter(item => item.communityPending)) {
@@ -662,10 +673,8 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
           if (overseas.status === "disabled") continue;
           const row = rows.find(item => item.key === game)!;
           if (overseas.status === "unverified") {
-            row.game += $t("lib.game-checkin-commands.text_3c02aa9cbe");
-            count("failed");
-            const credential = game === "genshin" ? "HoYoLAB Cookie" : $t("lib.game-checkin-commands.text_2d591e285a");
-            notes.push($t("lib.game-checkin-commands.text_ca9afbbf97", { "label": row.label, "credential": credential }));
+            row.game += $t("lib.game-checkin-commands.text_ca993efa52");
+            count("skipped");
             continue;
           }
           const overseasKey = `${overseas.realm}/${overseas.accountId}/${game}`;
