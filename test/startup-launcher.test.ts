@@ -939,7 +939,7 @@ test("绝区零调频主题随首次初始化准备，普通暖启只尝试本�
   await mkdir(module);
   await Promise.all([
     writeFile(join(module, "tuning-detail-card.ts"), ""),
-    writeFile(join(cwd, "lib/zzz-tuning-theme.ts"), `
+    writeFile(join(module, "tuning-theme.ts"), `
       import { appendFile } from "node:fs/promises";
       export async function prepareZzzTuningTheme(root, { override, signal, download }) {
         if (!root || !(signal instanceof AbortSignal)) throw Error("主题启动参数缺失");

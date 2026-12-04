@@ -1,5 +1,5 @@
 {
-  "definition": "lib/zzz-tuning-theme.ts",
+  "definition": "plugins/zzz/tuning-theme.ts",
   "provenance": "Exact fixed-revision originals already identified and hashed by this source manifest.",
   "files": [
     {

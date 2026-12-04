@@ -5,7 +5,6 @@ import { isDeepStrictEqual } from "node:util";
 import { isMap, parseDocument } from "yaml";
 import { GlobalConfigWriteError, updateLocalConfiguration } from "./lotus-global-config-write.ts";
 import { readPanelJson } from "./panel.ts";
-import { maxZzzRecallSeconds, readZzzRecallSeconds } from "./zzz-recall-config.ts";
 import type { readRankGroupSwitch } from "../plugins/zzz/challenge-rank-store.ts";
 import type { ChallengeReminderDefaults } from "../plugins/zzz/challenge-reminder-store.ts";
 
@@ -20,12 +19,14 @@ const rankFields = [
   { key: "black_list", label: $t("lib.panel-zzz-settings.text_3ae4ef1812"), type: "list", hint: $t("lib.panel-zzz-settings.text_06131d7112") },
   { key: "max_display", label: $t("lib.panel-zzz-settings.text_2651cb5b1e"), type: "number", min: 1, max: 15 },
 ] as const;
-const panelFields = [
-  { key: "roleInterval", label: $t("lib.panel-zzz-settings.text_2d4c200da6"), type: "number", min: 0, max: 2_147_483_647,
-    hint: $t("lib.panel-zzz-settings.text_3c6e80f36e") },
-  { key: "recallMsg", label: $t("lib.panel-zzz-settings.text_e28986289c"), type: "number", min: 0, max: maxZzzRecallSeconds,
-    hint: $t("lib.panel-zzz-settings.text_2f9882865c") },
-] as const;
+function panelFields(maxZzzRecallSeconds: number) {
+  return [
+    { key: "roleInterval", label: $t("lib.panel-zzz-settings.text_2d4c200da6"), type: "number", min: 0, max: 2_147_483_647,
+      hint: $t("lib.panel-zzz-settings.text_3c6e80f36e") },
+    { key: "recallMsg", label: $t("lib.panel-zzz-settings.text_e28986289c"), type: "number", min: 0, max: maxZzzRecallSeconds,
+      hint: $t("lib.panel-zzz-settings.text_2f9882865c") },
+  ] as const;
+}
 const reminderFields = [
   { key: "enable", label: $t("lib.panel-zzz-settings.text_abd8674713"), type: "boolean", hint: $t("lib.panel-zzz-settings.text_a9e0bb1779") },
   { key: "abyssCheckLevel", label: $t("lib.panel-zzz-settings.text_aca40aedbe"), type: "number", min: 0, max: 6,
@@ -69,12 +70,13 @@ function requestedRank(value: unknown): RankValues {
     white_list: groupList(values.white_list), black_list: groupList(values.black_list) };
 }
 
-function requestedPanel(value: unknown): PanelValues {
+function requestedPanel(value: unknown, maxZzzRecallSeconds: number): PanelValues {
+  const fields = panelFields(maxZzzRecallSeconds);
   const values = object(value);
-  if (!values || Object.keys(values).length !== panelFields.length) throw new Error($t("lib.panel-zzz-settings.text_b7f1b3bdc9"));
+  if (!values || Object.keys(values).length !== fields.length) throw new Error($t("lib.panel-zzz-settings.text_b7f1b3bdc9"));
   const { roleInterval, recallMsg } = values;
   if (typeof roleInterval !== "number" || !Number.isSafeInteger(roleInterval) ||
-      roleInterval < panelFields[0].min || roleInterval > panelFields[0].max) {
+      roleInterval < fields[0].min || roleInterval > fields[0].max) {
     throw new Error($t("lib.panel-zzz-settings.text_43399e7d22"));
   }
   if (typeof recallMsg !== "number" || !Number.isInteger(recallMsg) || recallMsg < 0 || recallMsg > maxZzzRecallSeconds) {
@@ -99,6 +101,7 @@ function fieldsChanged(before: RankValues, after: RankValues): Document {
 }
 
 async function readPanelSettings(root: URL, legacyResources = Bun.env.LOTUS_ZZZ_LEGACY_RESOURCES_DIR) {
+  const { readZzzRecallSeconds } = await import("../plugins/zzz/recall-config.ts");
   const { parseZzzPanelConfig, readZzzPanelConfigDocument, zzzPanelConfigFile } = await import("../plugins/zzz/panel-command.ts");
   const [panel, recallMsg] = await Promise.all([
     readZzzPanelConfigDocument(legacyResources, root),
@@ -110,13 +113,14 @@ async function readPanelSettings(root: URL, legacyResources = Bun.env.LOTUS_ZZZ_
 export async function updateZzzPanelIntervals(root: URL, values: Partial<PanelValues>,
   active: () => boolean, signal: AbortSignal, previous?: PanelValues, legacyResources?: string) {
   const { zzzPanelConfigFile } = await import("../plugins/zzz/panel-command.ts");
+  const { maxZzzRecallSeconds } = await import("../plugins/zzz/recall-config.ts");
   return updateLocalConfiguration(root, "zzz-panel", {
     override: zzzPanelConfigFile(root), canWrite: active, canCommit: active, signal,
     resolveEffective: () => readPanelSettings(root, legacyResources),
     prepare(text, local, effective) {
       const { panel, values: current } = effective as Awaited<ReturnType<typeof readPanelSettings>>;
       if (previous && !isDeepStrictEqual(current, previous)) throw new GlobalConfigWriteError("conflict");
-      const next = requestedPanel({ ...current, ...values });
+      const next = requestedPanel({ ...current, ...values }, maxZzzRecallSeconds);
       const changes = Object.fromEntries(Object.entries(next).filter(([key, value]) => value !== current[key as keyof PanelValues] ||
         (key === "recallMsg" && !previous && values.recallMsg !== undefined && local.recallMsg !== value)));
       if (!Object.keys(changes).length) return { value: current };
@@ -210,14 +214,16 @@ export function panelZzzSettings(root: URL, section: "rank" | "panel" | "reminde
         }));
       }
 
+      const { maxZzzRecallSeconds } = await import("../plugins/zzz/recall-config.ts");
+      const fields = panelFields(maxZzzRecallSeconds);
       if (!body) {
         const { values } = await readPanelSettings(root);
-        return active() ? Response.json({ fields: panelFields, values }) : new Response(null, { status: 401 });
+        return active() ? Response.json({ fields, values }) : new Response(null, { status: 401 });
       }
       let previous: PanelValues, values: PanelValues;
-      try { previous = requestedPanel(body.previous); values = requestedPanel(body.values); }
+      try { previous = requestedPanel(body.previous, maxZzzRecallSeconds); values = requestedPanel(body.values, maxZzzRecallSeconds); }
       catch { return new Response(null, { status: 400 }); }
-      return Response.json({ fields: panelFields, values: await updateZzzPanelIntervals(root, values, active, request.signal, previous) });
+      return Response.json({ fields, values: await updateZzzPanelIntervals(root, values, active, request.signal, previous) });
     } catch (error) {
       const reason = error instanceof GlobalConfigWriteError ? error.reason : undefined;
       return new Response(null, { status: reason === "conflict" ? 409 : reason === "permission" || reason === "cancelled" ? 401 : 503 });

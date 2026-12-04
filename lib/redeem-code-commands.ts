@@ -1,7 +1,7 @@
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
-import { formatRedeemResult, parseRedeemCommand, planetLaunchMessages, RedeemCodeService,
+import { formatRedeemResult, parseRedeemCommand, RedeemCodeService,
   type RedeemPreviewOptions } from "@lotus-yunzai/hoyo-client/redeem-preview";
 import { MAX_PROFILE_ID, ProfileError, profileGames, type createProfileStore } from "@lotus-yunzai/account";
 import type { CommandContext, CommandModule, CommandReply } from "./commands.ts";
@@ -78,10 +78,6 @@ export function redeemCodeCommands(options: RedeemPreviewOptions = {},
     commands: {},
     fallback(message, context) {
       if (manual && isManualRedeemCommand(context.normalizedMessage)) return manual(context.normalizedMessage, context);
-      if (message.trim() === "#星布谷地公测兑换码") {
-        const { expired, messages } = planetLaunchMessages((options.now || Date.now)());
-        return expired ? messages.join("\n") : { type: "forward", nodes: messages };
-      }
       const setting = automatic && settingPattern.exec(message);
       if (automatic && setting) return configure(setting, context, automatic);
       const game = parseRedeemCommand(message);

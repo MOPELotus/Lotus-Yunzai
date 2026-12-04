@@ -160,10 +160,6 @@
       "description": "官方前瞻活动发现、直播接口请求与兑换码拉取",
       "source": "packages/hoyo-client/redeem-preview/official.ts"
     },
-    "redeem-preview.planet-launch": {
-      "description": "《星布谷地》公测前瞻固定兑换码与有效期提示构造",
-      "source": "packages/hoyo-client/redeem-preview/planet-launch.ts"
-    },
     "redeem-preview.service": {
       "description": "前瞻兑换码查询调度、状态判定与消息文本格式化",
       "source": "packages/hoyo-client/redeem-preview/service.ts"
@@ -275,10 +271,6 @@
     "hoyolab-authkey": {
       "description": "HoYoLAB 游戏授权与功能提示",
       "source": "packages/hoyo-client/hoyolab-authkey.ts"
-    },
-    "planet": {
-      "description": "星布谷地资料接口错误",
-      "source": "packages/hoyo-client/planet-record.ts"
     }
   },
   "messages": {
@@ -666,14 +658,6 @@
     "redeem-preview.official.text_b8c6a61c9f": "官方接口响应地址不一致",
     "redeem-preview.official.text_e322210fc6": "官方接口响应格式异常或超限",
     "redeem-preview.official.text_e512cf016f": "超时",
-    "redeem-preview.planet-launch.text_3220c0ee9b": "《星布谷地》公测前瞻兑换码",
-    "redeem-preview.planet-launch.text_49bbfc5d10": "兑换方式：游戏内【设置】—【账号】—【兑换码】，奖励在飞件箱领取。",
-    "redeem-preview.planet-launch.text_538aa1829d": "本次公测兑换码已过期。",
-    "redeem-preview.planet-launch.text_6470d3adae": "有效期至：2027-01-03 10:00:00 前（北京时间）",
-    "redeem-preview.planet-launch.text_774a7bbaca": "官方页面：https://www.miyoushe.com/planet/article/79270201",
-    "redeem-preview.planet-launch.text_777be4e7d1": "公测开服后可兑换，公测日期：2026年12月4日。",
-    "redeem-preview.planet-launch.text_7d4c901997": "奇物海哨×10",
-    "redeem-preview.planet-launch.text_fe2d59990d": "有效期来源：https://www.miyoushe.com/planet/article/79269582",
     "redeem-preview.service.text_0aaab819f2": "本次前瞻兑换码已过期，请等待下一版本前瞻。",
     "redeem-preview.service.text_19d5ed5edd": "官方尚未公布兑换码",
     "redeem-preview.service.text_2a6e10e892": "官方未明确公布失效时间，请及时兑换。",
@@ -1065,14 +1049,7 @@
     "hoyolab-authkey.response": "国际服授权响应无效",
     "hoyolab-authkey.failed": "国际服授权失败，请重新登录后重试",
     "hoyolab-authkey.privacy": "HoYoLAB未公开{subject}数据，请前往HoYoLAB隐私设置开启后重试。",
-    "errors.captcha-local-busy": "本地验证码处理器繁忙，请稍后再试。",
-    "planet.title": "星布谷地资料查询",
-    "planet.invalid": "参数无效，请检查后重试。",
-    "planet.response": "星布谷地数据返回异常，请稍后再试。",
-    "planet.transport": "星布谷地请求失败，请稍后重试。",
-    "planet.expired": "米游社登录已失效，请重新登录或刷新Cookie。",
-    "planet.risk": "安全验证未通过，请完成验证后重试。",
-    "planet.rate": "请求过于频繁，请稍后再试。"
+    "errors.captcha-local-busy": "本地验证码处理器繁忙，请稍后再试。"
   },
   "parameters": {
     "cloud-genshin-wallet.text_fc172384f6": {

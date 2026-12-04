@@ -377,34 +377,6 @@ test("崩坏3 通过官方庆典预告发现特别节目，公告未明确失效
   expect(mock.calls.some(url => url.pathname.endsWith("/refreshCode"))).toBe(false);
 });
 
-test("星布谷地公测码开服前按独立节点提示，官方截止时刻起只提示过期", async () => {
-  const cutoff = Date.parse("2027-01-03T10:00:00+08:00");
-  let now = Date.parse("2026-11-19T20:00:00+08:00");
-  let networkCalls = 0;
-  const commands = new CommandRegistry();
-  commands.registerModule(redeemCodeCommands({ now: () => now, async fetch() {
-    networkCalls++;
-    throw new Error("固定公测活动不发网络请求");
-  } }));
-  const query = (cmd: string) => commands.dispatchFallback(message(cmd), () => true, () => false);
-  const expected = [
-    "《星布谷地》公测前瞻兑换码", "XBGD1204", "奇物海哨×10", "公测开服后可兑换，公测日期：2026年12月4日。",
-    "兑换方式：游戏内【设置】—【账号】—【兑换码】，奖励在飞件箱领取。",
-    "有效期至：2027-01-03 10:00:00 前（北京时间）",
-    "官方页面：https://www.miyoushe.com/planet/article/79270201",
-    "有效期来源：https://www.miyoushe.com/planet/article/79269582",
-  ];
-  expect(await query("#星布谷地公测兑换码")).toEqual({ type: "forward", nodes: expected });
-  now = cutoff - 1;
-  expect(await query("#星布谷地公测兑换码")).toEqual({ type: "forward", nodes: expected });
-  now = cutoff;
-  const expired = await query("#星布谷地公测兑换码");
-  expect(expired).toContain("本次公测兑换码已过期");
-  expect(expired).toContain("2027-01-03 10:00:00 前（北京时间）");
-  expect(expired).not.toContain("XBGD1204");
-  expect(await query("#星布谷地公测兑换码2")).toBeUndefined();
-  expect(networkCalls).toBe(0);
-});
 
 test("活动到期与撤页都保留官方到期时间，未知错误独立报告", async () => {
   for (const options of [{}, { ended: true }]) {

@@ -3,7 +3,7 @@ import { lstat, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { prepareZzzTuningTheme } from "../lib/zzz-tuning-theme.ts";
+import { prepareZzzTuningTheme } from "../plugins/zzz/tuning-theme.ts";
 
 test("绝区零调频首次初始化固定到原上游素材，损坏主题不部分发布", async () => {
   const directory = await mkdtemp(join(tmpdir(), "lotus-zzz-tuning-theme-"));

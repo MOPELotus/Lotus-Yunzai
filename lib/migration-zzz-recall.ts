@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { readMigrationSourceFile } from "./migration-files.ts";
 import type { LegacyPluginPlanEntry } from "./plugins/migration-plan.ts";
 import { rejectionReason } from "./plugins/policy.ts";
-import { parseZzzRecallSeconds } from "./zzz-recall-config.ts";
+import { parseZzzRecallSeconds } from "../plugins/zzz/recall-config.ts";
 
 const mergedZzz = rejectionReason(["zzz-plugin"], []);
 const archiveLimit = 256 * 1024;

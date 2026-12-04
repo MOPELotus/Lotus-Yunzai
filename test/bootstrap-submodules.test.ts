@@ -42,7 +42,8 @@ test("普通clone后一次bootstrap补拉缺失子模块并锁定主仓指定提
     await writeFile(join(source, "packages/skia/index.ts"), "export {};");
     await writeFile(join(source, "package.json"), JSON.stringify({ packageManager: `bun@${Bun.version}`,
       scripts: { "build:panel": "bun build-panel.ts" } }));
-    await writeFile(join(source, "build-panel.ts"), 'await Bun.write("panel-built", "ready");');
+    await writeFile(join(source, "scripts/native-check.ts"), 'await Bun.write("native-checked", "ready");');
+    await writeFile(join(source, "build-panel.ts"), 'if (!await Bun.file("native-checked").exists()) throw Error("native compatibility check was skipped"); await Bun.write("panel-built", "ready");');
     await writeFile(join(source, "scripts/launcher.ts"), `
       if (Bun.argv[2] !== "init") throw Error("必须通过统一初始化入口");
       const child = Bun.spawn([process.execPath, "scripts/startup.ts", "--initialize", ...Bun.argv.slice(3)], { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
@@ -68,6 +69,7 @@ test("普通clone后一次bootstrap补拉缺失子模块并锁定主仓指定提
     });
     const [code, output, error] = await Promise.all([initialize.exited, new Response(initialize.stdout).text(), new Response(initialize.stderr).text()]);
     if (code !== 0) throw Error(output + error);
+    expect(await readFile(join(checkout, "native-checked"), "utf8")).toBe("ready");
     expect(await readFile(join(checkout, "runtime-ready"), "utf8")).toBe("ready");
     expect(await git(join(checkout, "plugins/fixture"), "rev-parse", "HEAD")).toBe(locked);
     expect(await git(checkout, "submodule", "status", "--recursive")).not.toMatch(/^[-+U]/mu);

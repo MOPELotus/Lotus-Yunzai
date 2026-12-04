@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readOptionalLocalConfig } from "../lib/config.ts";
-import { prepareZzzTuningTheme } from "../lib/zzz-tuning-theme.ts";
+import { prepareZzzTuningTheme } from "../plugins/zzz/tuning-theme.ts";
 import { prepareDailyNoteTheme } from "../lib/daily-note-theme.ts";
 import { stageLegacyAtlasState } from "../lib/migration-atlas-state.ts";
 import { stageLegacyCheckinSchedules } from "../lib/migration-checkin-schedules.ts";

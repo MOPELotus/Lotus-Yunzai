@@ -133,7 +133,7 @@ test("宿主导入正常模块，并在执行入口前拒载库洛游戏插件�
     const [stdout, stderr, exit] = await Promise.all([
       new Response(host.stdout).text(), new Response(host.stderr).text(), host.exited,
     ]);
-    expect(exit).toBe(0);
+    expect(exit, stderr).toBe(0);
     expect(plainOutput(stdout)).toContain("你好，Lotus");
     expect(plainOutput(stdout)).toContain("普通插件正常加载");
     expect(plainOutput(stdout)).toContain("请输入内容\n收到 Lotus\n");
@@ -390,7 +390,7 @@ failsMsg: 协议拒绝
     let endpoint: string | undefined;
     while (!endpoint) {
       const chunk = await reader.read();
-      if (chunk.done) throw new Error("OneBot 未启动");
+      if (chunk.done) throw new Error("OneBot 未启动\n" + await new Response(backend.stderr).text());
       startup += decoder.decode(chunk.value, { stream: true });
       endpoint = /ws:\/\/127\.0\.0\.1:\d+\/OneBotv11/u.exec(startup)?.[0];
     }
@@ -940,7 +940,7 @@ test("V3 初始化失败和跳过会清理资源，正常退出按初始化的�
       if (host.exitCode === null) host.kill("SIGKILL");
     }
     const [stdout, stderr, exit] = result;
-    expect(exit).toBe(0);
+    expect(exit, stderr).toBe(0);
     expect(stderr).toContain("初始化失败样例");
     expect(stderr).toContain("清理失败样例");
     expect(stderr).toContain("插件初始化请求跳过");
@@ -1049,7 +1049,7 @@ test("V3 Handler 由宿主按优先级调用，初始化回滚不会留下注册
     const [stdout, stderr, exit] = await Promise.all([
       new Response(host.stdout).text(), new Response(host.stderr).text(), host.exited,
     ]);
-    expect(exit).toBe(0);
+    expect(exit, stderr).toBe(0);
     const unsupported = "旧接口 mys.req.err 不受支持，插件需要适配 Lotus Yunzai 才能使用。";
     expect(plainOutput(stdout).trim().split("\n").slice(-7)).toEqual([
       unsupported, unsupported,

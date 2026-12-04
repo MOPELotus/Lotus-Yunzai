@@ -16,7 +16,8 @@
     "plugins/notice",
     "plugins/starrail",
     "plugins/zzz",
-    "plugins/system"
+    "plugins/system",
+    "plugins/planet"
   ],
   "scripts": {
     "bootstrap": "bun scripts/bootstrap.ts",

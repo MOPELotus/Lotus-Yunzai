@@ -27,7 +27,6 @@ import { previewRedeemIdentity, submitPreviewCode } from "@lotus-yunzai/hoyo-cli
 import { nativeImageRasterScale, setImageRenderPreset, setImageFooter } from "@lotus-yunzai/skia";
 import { renderDailyNoteReminderCard } from "@lotus-yunzai/skia/daily-note-reminder";
 import { closeStorage, connectStorage, readStorageCommand, storage } from "@lotus-yunzai/storage";
-import { planetCommands } from "./lib/planet-commands.ts";
 import { accountCommands, isAccountLoginMutation, matchGameLoginRemoval, removeSelectedGameLogin } from "./lib/account-commands.ts";
 import { accountCookieStatusFeatures, createAccountCookieStatus, matchesAccountCookieStatus } from "./lib/account-cookie-status.ts";
 import { createGameProfileDefaults, gameProfileDefaultsPath } from "./lib/game-profile-defaults.ts";
@@ -3131,7 +3130,6 @@ if (import.meta.main) {
       return renderStatusCard(...args);
     });
     commands.registerModule(accounts);
-    commands.registerModule(planetCommands(Bun.env.LOTUS_PROFILE_DIR || undefined, lifecycle.signal, hoyoTransport));
     commands.registerModule(donationCommands(lifecycle.signal));
     const viewProfile = (id: number, { message_type, self_id, user_id, group_id, isMaster, inlineImageByteLimit,
       groupActivitySignal, privateCredentialSignal }: CommandContext) =>

@@ -34,3 +34,6 @@
 [submodule "plugins/execute"]
 	path = plugins/execute
 	url = https://github.com/MOPELotus/Lotus-Yunzai-Execute.git
+[submodule "plugins/planet"]
+	path = plugins/planet
+	url = https://github.com/MOPELotus/Lotus-Yunzai-Planet.git

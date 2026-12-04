@@ -1164,10 +1164,6 @@
     "lib.panel-cache-notifications": {
       "description": "后台面板自动验证通知按QQ与批次汇总、各档案结果分列，拒绝将降级发送摘要，未知状态不重发。",
       "source": "lib/panel-cache-notifications.ts"
-    },
-    "lib.planet": {
-      "description": "星球名片、图鉴收藏与居民查询命令",
-      "source": "lib/planet-commands.ts"
     }
   },
   "messages": {
@@ -5064,34 +5060,7 @@
     "lib.panel-cache-notifications.profiles": "详细清单：{profiles}",
     "lib.panel-cache-notifications.game-gs": "原神",
     "lib.panel-cache-notifications.game-sr": "崩坏：星穹铁道",
-    "lib.panel-cache-notifications.game-zzz": "绝区零",
-    "lib.planet.title": "星布谷地星球名片",
-    "lib.planet.profile": "档案 {id}",
-    "lib.planet.missing": "档案 {id} 未检测到星布谷地角色，请先登录游戏并刷新Cookie同步角色。",
-    "lib.planet.failed": "星布谷地资料获取失败，请稍后重试。",
-    "lib.planet.changed": "星布谷地角色信息已变更，请刷新后重试。",
-    "lib.planet.identity": "{nickname}（UID：{uid}｜{region}）",
-    "lib.planet.planet": "星球：{name}",
-    "lib.planet.tree": "星球树 Lv.{level}",
-    "lib.planet.galaxy": "星系：{name}",
-    "lib.planet.days": "累计登录 {days} 天",
-    "lib.planet.score": "图鉴积分 {score}",
-    "lib.planet.collection": "图鉴收藏：{current}/{total}（{percent}%）",
-    "lib.planet.collectionItem": "{name}：{current}/{total}",
-    "lib.planet.recentAchievement": "近期成就：{score}",
-    "lib.planet.npcTitle": "居民好感",
-    "lib.planet.npcItem": "{name}：Lv.{level}",
-    "lib.planet.empty": "暂无相关记录",
-    "lib.planet.online": "在线",
-    "lib.planet.offline": "离线",
-    "lib.planet.game": "星布谷地",
-    "lib.planet.statusLabel": "在线状态",
-    "lib.planet.recentAchievementLabel": "近期成就",
-    "lib.planet.treeLabel": "星球树等级",
-    "lib.planet.daysLabel": "累计登录天数",
-    "lib.planet.scoreLabel": "图鉴积分",
-    "lib.planet.collectionLabel": "收藏统计",
-    "lib.planet.residentLabel": "居民好感"
+    "lib.panel-cache-notifications.game-zzz": "绝区零"
   },
   "parameters": {
     "lib.update-checkout.git-failed": {"step": "执行失败的 Git 命令步骤名称", "code": "Git 命令返回的进程退出码", "details": "经脱敏处理的 Git 失败诊断信息"},

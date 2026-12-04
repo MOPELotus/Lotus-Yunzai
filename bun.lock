@@ -172,6 +172,17 @@
         "skia-canvas": "4.0.2",
       },
     },
+    "plugins/planet": {
+      "name": "@lotus-yunzai/planet",
+      "dependencies": {
+        "@lotus-yunzai/account": "workspace:*",
+        "@lotus-yunzai/hoyo-client": "workspace:*",
+        "@lotus-yunzai/http": "workspace:*",
+        "@lotus-yunzai/i18n": "workspace:*",
+        "@lotus-yunzai/skia": "workspace:*",
+        "skia-canvas": "4.0.2",
+      },
+    },
     "plugins/starrail": {
       "name": "@lotus-yunzai/starrail",
       "dependencies": {
@@ -321,6 +332,8 @@
     "@lotus-yunzai/notice": ["@lotus-yunzai/notice@workspace:plugins/notice"],
 
     "@lotus-yunzai/panel": ["@lotus-yunzai/panel@workspace:panel"],
+
+    "@lotus-yunzai/planet": ["@lotus-yunzai/planet@workspace:plugins/planet"],
 
     "@lotus-yunzai/skia": ["@lotus-yunzai/skia@workspace:packages/skia"],
 

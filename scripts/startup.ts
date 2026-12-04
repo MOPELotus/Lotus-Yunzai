@@ -126,7 +126,7 @@ async function prepareThemes(root: URL, signal: AbortSignal, firstSetup: boolean
   if (dailyNote === "missing" && firstSetup) console.warn($t("scripts.startup.text_cdd97b27e8"));
 
   if (await Bun.file(new URL("plugins/zzz/tuning-detail-card.ts", root)).exists()) {
-    const { prepareZzzTuningTheme } = await import("../lib/zzz-tuning-theme.ts");
+    const { prepareZzzTuningTheme } = await import("../plugins/zzz/tuning-theme.ts");
     const zzzTuning = await prepare($t("scripts.startup.text_1609cc265f"), onProgress => prepareZzzTuningTheme(root, {
       override: Bun.env.LOTUS_ZZZ_GACHA_THEME_DIR?.trim(), signal, download: firstSetup, onProgress,
     })).catch((cause: unknown) => {

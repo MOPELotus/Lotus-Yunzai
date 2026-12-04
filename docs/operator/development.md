@@ -64,6 +64,7 @@
 - `@lotus-yunzai/meme` -> `plugins/meme`
 - `@lotus-yunzai/notice` -> `plugins/notice`
 - `@lotus-yunzai/genshin` -> `plugins/genshin`
+- `@lotus-yunzai/planet` -> `plugins/planet`
 - `@lotus-yunzai/starrail` -> `plugins/starrail`
 - `@lotus-yunzai/zzz` -> `plugins/zzz`
 - `@lotus-yunzai/group` -> `plugins/group`

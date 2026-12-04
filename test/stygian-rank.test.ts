@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { queryStygianRank } from "../lib/stygian-rank.ts";
+import { queryStygianRank } from "../plugins/genshin/panel/stygian-rank.ts";
 
 const signal = new AbortController().signal;
 const first = "100000001";

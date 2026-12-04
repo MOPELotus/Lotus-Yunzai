@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { parseDocument } from "yaml";
 import { GlobalConfigWriteError, readCanonicalLocalConfiguration, updateLocalConfiguration } from "./lotus-global-config-write.ts";
 import { readPanelJson } from "./panel.ts";
-import type { StygianRankSite } from "./stygian-rank.ts";
+import type { StygianRankSite } from "../plugins/genshin/panel/stygian-rank.ts";
 
 const installation = new URL("../", import.meta.url);
 const games = ["gs", "sr"] as const;

@@ -488,7 +488,7 @@ export async function loadPlugins(
           ...(guidesSchedule && { guidesSchedule }),
           ...(memeRuntime && { memeRuntime }),
           ...(mediaRuntime && { mediaRuntime }),
-          ...(builtIn && ["@lotus-yunzai/zzz", "@lotus-yunzai/starrail", "@lotus-yunzai/genshin"].includes(moduleName) &&
+          ...(builtIn && ["@lotus-yunzai/zzz", "@lotus-yunzai/starrail", "@lotus-yunzai/genshin", "@lotus-yunzai/planet"].includes(moduleName) &&
             options.hoyoTransport && { hoyoTransport: options.hoyoTransport }),
           ...(zzzPanelRankRoles && { zzzPanelRankRoles }),
           ...(zzzReminderRuntime && { zzzReminderRuntime }),

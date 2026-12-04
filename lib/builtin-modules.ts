@@ -8,6 +8,7 @@ export const builtInDirectories: ReadonlyMap<string, string> = new Map([
   ["@lotus-yunzai/genshin", "genshin"],
   ["@lotus-yunzai/starrail", "starrail"],
   ["@lotus-yunzai/zzz", "zzz"],
+  ["@lotus-yunzai/planet", "planet"],
   ["@lotus-yunzai/group", "group"],
   ["@lotus-yunzai/execute", "execute"],
   ["@lotus-yunzai/guides", "guides"],

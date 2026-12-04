@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 const root = resolve(import.meta.dir, "../..");
 const prune = process.argv.includes("--prune");
 const only = process.argv.find(value => value.startsWith("--unit="))?.slice(7);
-const units = [".", "panel", ...["atlas", "execute", "genshin", "group", "guides", "media", "meme", "notice", "starrail", "zzz", "system"].map(name => `plugins/${name}`),
+const units = [".", "panel", ...["atlas", "execute", "genshin", "group", "guides", "media", "meme", "notice", "starrail", "zzz", "system", "planet"].map(name => `plugins/${name}`),
   ...["account", "captcha", "gacha", "hoyo-client", "skia", "storage"].map(name => `packages/${name}`)];
 let total = 0, removed = 0;
 for (const unit of units) {
