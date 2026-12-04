@@ -220,7 +220,7 @@ function createJournal(file: string, legacy: readonly string[], requireExisting:
 export function createManualRedeemLedger(file: string) {
   const store = createJournal(resolve(file), [], false);
   return {
-    async claim(verifiedAccount: string, game: PreviewGame, role: PreviewRole, code: string) {
+    async claim(verifiedAccount: string, game: PreviewGame | "planet", role: PreviewRole, code: string) {
       const key = createHash("sha256").update(JSON.stringify([verifiedAccount, game, role.region, role.uid, code.toLowerCase()])).digest("hex");
       const time = Date.now();
       if (!await store.claim([key], time)) return;

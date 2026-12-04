@@ -12,11 +12,14 @@ import { openHoYoLabGenshinCheckin } from "./hoyolab-genshin-checkin.ts";
 import { openHoYoLabStarRailCheckin } from "./hoyolab-starrail-checkin.ts";
 import { openHoYoLabZzzCheckin } from "./hoyolab-zzz-checkin.ts";
 
+export type CnRedeemGame = Game | "planet";
+
 const games = {
   gs: { host: "hk4e-api.mihoyo.com", biz: "hk4e_cn", regions: ["cn_gf01", "cn_qd01"] },
   sr: { host: "public-operation-hkrpg.mihoyo.com", biz: "hkrpg_cn", regions: ["prod_gf_cn", "prod_qd_cn"] },
   zzz: { host: "public-operation-nap.mihoyo.com", biz: "nap_cn", regions: ["prod_gf_cn", "prod_qd_cn"] },
-} satisfies Record<Game, { host: string; biz: string; regions: readonly string[] }>;
+  planet: { host: "hyg-sdk-s.mihoyo.com", biz: "hyg_cn", regions: ["prod_gf_cn"] },
+} satisfies Record<CnRedeemGame, { host: string; biz: string; regions: readonly string[] }>;
 const tokenFamilies = [
   ["cookie_token", "account_id"], ["cookie_token_v2", "account_id_v2", "account_mid_v2"],
   ["ltoken", "ltuid"], ["ltoken_v2", "ltuid_v2", "ltmid_v2"],
@@ -100,7 +103,7 @@ function responseStatus(payload: Record<string, unknown> | undefined): PreviewRe
  * role verification and must reserve submissions before calling this write operation.
  */
 export async function submitPreviewCode(
-  source: ProfileAccountContext, game: Game, role: { uid: string; region: string }, code: string,
+  source: ProfileAccountContext, game: CnRedeemGame, role: { uid: string; region: string }, code: string,
   transport: HoyoTransport, signal?: AbortSignal, beforeRequest?: () => Promise<void>,
 ): Promise<{ status: PreviewRedeemStatus }> {
   signal?.throwIfAborted();
@@ -125,7 +128,7 @@ export async function openHoYoLabRedemption(
   transport: HoyoTransport, options: HoYoLabCheckinOptions,
 ) {
   const { signal, verifyProfile } = options;
-  if (!Object.hasOwn(games, game)) throw new HoyoRequestError("invalid-input", $t("redeem-submit.text_d1b88f9b64"));
+  if (game !== "gs" && game !== "sr" && game !== "zzz") throw new HoyoRequestError("invalid-input", $t("redeem-submit.text_d1b88f9b64"));
   const genshin = game === "gs";
   // Validate the verified CookieToken independently from the activity credential used by the Star Rail role list.
   if (!genshin) openHoYoLabCheckinTransport(source, transport, options, "cookie");

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Game, ProfileAccountContext } from "@lotus-yunzai/account";
-import { previewRedeemIdentity, submitPreviewCode, type PreviewRedeemStatus } from "../packages/hoyo-client/redeem-submit.ts";
+import { previewRedeemIdentity, submitPreviewCode, openHoYoLabRedemption, type PreviewRedeemStatus } from "../packages/hoyo-client/redeem-submit.ts";
 
 const role = { uid: "123456789", region: "cn_gf01" };
 const legacy = "account_id=77; cookie_token=test-legacy-token";
@@ -19,6 +19,7 @@ test("submits the fixed legacy endpoint, region and query for each China-server 
     ["gs", "hk4e-api.mihoyo.com", "hk4e_cn", "cn_qd01"],
     ["sr", "public-operation-hkrpg.mihoyo.com", "hkrpg_cn", "prod_gf_cn"],
     ["zzz", "public-operation-nap.mihoyo.com", "nap_cn", "prod_qd_cn"],
+    ["planet", "hyg-sdk-s.mihoyo.com", "hyg_cn", "prod_gf_cn"],
   ] as const) {
     const events: string[] = [];
     const result = await submitPreviewCode(profile(), game, { ...role, region }, "LOTUS_测试1", async (url, init) => {
@@ -133,4 +134,48 @@ test("separates preflight refusal from an uncertain dispatch", async () => {
     return Response.json({ retcode: 0 });
   }, activeAbort.signal);
   expect(result).toEqual({ status: "unknown" });
+});
+
+
+test("planet redemption rejects foreign regions and credentials before any dispatch", async () => {
+  let attempts = 0;
+  const transport = async () => { attempts++; return Response.json({retcode:0}); };
+  for (const region of ["prod_qd_cn", "prod_official_asia", "cn_gf01", ""]) {
+    expect(await submitPreviewCode(profile(), "planet", {...role,region}, "EXAMPLE", transport)).toEqual({status:"blocked"});
+  }
+  for (const source of [profile(legacy,{ltuid:"88"}), profile("ltuid=77; ltoken=fixture"), profile(`${legacy}; account_id=88`)]) {
+    expect(await submitPreviewCode(source,"planet",{...role,region:"prod_gf_cn"},"EXAMPLE",transport)).toEqual({status:"blocked"});
+  }
+  expect(attempts).toBe(0);
+});
+
+test("planet dispatches exactly once with legacy or modern CookieToken and preserves uncertain results", async () => {
+  for (const source of [profile(), profile(modern,{mid:"test-mid"})]) {
+    for (const [response,expected] of [[() => Response.json({retcode:0,data:{msg:"OK"}}),"succeeded"], [() => Response.json({retcode:-999}),"unknown"], [() => new Response("upstream error",{status:503}),"unknown"]] as const) {
+      let attempts = 0;
+      const result = await submitPreviewCode(source,"planet",{...role,region:"prod_gf_cn"},"EXAMPLE",async(url,init)=>{
+        attempts++;
+        expect(url.origin).toBe("https://hyg-sdk-s.mihoyo.com");
+        expect(url.searchParams.get("game_biz")).toBe("hyg_cn");
+        expect(new Headers(init.headers).get("cookie")).toBe(source.account.cookie);
+        return response();
+      });
+      expect(attempts).toBe(1);
+      expect(result.status).toBe(expected);
+    }
+  }
+  let attempts=0;
+  expect(await submitPreviewCode(profile(),"planet",{...role,region:"prod_gf_cn"},"EXAMPLE",async()=>{
+    attempts++;throw new Error("connection closed after submission");
+  })).toEqual({status:"unknown"});
+  expect(attempts).toBe(1);
+});
+
+
+test("adding the CN planet route does not accept planet through the international entry", async () => {
+  let requests=0;
+  await expect(openHoYoLabRedemption({} as never,"planet" as Game,async()=>{
+    requests++;throw new Error("international planet must not dispatch");
+  },{signal:AbortSignal.timeout(1000),verifyProfile:async()=>{}})).rejects.toMatchObject({code:"invalid-input"});
+  expect(requests).toBe(0);
 });
