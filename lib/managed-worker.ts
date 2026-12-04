@@ -255,7 +255,8 @@ export function spawnManagedWorker(root: string, options: ManagedWorkerOptions =
     }, wait + pluginStartupGraceMs);
   }
 
-  watchStartup(0);
+  // Static imports and plugin discovery run before the first plugin progress IPC.
+  watchStartup(120_000 - pluginStartupGraceMs);
   const exited = child.exited.then(async (code) => {
     stopping = true;
     pendingUpdate = undefined;

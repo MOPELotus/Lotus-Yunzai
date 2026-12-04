@@ -459,6 +459,7 @@ async function fixture() {
   await Promise.all(["lib", "plugins/atlas", "scripts", "config"].map((path) => mkdir(join(cwd, path), { recursive: true })));
   await mkdir(join(cwd, "packages"));
   await symlink(join(source, "packages/i18n"), join(cwd, "packages/i18n"), "dir");
+  await symlink(join(source, "packages/http"), join(cwd, "packages/http"), "dir");
   await Promise.all([
     cp(join(source, "i18n"), join(cwd, "i18n"), { recursive: true }),
     cp(join(source, "plugins/atlas/i18n"), join(cwd, "plugins/atlas/i18n"), { recursive: true }),
@@ -467,7 +468,7 @@ async function fixture() {
       "plugins/atlas/source-values.ts", "plugins/atlas/initialization-progress.ts",
       "plugins/atlas/theme-directories.ts"].map((path) =>
       copyFile(join(source, path), join(cwd, path))),
-    ...["atlas-channel", "lotus-global-config", "file-lock", "foreground-control", "managed-dispatch-pause", "managed-exit", "migrated-onebot-setup",
+    ...["config", "atlas-channel", "lotus-global-config", "file-lock", "foreground-control", "managed-dispatch-pause", "managed-exit", "migrated-onebot-setup",
       "migration-publication", "startup-render-preset", "update-activation", "initialization-progress", "terminal-log-format", "terminal-output", "runtime-logs", "shanghai-date", "initialize-resources", "initialize-terminal-owner", "initialization-state"].map((name) => writeFile(join(cwd, "lib", `${name}.ts`),
       `export * from ${JSON.stringify(join(source, "lib", `${name}.ts`))};\n`)),
     writeFile(join(cwd, "plugins/atlas/catalog.ts"),
@@ -897,6 +898,10 @@ test.skipIf(process.platform === "win32")("PM2 启动入口先恢复中断的目
   expect(app.cwd).toBe(parent);
   expect(app.stop_exit_codes).toContain(backgroundCleanStop);
   expect(app.stop_exit_codes).not.toContain(0);
+  expect(app.stop_exit_codes).not.toContain(backgroundStartupFailure);
+  expect(app.max_restarts).toBe(5);
+  expect(app.restart_delay).toBe(5_000);
+  expect(app.min_uptime).toBeGreaterThan(app.listen_timeout + 1_000);
   const readyFile = join(home, "host-ready");
   await rm(readyFile);
 

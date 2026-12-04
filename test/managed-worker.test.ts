@@ -414,7 +414,7 @@ test("仅认证且连续的插件加载进度会重设就绪看门狗，零等�
     try {
       await worker.ready;
       expect(await worker.exited).toBe(0);
-      expect(timers.scheduled.map(({ delay }) => delay)).toEqual([10_000, 2_147_483_647, 10_500, 10_000]);
+      expect(timers.scheduled.map(({ delay }) => delay)).toEqual([120_000, 2_147_483_647, 10_500, 10_000]);
     } finally {
       await worker.stop();
     }
@@ -440,12 +440,12 @@ test("旧宿主未就绪仍按固定宽限停止，清理期间不接受延长",
       const deadline = performance.now() + 2_000;
       while (!await Bun.file(join(root, "booting")).exists() && performance.now() < deadline) await Bun.sleep(5);
       expect(await Bun.file(join(root, "booting")).exists()).toBe(true);
-      expect(timers.scheduled.map(({ delay }) => delay)).toEqual([10_000]);
+      expect(timers.scheduled.map(({ delay }) => delay)).toEqual([120_000]);
       timers.scheduled[0]!.fire();
       await expect(worker.ready).rejects.toThrow("就绪超时");
       expect(await worker.exited).toBe(0);
       expect(await readFile(join(root, "stopped"), "utf8")).toBe("yes");
-      expect(timers.scheduled.map(({ delay }) => delay)).toEqual([10_000, 1_000]);
+      expect(timers.scheduled.map(({ delay }) => delay)).toEqual([120_000, 1_000]);
     } finally {
       await worker.stop();
     }
