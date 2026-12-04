@@ -195,7 +195,8 @@ test("多个实例的批次争用只认同一份持久 started，结果不明停
     await createPreviewRedeemRunner(options).scan();
     expect(calls).toBe(1);
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toContain("CODEABC：结果未确认");
+    expect(notices[0]).not.toContain("结果未确认");
+    expect(notices[0]).toContain("未提交");
     expect(notices[0]).toContain("星际列车：未提交");
     expect(await readFile(paths.journal, "utf8")).not.toContain(codes[0]!);
   });

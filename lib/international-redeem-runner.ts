@@ -49,7 +49,8 @@ export function createInternationalRedeemRunner(profiles:Profiles,transport:Hoyo
     };
     try{
      await verify();
-     const client=await openHoYoLabRedemption(source,game,transport,{signal,verifyProfile:verify,allowManualCaptcha:false});
+     const client=await openHoYoLabRedemption(source,game,transport,{signal,verifyProfile:verify,allowManualCaptcha:false,
+      onDiagnostic:diagnostic=>console.warn({event:'international-redeem-diagnostic',game,diagnostic})});
      const selected=client.roles.filter(role=>role.uid===source.selectedUid);
      const choices=selected.length?selected:client.roles.length===1?client.roles:client.roles.filter(role=>role.chosen);
      if(choices.length!==1)continue;
@@ -70,7 +71,7 @@ export function createInternationalRedeemRunner(profiles:Profiles,transport:Hoyo
       if(result==='duplicate')continue;
       if(result==='login-expired'){await claim.release();blocked.set(key,{revision:source.revision,until:Infinity});break;}
       if(result==='rate-limited')await claim.release();else await claim.finish(result);
-      lines.push(`${code}：${redeemResultText[result]}`);
+      if(result!=='unknown')lines.push(`${code}：${redeemResultText[result]}`);
       if(result==='blocked'||result==='unknown'||result==='rate-limited'){blocked.set(key,{revision:source.revision,until:now()+30*60_000});break;}
      }
      if(lines.length){await verify();await options.notify(profile,$t('lib.redeem-code-manual.text_8b852ebfd3',{label:labels[game],id:profile.profileId,value3:lines.join('\n')}),signal,verify);}

@@ -38,6 +38,13 @@ const responseLimit = 64 * 1024;
 export type PreviewRedeemStatus = "succeeded" | "already-used" | "expired" | "invalid" | "blocked" | "rate-limited" | "unknown";
 export type InternationalRedeemStatus = PreviewRedeemStatus | "login-expired";
 export type InternationalRedeemGame = Game;
+export interface RedeemDiagnostic {
+  readonly reason: "transport" | "http" | "redirect" | "challenge" | "response" | "api" | "timeout";
+  readonly httpStatus?: number;
+  readonly retcode?: number;
+  readonly errorCode?: string;
+}
+type RedeemDiagnosticHandler = (diagnostic: RedeemDiagnostic) => void | Promise<void>;
 
 export function isRedeemCode(value: string) {
   return codePattern.test(value);
@@ -106,6 +113,7 @@ function responseStatus(payload: Record<string, unknown> | undefined): PreviewRe
 export async function submitPreviewCode(
   source: ProfileAccountContext, game: CnRedeemGame, role: { uid: string; region: string }, code: string,
   transport: HoyoTransport, signal?: AbortSignal, beforeRequest?: () => Promise<void>,
+  onDiagnostic?: RedeemDiagnosticHandler,
 ): Promise<{ status: PreviewRedeemStatus }> {
   signal?.throwIfAborted();
   if (!Object.hasOwn(games, game)) return { status: "blocked" };
@@ -121,12 +129,13 @@ export async function submitPreviewCode(
   endpoint.search = new URLSearchParams({
     cdkey: code, game_biz: biz, region, uid, lang: "zh-cn", t: String(Date.now()),
   }).toString();
-  return requestRedemption(endpoint, auth.cookie, "https://webstatic.mihoyo.com/", transport, signal, () => "blocked", responseStatus);
+  return requestRedemption(endpoint, auth.cookie, "https://webstatic.mihoyo.com/", transport, signal, () => "blocked", responseStatus,
+    undefined, onDiagnostic);
 }
 
 export async function openHoYoLabRedemption(
   source: HoYoLabCheckinAccount & { readonly activityCookie?: string }, game: InternationalRedeemGame,
-  transport: HoyoTransport, options: HoYoLabCheckinOptions,
+  transport: HoyoTransport, options: HoYoLabCheckinOptions & { readonly onDiagnostic?: RedeemDiagnosticHandler },
 ) {
   const { signal, verifyProfile } = options;
   if (game !== "gs" && game !== "sr" && game !== "zzz") throw new HoyoRequestError("invalid-input", $t("redeem-submit.text_d1b88f9b64"));
@@ -161,7 +170,7 @@ export async function openHoYoLabRedemption(
       const result = await requestRedemption(endpoint, source.cookie, `${origin}/`, transport, signal,
         status => status === 401 ? "login-expired" : "blocked",
         payload => payload?.retcode === -100 || payload?.retcode === -1071 ? "login-expired" : responseStatus(payload),
-        { method: genshin ? "GET" : "POST", body, origin });
+        { method: genshin ? "GET" : "POST", body, origin }, options.onDiagnostic);
       return result.status;
     },
   };
@@ -171,31 +180,50 @@ async function requestRedemption<T extends InternationalRedeemStatus>(
   endpoint: URL, cookie: string, referer: string, transport: HoyoTransport, signal: AbortSignal | undefined,
   denied: (status: number) => T, read: (payload: Record<string, unknown> | undefined) => T,
   request: { readonly method: "GET" | "POST"; readonly body?: string; readonly origin?: string } = { method: "GET" },
+  onDiagnostic?: RedeemDiagnosticHandler,
 ): Promise<{ status: T | "unknown" }> {
   const timeout = AbortSignal.timeout(20_000);
   const deadline = signal ? AbortSignal.any([timeout, signal]) : timeout;
+  let phase: "transport" | "response" = "transport", httpStatus: number | undefined;
+  function report(reason: RedeemDiagnostic["reason"], details: Pick<RedeemDiagnostic, "retcode" | "errorCode"> = {}) {
+    try { void Promise.resolve(onDiagnostic?.({ reason, ...(httpStatus !== undefined && { httpStatus }), ...details })).catch(() => undefined); }
+    catch { /* Diagnostics must never change a redemption outcome. */ }
+  }
   try {
     const response = await transport(endpoint, {
       method: request.method, body: request.body, redirect: "error", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
       signal: deadline, headers: { Cookie: cookie, Referer: referer, Accept: "application/json",
         ...(request.origin && { Origin: request.origin }), ...(request.body && { "Content-Type": "application/json" }) },
     });
+    phase = "response";
+    httpStatus = response.status;
     if (deadline.aborted || response.redirected || (response.url && response.url !== endpoint.href)) {
       void response.body?.cancel().catch(() => undefined);
+      report(deadline.aborted ? "timeout" : "redirect");
       return { status: "unknown" };
     }
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);
+      report("http");
       return { status: [401, 403, 429].includes(response.status) ? denied(response.status) : "unknown" };
     }
     const challenge = response.headers.get("x-rpc-aigis")?.trim();
     if (challenge && challenge !== "{}") {
       void response.body?.cancel().catch(() => undefined);
+      report("challenge");
       return { status: denied(403) };
     }
     const payload = await readGameRecordPayload(response, responseLimit, deadline);
-    return { status: deadline.aborted ? "unknown" : read(payload) };
-  } catch {
+    const status = deadline.aborted ? "unknown" : read(payload);
+    if (status === "unknown") {
+      const retcode = typeof payload?.retcode === "number" && Number.isSafeInteger(payload.retcode) ? payload.retcode : undefined;
+      report(deadline.aborted ? "timeout" : retcode === undefined ? "response" : "api", retcode === undefined ? {} : { retcode });
+    }
+    return { status };
+  } catch (error) {
+    const rawCode = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    const errorCode = typeof rawCode === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(rawCode) ? rawCode : undefined;
+    report(deadline.aborted ? "timeout" : phase, errorCode === undefined ? {} : { errorCode });
     return { status: "unknown" };
   }
 }

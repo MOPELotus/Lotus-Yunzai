@@ -3276,7 +3276,7 @@ if (import.meta.main) {
             accountId, roles: result.roles, selectedUid: account.selectedUid,
             submit: (code, role, active) => submitPreviewCode(account, game, role, code, fetch, active, async () => {
               if (!await checkBinding()) throw new Error($t("app.text_8d9a71e17f"));
-            }),
+            }, diagnostic => console.warn({ event: 'preview-redeem-diagnostic', game, diagnostic })),
             async notify(reply, active) {
               const settings = await checkinProfiles.previewRedeemSettings(qq, profileId);
               if (settings.revision !== account.revision) return;

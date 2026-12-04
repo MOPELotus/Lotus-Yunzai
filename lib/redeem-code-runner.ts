@@ -305,7 +305,7 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
         continue;
       }
       results[index]!.status = status;
-      lines.push(`${code}：${redeemResultText[status]}`);
+      if (status !== "unknown") lines.push(`${code}：${redeemResultText[status]}`);
       throttled = status === "rate-limited";
       stopped = status === "blocked" || status === "unknown" || throttled;
     }
@@ -317,6 +317,7 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
       }
       cooldown.set(retryKey, now() + expiryBackoff);
     } else if (!await store.finish(keys, time, undefined, results)) return;
+    if (!lines.length) return;
     const reply = $t("lib.redeem-code-runner.text_20218dea25", { "name": redeemGames[game].name, "version": current.version, "profileId": profile.profileId, "uid": role.uid, "value5": lines.join("\n") });
     if (access.notify) await access.notify(reply, signal);
     else await notify?.(profile, reply, signal);
