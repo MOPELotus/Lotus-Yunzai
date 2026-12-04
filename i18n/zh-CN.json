@@ -878,7 +878,7 @@
       "source": "lib/redeem-code-commands.ts"
     },
     "lib.redeem-code-manual": {
-      "description": "国际服兑换码私聊手动提交命令解析与校验",
+      "description": "处理原神、星铁、绝区零的私聊手动兑换码命令，按所选角色与已核验账号区分国服/国际服，并校验本人角色、档案版本及重复提交。",
       "source": "lib/redeem-code-manual.ts"
     },
     "lib.redeem-code-runner": {
@@ -1167,6 +1167,8 @@
     }
   },
   "messages": {
+    "lib.redeem-code-manual.domestic-result": "{label}兑换 · 档案 {id}\n{value3}",
+    "lib.redeem-code-manual.role-missing": "无法确定当前【{label}】游戏角色。请发送“#角色列表”查看并切换目标角色，确认后重新输入兑换码（档案ID：{id}）。",
     "lib.redeem-code-commands.game-enabled": "档案{id}·{game}自动兑换已开启",
     "lib.redeem-code-commands.game-disabled": "档案{id}·{game}自动兑换已关闭",
     "lib.redeem-code-commands.game-genshin": "原神",

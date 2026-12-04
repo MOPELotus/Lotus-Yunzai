@@ -73,7 +73,7 @@ test("三游旧语法路由，原铁只兑本人国际服，群提示不回显�
     expect(await queries()).toBe("");
 
     expect(await reply("#cdk-uFIXTURE-OTHER", { user_id: 65 })).toMatchObject({
-      user_id: 65, message: expect.stringContaining("重新绑定已核验的 HoYoLAB Cookie"),
+      user_id: 65, message: expect.stringContaining("请先登录档案"),
     });
     expect(await queries()).toBe("");
 
@@ -110,9 +110,10 @@ test("三游旧语法路由，原铁只兑本人国际服，群提示不回显�
       `    cookie: 'account_id=${account}; cookie_token=fixture-${account}'`,
       `    verified_activity_cookie: 'ltuid=${account}; ltoken=fixture-activity-${account}'`,
       `    verified_account_id: '${account}'`, "    verified_realm: SG",
+      account === 71 ? "    game_roles: {gs: [{uid: '800000081', region: os_asia, game_biz: hk4e_global}, {uid: '700000081', region: os_euro, game_biz: hk4e_global, is_chosen: true}], zzz: [{uid: '100000081', region: prod_gf_jp, game_biz: nap_global, is_chosen: true}]}" : "    game_roles: {sr: [{uid: '800000082', region: prod_official_asia, game_biz: hkrpg_global, is_chosen: true}, {uid: '700000082', region: prod_official_eur, game_biz: hkrpg_global}]}",
     ].join("\n");
     await writeFile(join(root, "data/users/42.yaml"), profile(1, 71, "{ gs: '800000081' }"));
-    await writeFile(join(root, "data/users/43-2.yaml"), profile(2, 72, "{ sr: '81' }"));
+    await writeFile(join(root, "data/users/43-2.yaml"), profile(2, 72, "{ sr: '800000082' }"));
     await writeFile(join(root, "config/global.yaml"), "coin_shop: { enable: false }\n");
   });
 }, 15_000);
