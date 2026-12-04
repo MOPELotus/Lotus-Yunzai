@@ -40,7 +40,7 @@ async function fixture(use: (context: {
         }
         await beforeSave?.();
         await verify();
-        const result = { ...previous, enabled: patch.enabled, games: patch.games, revision: nextRevision };
+        const result = { ...previous, enabled: patch.enabled, games: patch.games, ...(patch.planet !== undefined && { planet: patch.planet }), revision: nextRevision };
         records.set(key, result);
         return result;
       },
@@ -83,7 +83,7 @@ test("前瞻设置复用同档会话，校验写入权限和来源，关闭时�
     expect(await overview?.json()).toMatchObject({ previewSettingsAvailable: true });
     const reading = await web.handle(get(two));
     expect(reading?.headers.get("Cache-Control")).toBe("no-store");
-    expect(await reading?.json()).toEqual({ ...initial, canEnable: true, waitingForHistory: false });
+    expect(await reading?.json()).toEqual({ ...initial, planet: false, canEnable: true, waitingForHistory: false });
     expect(await (await web.handle(get(one)))?.json()).toMatchObject({ games: ["sr"] });
     expect((await web.handle(get(two, "same-site")))?.status).toBe(403);
     expect((await web.handle(get(two, "same-origin", "preview-settings?profile=1")))?.status).toBe(404);
@@ -111,4 +111,21 @@ test("写入期间档案换绑使旧会话失效，旧请求不能保存", async
     expect((await web.handle(get(cookie)))?.status).toBe(401);
     expect(records.get("42:2")).toEqual(initial);
   });
+});
+
+test('谷地独立选择及仅谷地开启支持回读，旧请求保留现有选择',async()=>{
+ await fixture(async({web,records,issueCookie})=>{
+  records.set('42:2',{...initial,planet:true});
+  const cookie=await issueCookie(42,2);
+  expect(await(await web.handle(get(cookie)))?.json()).toMatchObject({enabled:false,planet:true});
+  expect((await web.handle(post(cookie,{enabled:true,games:[],planet:true,revision})))?.status).toBe(200);
+  expect(records.get('42:2')).toMatchObject({enabled:true,games:[],planet:true});
+  expect((await web.handle(post(cookie,{enabled:false,games:['gs'],revision:nextRevision})))?.status).toBe(200);
+  expect(records.get('42:2')).toMatchObject({enabled:false,games:['gs'],planet:true});
+  expect((await web.handle(post(cookie,{enabled:false,games:['gs'],planet:false,revision:nextRevision})))?.status).toBe(200);
+  expect(records.get('42:2')).toMatchObject({enabled:false,planet:false});
+  for(const planet of [null,'true',1,{},[]])expect((await web.handle(post(cookie,{enabled:true,games:[],planet,revision:nextRevision})))?.status).toBe(400);
+  expect((await web.handle(post(cookie,{enabled:true,games:[],planet:false,revision:nextRevision})))?.status).toBe(400);
+  expect((await web.handle(post(cookie,{enabled:true,games:[],planet:true,revision})))?.status).toBe(409);
+ });
 });

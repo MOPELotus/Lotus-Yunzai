@@ -1167,6 +1167,12 @@
     }
   },
   "messages": {
+    "lib.redeem-code-commands.game-enabled": "档案{id}·{game}自动兑换已开启",
+    "lib.redeem-code-commands.game-disabled": "档案{id}·{game}自动兑换已关闭",
+    "lib.redeem-code-commands.game-genshin": "原神",
+    "lib.redeem-code-commands.game-starrail": "崩坏：星穹铁道",
+    "lib.redeem-code-commands.game-zzz": "绝区零",
+    "lib.redeem-code-commands.game-planet": "星布谷地",
     "lib.update-checkout.git-failed": "更新候选 Git 命令执行失败（步骤：{step}，退出码：{code}）：{details}",
     "lib.native-build.cpu": "检测到 CPU 架构：{arch}，关键指令集：{features}",
     "lib.native-build.unknown": "未能读取",

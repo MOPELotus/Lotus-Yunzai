@@ -1731,6 +1731,8 @@
     "web.miyoushe.index.text_1be7ec527cb7": "开放前核验（秒）",
     "web.miyoushe.index.text_2abe15dc31d1": "开放期间检查间隔（毫秒）",
     "web.miyoushe.index.text_a21c9b346916": "使用当前档案的米游币持续兑换匹配商品，直到规则暂停或累计预算用完。",
-    "web.miyoushe.index.text_991eb8162785": "开启追踪"
+    "web.miyoushe.index.text_991eb8162785": "开启追踪",
+    "web.miyoushe.index.text_84ae2292cf0c": "游戏兑换码",
+    "web.miyoushe.index.text_06c8930685bb": "启用自动兑换"
   }
 }

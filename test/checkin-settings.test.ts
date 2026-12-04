@@ -13,6 +13,18 @@ const fixture = {
   games: { cn: { genshin: { checkin: false, black_list: ["100000001"] } } },
   extra: { retained: true },
 };
+const registrationTasks = {
+  enabled: true,
+  games: {
+    cn: { enable: true, genshin: { checkin: true, black_list: ["100000001"] }, honkai2: { checkin: true },
+      honkai3rd: { checkin: true }, tears_of_themis: { checkin: true }, honkai_sr: { checkin: true },
+      zzz: { checkin: true }, hna: { checkin: true }, planet: { checkin: true } },
+    os: { enable: true, genshin: { checkin: true }, honkai_sr: { checkin: true }, zzz: { checkin: true },
+      honkai3rd: { checkin: true }, tears_of_themis: { checkin: true } },
+  },
+  mihoyobbs: { enable: true, tasks: { checkin: true }, checkin_list: ["1", "2", "3", "4", "5", "6", "8", "9", "10"] },
+  auto_redeem: { enable: true, games: ["gs", "sr", "zzz"], planet: true, local_enrollment: true },
+};
 
 async function withProfile(
   run: (store: ReturnType<typeof createProfileStore>, path: string, root: string) => Promise<void>,
@@ -40,7 +52,7 @@ test("只设置指定档案顶层开关，保留配置，重复操作沿用原 r
     expect(enabled).toEqual({ enabled: true, changed: true, revision: expect.any(String) });
     expect(enabled.revision).not.toBe(state.revision);
     const saved = await readFile(path, "utf8");
-    expect(Bun.YAML.parse(saved)).toEqual({ ...fixture, enabled: true });
+    expect(Bun.YAML.parse(saved)).toEqual({ ...fixture, ...registrationTasks, profile: { ...fixture.profile, defaults_migrated: { planet_community: true } } });
     expect(await store.setCheckinEnabled(qq, 2, enabled.revision, true))
       .toEqual({ enabled: true, changed: false, revision: enabled.revision });
     expect(await readFile(path, "utf8")).toBe(saved);
@@ -48,7 +60,7 @@ test("只设置指定档案顶层开关，保留配置，重复操作沿用原 r
 
     expect(await store.setCheckinEnabled(qq, 2, enabled.revision, false))
       .toMatchObject({ enabled: false, changed: true });
-    expect(Bun.YAML.parse(await readFile(path, "utf8"))).toEqual(fixture);
+    expect(Bun.YAML.parse(await readFile(path, "utf8"))).toEqual({ ...fixture, ...registrationTasks, enabled: false, profile: { ...fixture.profile, defaults_migrated: { planet_community: true } } });
     expect(await readFile(otherPath, "utf8")).toBe(other);
   });
 });
@@ -140,8 +152,8 @@ test("群注册原子开启确切档案并追加群，保留通知偏好与既�
     const saved = await store.registerGroupCheckin(qq, 2, first.revision, 789, "群\n名");
     expect(saved.status).toBe("updated");
     expect(Bun.YAML.parse(await readFile(path, "utf8"))).toEqual({
-      ...original, enabled: true, user: { ...original.user, nickname: "群名" },
-      profile: { ...original.profile, notify: { ...original.profile.notify, fallback_groups: [123, "456", "789"] } },
+      ...original, ...registrationTasks, user: { ...original.user, nickname: "群名" },
+      profile: { ...original.profile, defaults_migrated: { planet_community: true }, notify: { ...original.profile.notify, fallback_groups: [123, "456", "789"] } },
     });
     expect(await store.registerGroupCheckin(qq, 2, saved.revision, 123, "新名字"))
       .toEqual({ status: "existing", revision: saved.revision });
@@ -271,7 +283,7 @@ test("group registration atomically enables and preserves notification settings;
   await withProfile(async (store, path) => {
     const before = await store.checkinSettings(qq, 2);
     const saved = await store.setCheckinEnabled(qq, 2, before.revision, true, undefined, undefined, undefined, 700);
-    const expected = { ...fixture, enabled: true, profile: { ...fixture.profile, notify: { fallback_groups: ["123", "700"] } } };
+    const expected = { ...fixture, ...registrationTasks, profile: { ...fixture.profile, defaults_migrated: { planet_community: true }, notify: { fallback_groups: ["123", "700"] } } };
     expect(Bun.YAML.parse(await readFile(path, "utf8"))).toEqual(expected);
     const again = await store.setCheckinEnabled(qq, 2, saved.revision, true, undefined, undefined, undefined, 700);
     expect(again).toMatchObject({ changed: false, revision: saved.revision });

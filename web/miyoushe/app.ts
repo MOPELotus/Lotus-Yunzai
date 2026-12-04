@@ -86,7 +86,7 @@ interface TrackerForm extends HTMLFormElement {
 }
 type ElementsById = Record<"manual-checkin-start" | "preview-settings-save" | "checkin-settings-save" |
   "refresh" | "logout" | "login-retry" | "shop-previous" | "shop-next" | "tracker-open" | "tracker-submit", HTMLButtonElement> &
-  Record<"preview-enabled" | "checkin-enabled" | "checkin-notify" | "checkin-community" |
+  Record<"preview-enabled" | "preview-planet" | "checkin-enabled" | "checkin-notify" | "checkin-community" |
     "checkin-os-enabled" | "checkin-cloud-genshin" | "checkin-cloud-zzz" | "shop-search", HTMLInputElement> &
   Record<"preview-games" | "checkin-games" | "checkin-switches" | "checkin-forums" | "checkin-cloud" | "checkin-os", HTMLFieldSetElement> &
   Record<"preview-settings-form" | "checkin-settings-form", HTMLFormElement> &
@@ -241,7 +241,8 @@ async function updateManualCheckin(start = false) {
 function previewPatch() {
   return {
     enabled: get("preview-enabled").checked,
-    games: Array.from(get("preview-games").querySelectorAll<HTMLInputElement>("input:checked"), input => input.value),
+    games: Array.from(get("preview-games").querySelectorAll<HTMLInputElement>("input[name=game]:checked"), input => input.value),
+    planet: get("preview-planet").checked,
     revision: preview.data?.revision,
   };
 }
@@ -251,14 +252,15 @@ function previewSettingsButtons() {
   get("preview-games").disabled = !loaded || Boolean(preview.active);
   get("preview-enabled").disabled = !loaded || Boolean(preview.active) || (loaded.canEnable === false && !loaded.enabled);
   const patch = previewPatch();
-  get("preview-settings-save").disabled = !loaded || Boolean(preview.active) || (patch.enabled && !patch.games.length) ||
-    (patch.enabled === loaded.enabled && patch.games.length === loaded.games.length && patch.games.every(game => loaded.games.includes(game as MiyoushePreviewSettings["games"][number])));
+  get("preview-settings-save").disabled = !loaded || Boolean(preview.active) || (patch.enabled && !patch.games.length && !patch.planet) ||
+    (patch.enabled === loaded.enabled && patch.planet === (loaded.planet === true) && patch.games.length === loaded.games.length && patch.games.every(game => loaded.games.includes(game as MiyoushePreviewSettings["games"][number])));
   get("preview-settings-form").setAttribute("aria-busy", String(Boolean(preview.active)));
 }
 
 function renderPreviewSettings(data: MiyoushePreviewSettings) {
   get("preview-enabled").checked = data.enabled;
-  for (const input of get("preview-games").querySelectorAll("input")) input.checked = data.games.includes(input.value as MiyoushePreviewSettings["games"][number]);
+  get("preview-planet").checked = data.planet === true;
+  for (const input of get("preview-games").querySelectorAll<HTMLInputElement>("input[name=game]")) input.checked = data.games.includes(input.value as MiyoushePreviewSettings["games"][number]);
   const messages = [];
   if (data.waitingForHistory) messages.push($t("web.miyoushe.app.text_c235916f7c"));
   if (data.canEnable === false && !data.enabled) messages.push($t("web.miyoushe.app.text_a3ca10856c"));

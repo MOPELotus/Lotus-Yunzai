@@ -48,4 +48,8 @@ export async function copyHost(root: string) {
   await cp(join(source, "i18n"), join(system, "i18n"), { recursive: true });
   const dependencies = join(source, "node_modules");
   if (existsSync(dependencies)) await symlink(dependencies, join(system, "node_modules"), "dir");
+  const planet = join(root, "plugins", "planet"), planetSource = join(import.meta.dir, "../plugins/planet");
+  await mkdir(planet, { recursive: true });
+  for (const file of ["auto-redeem.ts", "launch-code.ts"]) await cp(join(planetSource, file), join(planet, file));
+  await cp(join(planetSource, "i18n"), join(planet, "i18n"), { recursive: true });
 }

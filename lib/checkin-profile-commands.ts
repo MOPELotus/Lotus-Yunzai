@@ -9,6 +9,9 @@ import { isCheckinCommandOwner } from "./command-permissions.ts";
 const toggle = /^#(启用|开启|关闭|禁用)((?:原神|星铁|崩铁|绝区零|绝|未定事件簿|未定|崩坏3|崩三|崩坏2|崩二|因缘精灵|星布谷地)(?:游戏)?|全部游戏)签到([1-9]\d{0,2})?$/u;
 const notifyToggle = /^#(启用|开启|关闭|禁用)签到通知([1-9]\d{0,2})?$/u;
 const communityToggle = /^#(启用|开启|关闭|禁用)社区签到([1-9]\d{0,2})?$/u;
+const forumToggle = /^#(启用|开启|关闭|禁用)(原神|星铁|崩铁|绝区零|绝|未定事件簿|未定|崩坏3|崩三|崩坏2|崩二|因缘精灵|星布谷地|大别野)(?:社区|米游社)签到([1-9]\d{0,2})?$/u;
+const forumFirstToggle = /^#(原神|星铁|崩铁|绝区零|绝|未定事件簿|未定|崩坏3|崩三|崩坏2|崩二|因缘精灵|星布谷地|大别野)(启用|开启|关闭|禁用)(?:社区|米游社)签到([1-9]\d{0,2})?$/u;
+const gameFirstToggle = /^#(原神|星铁|崩铁|绝区零|绝|未定事件簿|未定|崩坏3|崩三|崩坏2|崩二|因缘精灵|星布谷地)(启用|开启|关闭|禁用)(游戏)?签到([1-9]\d{0,2})?$/u;
 const notifyPrefer = /^#设置通知(私聊|群聊)([1-9]\d{0,2})?$/u;
 const bindGroup = /^#(?:绑定|设置|切换)(?:通知群|签到通知群|本群通知)([1-9]\d{0,2})?$/u;
 const inheritTime = /^#(?:跟随|继承)(?:全局)?签到时间([1-9]\d{0,2})?$/u;
@@ -20,6 +23,11 @@ const games = new Map<string, CheckinGame>([
   ["未定事件簿", "nxx"], ["未定", "nxx"],
   ["崩坏3", "bh3"], ["崩三", "bh3"], ["崩坏2", "bh2"], ["崩二", "bh2"],
   ["因缘精灵", "hna"], ["星布谷地", "hyg"],
+]);
+const forums = new Map<string, string>([
+  ["原神", "2"], ["星铁", "6"], ["崩铁", "6"], ["绝区零", "8"], ["绝", "8"],
+  ["未定事件簿", "4"], ["未定", "4"], ["崩坏3", "1"], ["崩三", "1"],
+  ["崩坏2", "3"], ["崩二", "3"], ["因缘精灵", "9"], ["星布谷地", "10"], ["大别野", "5"],
 ]);
 
 export function checkinSettingsNickname({ sender, user_id: user, message_type, sub_type, isDelegated,
@@ -44,6 +52,12 @@ function matchSettings(message: string, groupId: number | undefined) {
   if (notification) return action(notification[2], { type: "notify-enabled", enabled: isEnabled(notification[1]!) });
   const community = communityToggle.exec(message);
   if (community) return action(community[2], { type: "community", enabled: isEnabled(community[1]!) });
+  const forum = forumToggle.exec(message);
+  if (forum) return action(forum[3], { type: "community-forum", forum: forums.get(forum[2]!)!, enabled: isEnabled(forum[1]!) });
+  const forumFirst = forumFirstToggle.exec(message);
+  if (forumFirst) return action(forumFirst[3], { type: "community-forum", forum: forums.get(forumFirst[1]!)!, enabled: isEnabled(forumFirst[2]!) });
+  const gameFirst = gameFirstToggle.exec(message);
+  if (gameFirst) return action(gameFirst[4], { type: "game", game: games.get(gameFirst[1]!)!, enabled: isEnabled(gameFirst[2]!) });
   const game = toggle.exec(message);
   if (game) {
     const enabled = isEnabled(game[1]!);

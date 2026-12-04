@@ -45,6 +45,7 @@ type VerifyLogin = () => Promise<void>;
 export interface MiyoushePreviewSettingsPatch {
   readonly enabled: boolean;
   readonly games: readonly Game[];
+  readonly planet?: boolean;
   readonly revision: string;
 }
 export interface MiyoushePreviewSettings extends MiyoushePreviewSettingsPatch {
@@ -107,12 +108,13 @@ function supportedForum(forum: unknown): forum is number {
 
 function previewSettingsPatch(input: unknown): MiyoushePreviewSettingsPatch | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input)) return;
-  const { enabled, games, revision } = input as Record<string, unknown>;
-  if (Object.keys(input).length !== 3 || typeof enabled !== "boolean" ||
+  const { enabled, games, revision, planet } = input as Record<string, unknown>;
+  if (Object.keys(input).some(key => !["enabled", "games", "revision", "planet"].includes(key)) ||
+    (planet !== undefined && typeof planet !== "boolean") || typeof enabled !== "boolean" ||
     !validRevision(revision) ||
-    !Array.isArray(games) || games.length > profileGames.length || (enabled && !games.length) ||
+    !Array.isArray(games) || games.length > profileGames.length || (enabled && !games.length && planet !== true) ||
     games.some(game => !profileGames.includes(game)) || new Set(games).size !== games.length) return;
-  return { enabled, games, revision };
+  return { enabled, games, revision, ...(planet !== undefined && { planet }) };
 }
 
 function checkinSettingsPatch(input: unknown): MiyousheCheckinSettingsPatch | undefined {
@@ -492,7 +494,7 @@ export function createMiyousheWeb({ publicBase, databasePath, assetDirectory, si
       }
       if (previewRoute && previewSettings) {
         return await serveSettings(previewSettings, previewSettingsPatch, settings => ({
-          enabled: settings.enabled, games: settings.games, revision: settings.revision,
+          enabled: settings.enabled, games: settings.games, planet: settings.planet === true, revision: settings.revision,
           canEnable: settings.canEnable !== false, waitingForHistory: settings.waitingForHistory === true,
         }));
       }

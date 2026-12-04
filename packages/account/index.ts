@@ -116,6 +116,7 @@ export type ProfileCheckinSettingsChange =
   | { readonly type: "game"; readonly game: CnCheckinGame; readonly enabled: boolean }
   | { readonly type: "all-games"; readonly enabled: boolean }
   | { readonly type: "community"; readonly enabled: boolean }
+  | { readonly type: "community-forum"; readonly forum: string; readonly enabled: boolean }
   | { readonly type: "international"; readonly enabled: boolean }
   | { readonly type: "international-language"; readonly language: string }
   | { readonly type: "notify-enabled"; readonly enabled: boolean }
@@ -159,7 +160,7 @@ function checkinNotifyFields(change: Extract<ProfileCheckinSettingsChange, { typ
   return { prefer: "group", fallback_groups: [String(id)] };
 }
 
-function applyCheckinSettings(document: Record<string, unknown>, change: ProfileCheckinSettingsChange) {
+function applyCheckinSettings(document: Record<string, unknown>, change: ProfileCheckinSettingsChange): Record<string, unknown> {
   switch (change?.type) {
     case "international":
     case "international-language": {
@@ -171,6 +172,17 @@ function applyCheckinSettings(document: Record<string, unknown>, change: Profile
       }
       if (typeof change.language !== "string" || !/^[A-Za-z_-]{1,32}$/u.test(change.language)) invalidCheckinSettings();
       return { ...document, games: { ...games, os: { ...os, lang: change.language } } };
+    }
+    case "community-forum": {
+      if (typeof change.enabled !== "boolean" || !defaultCommunityForums.some(forum => forum === change.forum)) invalidCheckinSettings();
+      const community = record(document.mihoyobbs);
+      const active = community.enable === true && record(community.tasks ?? community).checkin === true;
+      const previous = change.enabled && !active ? [] : selectedCommunityForums(community);
+      const selected = change.enabled ? [...new Set([...previous, change.forum])] : previous.filter(forum => forum !== change.forum);
+      const updated = change.enabled ? applyCheckinSettings(document, { type: "community", enabled: true }) : document;
+      const profile = record(updated.profile);
+      return { ...updated, mihoyobbs: { ...record(updated.mihoyobbs), checkin_list: selected },
+        profile: { ...profile, defaults_migrated: { ...record(profile.defaults_migrated), planet_community: true } } };
     }
     case "community": {
       if (typeof change.enabled !== "boolean") invalidCheckinSettings();
@@ -452,6 +464,22 @@ function rolesForStorage(roles: GameRoles, previous: { roles: Record<string, unk
 
 function planetRoles(roles: readonly GameRole[]): GameRole[] {
   return roles.filter(role => role.gameBiz === "hyg_cn" && role.region === "prod_gf_cn" && /^[1-9]\d{0,19}$/u.test(role.uid));
+}
+
+function allRegisteredTaskDefaults(document: Record<string, unknown>) {
+  const games = record(document.games), cn = record(games.cn), os = record(games.os);
+  const profile = record(document.profile);
+  const updated = applyCheckinSettings(document, { type: "community", enabled: true });
+  return {
+    ...updated,
+    games: { ...games,
+      cn: { ...cn, enable: true, ...Object.fromEntries(cnCheckinKeys.map(key => [key, { ...record(cn[key]), checkin: true }])) },
+      os: { ...os, enable: true, ...Object.fromEntries(internationalWebGames.map(key => [key, { ...record(os[key]), checkin: true }])) },
+    },
+    mihoyobbs: { ...record(updated.mihoyobbs), checkin_list: [...defaultCommunityForums] },
+    auto_redeem: { ...record(document.auto_redeem), enable: true, games: [...profileGames], planet: true, local_enrollment: true },
+    profile: { ...profile, defaults_migrated: { ...record(profile.defaults_migrated), planet_community: true } },
+  };
 }
 
 /** Migrate defaults once, retaining later user opt-outs and existing schedule decisions. */
@@ -1121,7 +1149,7 @@ export function createProfileStore(directory: string | URL = new URL("../../data
     async previewRedeemSettings(qq: string, profileId: number) {
       const { document, state, revision } = await readDocument(qq, profileId);
       return { ...previewRedeemPreference(document.auto_redeem), revision, loggedIn: state.summary.loggedIn,
-        notify: profileNotifications(record(document.profile).notify) };
+        planet: record(document.auto_redeem).planet === true, notify: profileNotifications(record(document.profile).notify) };
     },
     async listPlanetRedeemProfiles(signal?: AbortSignal) {
       const targets: { qq: string; profileId: number }[] = [];
@@ -1161,16 +1189,19 @@ export function createProfileStore(directory: string | URL = new URL("../../data
     },
     async setPreviewRedeemSettings(qq: string, profileId: number, expectedRevision: string, enabled: boolean,
       games?: readonly Game[], signal?: AbortSignal, verify?: () => Promise<void>,
-      options?: { readonly enroll?: true }) {
+      options?: { readonly enroll?: true; readonly planet?: boolean }) {
       if (typeof enabled !== "boolean" || (games && games.some(game => !profileGames.includes(game)))) invalidCheckinSettings();
+      if (options?.planet !== undefined && typeof options.planet !== "boolean") invalidCheckinSettings();
       if (options?.enroll && !enabled) invalidCheckinSettings();
       return updateCheckinProfile(qq, profileId, expectedRevision, (document, state) => {
         if (enabled && !state.summary.loggedIn) throw new ProfileError("login-required", $t("index.text_ec1c922d00"));
         const previous = previewRedeemPreference(document.auto_redeem);
         const selected = games ? [...new Set(games)] : previous.games;
-        if (enabled && !selected.length && record(document.auto_redeem).planet !== true) throw new ProfileError("invalid", $t("index.text_004c23d73e"));
-        if (document.auto_redeem === undefined && !enabled && games === undefined) return document;
+        const planet = options?.planet ?? record(document.auto_redeem).planet === true;
+        if (enabled && !selected.length && !planet) throw new ProfileError("invalid", $t("index.text_004c23d73e"));
+        if (document.auto_redeem === undefined && !enabled && games === undefined && options?.planet === undefined) return document;
         return { ...document, auto_redeem: { ...record(document.auto_redeem), enable: enabled, games: selected,
+          ...(options?.planet !== undefined && { planet: options.planet }),
           ...((document.auto_redeem === undefined || options?.enroll) && { local_enrollment: true }) } };
       }, signal, verify);
     },
@@ -1286,6 +1317,11 @@ export function createProfileStore(directory: string | URL = new URL("../../data
         const communityEnabled = community.enable === true && record(community.tasks ?? community).checkin === true;
         if (patch.community !== communityEnabled) updated = applyCheckinSettings(updated, { type: "community", enabled: patch.community });
         const previousForums = selectedCommunityForums(community).map(Number);
+        const explicitProfile = record(updated.profile);
+        if (record(explicitProfile.defaults_migrated).planet_community !== true) {
+          updated = { ...updated, profile: { ...explicitProfile,
+            defaults_migrated: { ...record(explicitProfile.defaults_migrated), planet_community: true } } };
+        }
         if (patch.forums.length !== previousForums.length || patch.forums.some(id => !previousForums.includes(id))) {
           const keep = previousForums.filter(id => patch.forums.includes(id));
           const added = patch.forums.filter(id => !previousForums.includes(id));
@@ -1318,7 +1354,7 @@ export function createProfileStore(directory: string | URL = new URL("../../data
           if (patch.os[game] !== (stored.checkin === true)) os[game] = { ...stored, checkin: patch.os[game] };
         }
         if (!isDeepStrictEqual(previousOs, os)) updated = { ...updated, games: { ...record(updated.games), os } };
-        return patch.enabled && !state.summary.enabled ? planetCheckinDefaults(updated) : updated;
+        return updated;
       }, signal, verify);
     },
     async internationalRoleContext(qq: string, id: number, game: Game) {
@@ -1377,18 +1413,19 @@ export function createProfileStore(directory: string | URL = new URL("../../data
       if (groupId !== undefined && (!Number.isSafeInteger(groupId) || groupId < 1)) invalidCheckinSettings();
       const result = await updateCheckinProfile(qq, id, expectedRevision, (document, state) => {
         if (enabled && !state.summary.loggedIn) throw new ProfileError("login-required", $t("index.text_ec1c922d00"));
+        let updated = state.summary.enabled === enabled ? document : { ...document, enabled };
         if (enabled && groupId !== undefined) {
           const profile = record(document.profile);
           const notify = record(profile.notify);
           const groups = Array.isArray(notify.fallback_groups) ? notify.fallback_groups : [];
           if (!groups.some((value) => accountId(value) === String(groupId))) {
-            return planetCheckinDefaults({
-              ...document, enabled,
+            updated = {
+              ...updated,
               profile: { ...profile, notify: { ...notify, fallback_groups: [...groups, String(groupId)] } },
-            });
+            };
           }
         }
-        return planetCheckinDefaults(state.summary.enabled === enabled ? document : { ...document, enabled });
+        return enabled && !state.summary.enabled ? allRegisteredTaskDefaults(updated) : updated;
       }, signal, undefined, canCommit, enabled ? nickname : undefined);
       return { enabled, ...result };
     },
@@ -1401,15 +1438,23 @@ export function createProfileStore(directory: string | URL = new URL("../../data
         const notify = record(profile.notify);
         const groups = Array.isArray(notify.fallback_groups) ? notify.fallback_groups as unknown[] : [];
         const present = groups.some(value => accountId(value) === String(groupId));
-        if (present && state.summary.enabled) return planetCheckinDefaults(document);
+        if (present && state.summary.enabled) return document;
         const user = record(document.user);
-        return planetCheckinDefaults({
+        const updated = {
           ...document, enabled: true,
           ...(name && !text(user.nickname) ? { user: { ...user, nickname: name } } : {}),
           profile: { ...profile, notify: { ...notify, fallback_groups: present ? groups : [...groups, String(groupId)] } },
-        });
+        };
+        return state.summary.enabled ? updated : allRegisteredTaskDefaults(updated);
       });
       return { status: changed ? "updated" as const : "existing" as const, revision };
+    },
+    async enableAllRegisteredTasks(qq: string, id: number, expectedRevision: string, signal?: AbortSignal) {
+      return updateCheckinProfile(qq, id, expectedRevision, (document, state) => {
+        if (!state.summary.loggedIn) throw new ProfileError("login-required", $t("index.text_ec1c922d00"));
+        if (!state.summary.enabled) invalidCheckinSettings();
+        return allRegisteredTaskDefaults(document);
+      }, signal);
     },
     async removeGroupCheckinFallback(qq: string, id: number, expectedRevision: string, groupId: number,
       signal: AbortSignal, verify: () => Promise<void>) {

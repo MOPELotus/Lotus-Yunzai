@@ -3324,11 +3324,11 @@ if (import.meta.main) {
       previewSettings = {
         async read({ qq, profileId }, signal, verifyLogin) {
           await verifyLogin();
-          const { enabled, games, revision, loggedIn, allowNewJournal } = await checkinProfiles.previewRedeemSettings(qq, profileId);
+          const { enabled, games, planet, revision, loggedIn, allowNewJournal } = await checkinProfiles.previewRedeemSettings(qq, profileId);
           const canEnable = loggedIn && (enabled || canRegisterCheckin({ user_id: Number(qq), isMaster: false }));
-          const waitingForHistory = enabled && !allowNewJournal && !await preview.hasHistory().catch(() => false);
+          const waitingForHistory = enabled && games.length > 0 && !allowNewJournal && !await preview.hasHistory().catch(() => false);
           signal.throwIfAborted();
-          return { enabled, games, revision, canEnable, waitingForHistory };
+          return { enabled, games, planet, revision, canEnable, waitingForHistory };
         },
         async save(target, patch, signal, verifyLogin) {
           const current = await this.read(target, signal, verifyLogin);
@@ -3338,6 +3338,7 @@ if (import.meta.main) {
           try {
             saved = await checkinProfiles.setPreviewRedeemSettings(
               target.qq, target.profileId, patch.revision, patch.enabled, patch.games, signal, verifyLogin,
+              { planet: patch.planet ?? current.planet },
             );
           } catch (error) {
             if (error instanceof ProfileError && error.code === "changed") {
