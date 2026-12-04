@@ -120,7 +120,7 @@ const gameBiz: Record<Game, string> = {
   zzz: "nap_cn",
 };
 
-const checkinGameBiz = { ...gameBiz, nxx: "nxx_cn", bh3: "bh3_cn", bh2: "bh2_cn" } as const;
+const checkinGameBiz = { ...gameBiz, nxx: "nxx_cn", bh3: "bh3_cn", bh2: "bh2_cn", hyg: "hyg_cn" } as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -448,7 +448,8 @@ export function createHoyoClient(
     if (data.some(item => !isRecord(item) || !item.game_biz)) {
       throw new HoyoRequestError("response", $t("index.text_4cd7171655"));
     }
-    return { gs: rolesFor(data, "gs"), sr: rolesFor(data, "sr"), zzz: rolesFor(data, "zzz") };
+    return { gs: rolesFor(data, "gs"), sr: rolesFor(data, "sr"), zzz: rolesFor(data, "zzz"),
+      hyg: extraCheckinRoles(data, checkinGameBiz.hyg, region => region === "prod_gf_cn") };
   }
 
   function extraCheckinRoles(data: readonly unknown[], biz: string, allowedRegion: (region: string) => boolean) {

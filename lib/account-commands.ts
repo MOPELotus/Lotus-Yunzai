@@ -15,7 +15,7 @@ const roleLabels = { gs: $t("lib.account-commands.text_d1597c51ed"), sr: $t("lib
 const checkinItems = [
   [$t("lib.account-commands.text_d1597c51ed"), "genshin", 2], [$t("lib.account-commands.text_7deeae4b7e"), "honkai2", 3], [$t("lib.account-commands.text_6d3d8653d7"), "honkai3rd", 1],
   [$t("lib.account-commands.text_a6e4fbed57"), "tears_of_themis", 4], [$t("lib.account-commands.text_102f77a733"), "", 5], [$t("lib.account-commands.text_a2927891f0"), "honkai_sr", 6],
-  [$t("lib.account-commands.text_b1110352c9"), "zzz", 8], [$t("lib.account-commands.text_467c7ad0b9"), "hna", 9], [$t("lib.account-commands.text_6f70b509e8"), "", 10],
+  [$t("lib.account-commands.text_b1110352c9"), "zzz", 8], [$t("lib.account-commands.text_467c7ad0b9"), "hna", 9], [$t("lib.account-commands.text_6f70b509e8"), "planet", 10],
 ] as const;
 const switchState = (enabled: boolean) => enabled ? $t("lib.account-commands.text_8da97ddda9") : $t("lib.account-commands.text_3fd47edce4");
 const refreshAliases = ["自动签到", "c", "ck", "Cookie"];

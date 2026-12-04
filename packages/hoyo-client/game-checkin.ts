@@ -4,7 +4,7 @@ const $t = createTextTranslator("hoyo-client", messageCatalog.messages);
 import { createHash, randomInt } from "node:crypto";
 import type { Game, ProfileRequestContext } from "@lotus-yunzai/account";
 import type { HoyoTransport } from "./credentials.ts";
-import { hasCompatibleCaptchaVersion } from "./captcha.ts";
+import { hasCompatibleCaptchaVersion, type CaptchaChallenge, type CaptchaProof } from "./captcha.ts";
 import { HoyoRequestError } from "./errors.ts";
 import { GameRecordRequestError, genshinCnRecordRegion, readGameRecordPayload } from "./game-record.ts";
 
@@ -12,23 +12,13 @@ interface GameCheckinOptions {
   readonly signal?: AbortSignal;
 }
 
-export interface GameCheckinProof {
-  readonly challenge: string;
-  readonly validate: string;
-  readonly seccode: string;
-}
+export type GameCheckinProof = CaptchaProof;
 
 interface GameCheckinSubmitOptions extends GameCheckinOptions {
   readonly proof?: GameCheckinProof;
 }
 
-export interface GameCheckinChallenge {
-  readonly captchaVersion: 3;
-  readonly gt: string;
-  readonly challenge: string;
-  readonly success?: boolean | 0 | 1;
-  readonly new_captcha?: boolean | 0 | 1;
-}
+export type GameCheckinChallenge = CaptchaChallenge;
 
 export class GameCheckinChallengeError extends GameRecordRequestError {
   constructor(subject: string, status: number, readonly challenge: GameCheckinChallenge) {
@@ -42,7 +32,7 @@ export interface CnGameCheckinInfo {
   readonly totalSignDays?: number;
 }
 
-export type CnGameCheckinSource = Omit<ProfileRequestContext, "game"> & { readonly game: Game | "nxx" | "bh3" | "bh2" };
+export type CnGameCheckinSource = Omit<ProfileRequestContext, "game"> & { readonly game: Game | "nxx" | "bh3" | "bh2" | "hyg" };
 
 export function isBh3CnCheckinRegion(region: string) {
   return region === "ios01" || region === "android01" || region === "pc01";
@@ -59,6 +49,8 @@ const routes = {
     signgame: "hkrpg", biz: "hkrpg_cn", name: $t("game-checkin.text_a2927891f0") },
   zzz: { endpoint: "https://act-nap-api.mihoyo.com/event/luna/zzz", activity: "e202406242138391",
     signgame: "zzz", biz: "nap_cn", name: $t("game-checkin.text_b1110352c9") },
+  hyg: { endpoint: "https://api-takumi.mihoyo.com/event/luna/hyg", activity: "e202611241658231",
+    signgame: "hyg", biz: "hyg_cn", name: $t("bbs-checkin.text_6f70b509e8") },
   // The previous Lotus client used the shared Luna route for these games.
   nxx: { endpoint: "https://api-takumi.mihoyo.com/event/luna", activity: "e202202251749321",
     signgame: "", biz: "nxx_cn", name: $t("game-checkin.text_a6e4fbed57") },
@@ -97,6 +89,16 @@ function getInlineChallenge(data: Json | undefined): GameCheckinChallenge | unde
   return { captchaVersion: 3, gt, challenge, success: passthroughFlag(data?.success), new_captcha: passthroughFlag(data?.new_captcha) };
 }
 
+function getPlanetInlineChallenge(data: Json | undefined): Extract<CaptchaChallenge, { captchaVersion: 4 }> | undefined {
+  if (!data || !hasCompatibleCaptchaVersion(data, 4) ||
+      (data.gt_version !== undefined && data.gt_version !== "" && ![4, "4", "v4"].includes(data.gt_version as string | number))) return;
+  const details = object(data.geetest_v4) ?? object(data.v4_info);
+  if (!details || !proofField(details.captcha_id, 256)) return;
+  if (details.risk_type !== undefined && details.risk_type !== "" && !proofField(details.risk_type, 8192)) return;
+  return { captchaVersion: 4, captchaId: details.captcha_id,
+    ...(proofField(details.risk_type, 8192) && { riskType: details.risk_type }) };
+}
+
 function riskFlag(data: Json | undefined) {
   return data?.is_risk === true || (whole(data?.is_risk) ?? 0) > 0 ||
     whole(data?.risk_code) === 375 || whole(data?.success) === 1;
@@ -108,7 +110,8 @@ function requestRole(source: CnGameCheckinSource) {
   const legacyRole = typeof uid === "string" && /^[1-9]\d{0,19}$/u.test(uid) && (
     (source.game === "nxx" && gameBiz === "nxx_cn" && region === "cn_prod_gf01") ||
     (source.game === "bh3" && gameBiz === "bh3_cn" && isBh3CnCheckinRegion(region)) ||
-    (source.game === "bh2" && gameBiz === "bh2_cn" && region === "gf01")
+    (source.game === "bh2" && gameBiz === "bh2_cn" && region === "gf01") ||
+    (source.game === "hyg" && gameBiz === "hyg_cn" && region === "prod_gf_cn")
   );
   // The official binding directory lists both Star Rail regions and only prod_gf_cn for nap_cn.
   const server = source.game === "gs" ? genshinCnRecordRegion(source.role) :
@@ -125,6 +128,7 @@ function requestRole(source: CnGameCheckinSource) {
 function headersFor(source: CnGameCheckinSource, route: SignRoute) {
   const { account, device } = source;
   const cookie = account.cookie.trim();
+  const requestOrigin = source.game === "hyg" ? "https://act.mihoyo.com" : origin;
   if (!cookie.includes("=") || cookie.length > 16_384 || /[^\x20-\x7e]/u.test(cookie) ||
       [device.id, device.fp].some((value) => value && !/^[A-Za-z0-9_-]{1,128}$/u.test(value))) {
     throw new HoyoRequestError("invalid-input", $t("game-checkin.text_f4e5518f44"));
@@ -135,11 +139,15 @@ function headersFor(source: CnGameCheckinSource, route: SignRoute) {
   const model = device.model && /^[\x20-\x7e]{1,128}$/u.test(device.model) ? device.model : "Android";
   const android = device.androidVersion && /^\d{1,2}(?:\.\d+){0,2}$/u.test(device.androidVersion) ? device.androidVersion : "12";
   const headers = new Headers({
-    Accept: "application/json", "Content-Type": "application/json", Cookie: cookie, Origin: origin, Referer: `${origin}/`,
+    Accept: "application/json", "Content-Type": "application/json", Cookie: cookie, Origin: requestOrigin, Referer: `${requestOrigin}/`,
     "x-rpc-app_version": webVersion, "x-rpc-client_type": "5",
     "User-Agent": `Mozilla/5.0 (Linux; Android ${android}; ${model}) AppleWebKit/537.36 Mobile Safari/537.36 miHoYoBBS/${webVersion}`,
     DS: `${timestamp},${nonce},${digest}`,
   });
+  if (source.game === "hyg") {
+    headers.set("x-rpc-captcha_version", "v4");
+    headers.set("x-rpc-gt_version", "v4");
+  }
   if (route.signgame) headers.set("x-rpc-signgame", route.signgame);
   if (device.id) headers.set("x-rpc-device_id", device.id);
   if (device.id && device.fp) headers.set("x-rpc-device_fp", device.fp);
@@ -176,16 +184,31 @@ async function requestCheckin(source: CnGameCheckinSource, transport: HoyoTransp
   const writing = action === "sign";
   const legacyLuna = source.game === "nxx" || source.game === "bh3" || source.game === "bh2";
   if (!writing) url.search = new URLSearchParams(params).toString();
+  else if (source.game === "hyg") url.searchParams.set("lang", "zh-cn");
   const headers = headersFor(source, route);
   if (proof) {
     if (legacyLuna) throw new HoyoRequestError("invalid-input", $t("game-checkin.text_a552ed7cd5", { "name": route.name }));
-    if (!writing || !proofField(proof.challenge, 1024) || !proofField(proof.validate, 2048) ||
-        proof.seccode !== `${proof.validate}|jordan`) {
-      throw new HoyoRequestError("invalid-input", $t("game-checkin.text_2d21f06659"));
+    if (!writing) throw new HoyoRequestError("invalid-input", $t("game-checkin.text_2d21f06659"));
+    if (source.game === "hyg") {
+      if (!("captchaVersion" in proof) || proof.captchaVersion !== 4 ||
+          !proofField(proof.captchaId, 256) || !proofField(proof.lotNumber, 2048) ||
+          !proofField(proof.captchaOutput, 2048) || !proofField(proof.passToken, 2048) ||
+          !/^\d{1,32}$/u.test(proof.genTime)) {
+        throw new HoyoRequestError("invalid-input", $t("game-checkin.text_2d21f06659"));
+      }
+      headers.set("x-rpc-lot_number", proof.lotNumber);
+      headers.set("x-rpc-captcha_output", proof.captchaOutput);
+      headers.set("x-rpc-pass_token", proof.passToken);
+      headers.set("x-rpc-gen_time", proof.genTime);
+    } else {
+      if (!("validate" in proof) || !proofField(proof.challenge, 1024) || !proofField(proof.validate, 2048) ||
+          proof.seccode !== `${proof.validate}|jordan`) {
+        throw new HoyoRequestError("invalid-input", $t("game-checkin.text_2d21f06659"));
+      }
+      headers.set("x-rpc-challenge", proof.challenge);
+      headers.set("x-rpc-validate", proof.validate);
+      headers.set("x-rpc-seccode", proof.seccode);
     }
-    headers.set("x-rpc-challenge", proof.challenge);
-    headers.set("x-rpc-validate", proof.validate);
-    headers.set("x-rpc-seccode", proof.seccode);
   }
   async function guard() {
     if (signal?.aborted) throw new HoyoRequestError("transport", $t("game-checkin.text_68aa39d9ad", { "name": route.name }));
@@ -198,7 +221,7 @@ async function requestCheckin(source: CnGameCheckinSource, transport: HoyoTransp
   let response: Response;
   try {
     response = await transport(url, {
-      method: writing ? "POST" : "GET", headers, body: writing ? JSON.stringify(legacyLuna ? identity : params) : undefined,
+      method: writing ? "POST" : "GET", headers, body: writing ? JSON.stringify(legacyLuna || source.game === "hyg" ? identity : params) : undefined,
       credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal: deadline, keepalive: false,
     });
   } catch {
@@ -221,10 +244,10 @@ async function requestCheckin(source: CnGameCheckinSource, transport: HoyoTransp
   const retcode = whole(payload?.retcode);
   const data = object(payload?.data);
   const message = typeof payload?.message === "string" ? payload.message : "";
-  const nestedRisk = legacyLuna ? object(data?.gt_result) : undefined;
+  const nestedRisk = legacyLuna || source.game === "hyg" ? object(data?.gt_result) : undefined;
   const inlineRisk = retcode === 0 && (riskFlag(data) || riskFlag(nestedRisk));
   if (writing && !legacyLuna && !proof && response.ok && (inlineRisk || retcode === 1034 || retcode === 10035)) {
-    const inline = getInlineChallenge(data);
+    const inline = source.game === "hyg" ? getPlanetInlineChallenge(nestedRisk ?? data) : getInlineChallenge(data);
     if (inline && data) {
       checkDataRole(data, uid, region, route);
       throw new GameCheckinChallengeError(subject, status, inline);

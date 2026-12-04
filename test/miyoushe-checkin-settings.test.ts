@@ -7,7 +7,7 @@ import { createMiyousheWeb, MiyousheSettingsError, type MiyousheCheckinSettings 
 const origin = new URL("https://miyoushe.example.org/");
 const currentRevision = "a".repeat(64);
 const nextRevision = "b".repeat(64);
-const games = { genshin: true, honkai_sr: true, zzz: false, honkai3rd: false, honkai2: false, tears_of_themis: false };
+const games = { genshin: true, honkai_sr: true, zzz: false, honkai3rd: false, honkai2: false, tears_of_themis: false, planet: false };
 const os = { genshin: false, honkai_sr: true, zzz: false, honkai3rd: false, tears_of_themis: true };
 const initial = { revision: currentRevision, enabled: false, notify: true, community: false, games,
   forums: [2, 6, 8], cloud: { genshin: false, zzz: true }, osEnabled: false, os } satisfies MiyousheCheckinSettings;

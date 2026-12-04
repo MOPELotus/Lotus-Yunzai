@@ -56,7 +56,7 @@ export class MiyousheSettingsError extends Error {
 }
 export class MiyoushePreviewSettingsError extends MiyousheSettingsError {}
 
-export const miyousheCheckinGames = ["genshin", "honkai_sr", "zzz", "honkai3rd", "honkai2", "tears_of_themis"] as const;
+export const miyousheCheckinGames = ["genshin", "honkai_sr", "zzz", "honkai3rd", "honkai2", "tears_of_themis", "planet"] as const;
 export const miyousheInternationalCheckinGames = ["genshin", "honkai_sr", "zzz", "honkai3rd", "tears_of_themis"] as const;
 const cloudCheckinGames = ["genshin", "zzz"] as const;
 export type MiyousheCheckinGame = typeof miyousheCheckinGames[number];

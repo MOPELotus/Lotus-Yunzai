@@ -27,6 +27,7 @@ import { previewRedeemIdentity, submitPreviewCode } from "@lotus-yunzai/hoyo-cli
 import { nativeImageRasterScale, setImageRenderPreset, setImageFooter } from "@lotus-yunzai/skia";
 import { renderDailyNoteReminderCard } from "@lotus-yunzai/skia/daily-note-reminder";
 import { closeStorage, connectStorage, readStorageCommand, storage } from "@lotus-yunzai/storage";
+import { planetCommands } from "./lib/planet-commands.ts";
 import { accountCommands, isAccountLoginMutation, matchGameLoginRemoval, removeSelectedGameLogin } from "./lib/account-commands.ts";
 import { accountCookieStatusFeatures, createAccountCookieStatus, matchesAccountCookieStatus } from "./lib/account-cookie-status.ts";
 import { createGameProfileDefaults, gameProfileDefaultsPath } from "./lib/game-profile-defaults.ts";
@@ -3130,6 +3131,7 @@ if (import.meta.main) {
       return renderStatusCard(...args);
     });
     commands.registerModule(accounts);
+    commands.registerModule(planetCommands(Bun.env.LOTUS_PROFILE_DIR || undefined, lifecycle.signal, hoyoTransport));
     commands.registerModule(donationCommands(lifecycle.signal));
     const viewProfile = (id: number, { message_type, self_id, user_id, group_id, isMaster, inlineImageByteLimit,
       groupActivitySignal, privateCredentialSignal }: CommandContext) =>
@@ -3534,7 +3536,7 @@ if (import.meta.main) {
             const forumNames = (ids: readonly string[]) => ids.map(id => Object.hasOwn(bbsCheckinForums, id)
               ? bbsCheckinForums[id as BbsCheckinForum] : $t("app.text_2f18947d6a", { "id": id })).join("、");
             const gameNames = {
-              genshin: $t("app.text_d1597c51ed"), honkai_sr: $t("app.text_a2927891f0"), zzz: $t("app.text_b1110352c9"), honkai2: $t("app.text_7deeae4b7e"), honkai3rd: $t("app.text_6d3d8653d7"), tears_of_themis: $t("app.text_a6e4fbed57"),
+              genshin: $t("app.text_d1597c51ed"), honkai_sr: $t("app.text_a2927891f0"), zzz: $t("app.text_b1110352c9"), honkai2: $t("app.text_7deeae4b7e"), honkai3rd: $t("app.text_6d3d8653d7"), tears_of_themis: $t("app.text_a6e4fbed57"), planet: $t("lib.game-checkin-commands.text_6f70b509e8"),
             } as const;
             const retryNames = (targets: Pick<NonNullable<typeof entry.communityRetry>, "forums" | "games">) => [
               targets.games?.length && $t("app.text_a1dbf4b05a", { "value1": targets.games.map(game => gameNames[game]).join("、") }),

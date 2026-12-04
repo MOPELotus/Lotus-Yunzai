@@ -23,12 +23,13 @@ const namedGames = new Map<string, CheckinScheduleGame>([
   ["原神", "genshin"],
   ["星铁", "honkai_sr"], ["穹轨", "honkai_sr"], ["崩坏星穹铁道", "honkai_sr"], ["sr", "honkai_sr"],
   ["绝区零", "zzz"], ["zzz", "zzz"],
+  ["星布谷地", "planet"], ["星谷", "planet"], ["planet", "planet"], ["petitplanet", "planet"],
   ["崩三", "honkai3rd"], ["崩坏3", "honkai3rd"], ["崩崩崩", "honkai3rd"], ["bh3", "honkai3rd"],
   ["崩二", "honkai2"], ["崩坏2", "honkai2"], ["崩崩", "honkai2"], ["bh2", "honkai2"],
   ["未定", "tears_of_themis"], ["未定事件簿", "tears_of_themis"], ["事件簿", "tears_of_themis"],
 ]);
 const namedForums = new Map<string, BbsCheckinForum>([
-  ["崩坏3", "1"], ["原神", "2"], ["崩坏2", "3"], ["未定事件簿", "4"], ["大别野", "5"], ["崩坏星穹铁道", "6"], ["绝区零", "8"],
+  ["崩坏3", "1"], ["原神", "2"], ["崩坏2", "3"], ["未定事件簿", "4"], ["大别野", "5"], ["崩坏星穹铁道", "6"], ["绝区零", "8"], ["星布谷地", "10"], ["星谷", "10"],
 ]);
 type ManualTarget = { readonly kind: "game"; readonly game: CheckinScheduleGame } |
   { readonly kind: "community"; readonly forum: BbsCheckinForum };
@@ -48,12 +49,12 @@ export function namedCheckinCommand(message: string): { readonly profileId: numb
 }
 
 const targets = {
-  genshin: "gs", honkai_sr: "sr", zzz: "zzz", tears_of_themis: "nxx", honkai3rd: "bh3", honkai2: "bh2",
+  genshin: "gs", honkai_sr: "sr", zzz: "zzz", tears_of_themis: "nxx", honkai3rd: "bh3", honkai2: "bh2", planet: "hyg",
 } as const satisfies Readonly<Record<CheckinScheduleGame, CnGameCheckinSource["game"]>>;
 const labels = [
   [$t("lib.game-checkin-commands.text_d1597c51ed"), "genshin", "2"], [$t("lib.game-checkin-commands.text_7deeae4b7e"), "honkai2", "3"], [$t("lib.game-checkin-commands.text_6d3d8653d7"), "honkai3rd", "1"],
   [$t("lib.game-checkin-commands.text_a6e4fbed57"), "tears_of_themis", "4"], [$t("lib.game-checkin-commands.text_102f77a733"), "", "5"], [$t("lib.game-checkin-commands.text_a2927891f0"), "honkai_sr", "6"],
-  [$t("lib.game-checkin-commands.text_b1110352c9"), "zzz", "8"], [$t("lib.game-checkin-commands.text_467c7ad0b9"), "hna", "9"], [$t("lib.game-checkin-commands.text_6f70b509e8"), "", "10"],
+  [$t("lib.game-checkin-commands.text_b1110352c9"), "zzz", "8"], [$t("lib.game-checkin-commands.text_467c7ad0b9"), "hna", "9"], [$t("lib.game-checkin-commands.text_6f70b509e8"), "planet", "10"],
 ] as const;
 const gameDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
 const changed = $t("lib.game-checkin-commands.text_0f8bfc9c7b");
@@ -223,8 +224,10 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
               throw fresh;
             }
           },
-          async accept(proof) {
-            if (!("validate" in proof)) return { accepted: false };
+          async accept(proof, challenge) {
+            if (challenge.captchaVersion === 4) {
+              if (!("captchaVersion" in proof) || proof.captchaVersion !== 4 || proof.captchaId !== challenge.captchaId) return { accepted: false };
+            } else if (!("validate" in proof)) return { accepted: false };
             const state = await client.fetchCnGameCheckinInfo(source, { signal, recoverCookie: false });
             await verifyCurrent();
             if (state.signed) return { accepted: true, value: "already" };
@@ -257,7 +260,10 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
         await verifyCurrent();
         const read = await relay.readResult(registration.ticket);
         if (read.status === "pending") continue;
-        if (read.status !== "complete" || !("validate" in read.result)) throw error;
+        if (read.status !== "complete" || "ok" in read.result) throw error;
+        if (error.challenge.captchaVersion === 4) {
+          if (!("captchaVersion" in read.result) || read.result.captchaVersion !== 4 || read.result.captchaId !== error.challenge.captchaId) throw error;
+        } else if (!("validate" in read.result)) throw error;
         await verifyCurrent();
         const state = await client.fetchCnGameCheckinInfo(source, { signal, recoverCookie: false });
         await verifyCurrent();

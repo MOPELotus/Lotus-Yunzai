@@ -52,10 +52,10 @@ function profileFilename(qq: string, id: number): string {
 
 const profileFilenamePattern = /^(\d+)(?:-([1-9]\d{0,2}))?\.yaml$/u;
 const cnCheckinGame = {
-  gs: "genshin", sr: "honkai_sr", zzz: "zzz", nxx: "tears_of_themis", bh3: "honkai3rd", bh2: "honkai2", hna: "hna",
+  gs: "genshin", sr: "honkai_sr", zzz: "zzz", nxx: "tears_of_themis", bh3: "honkai3rd", bh2: "honkai2", hna: "hna", hyg: "planet",
 } as const;
 type CnCheckinGame = keyof typeof cnCheckinGame;
-const cnCheckinKeys = ["genshin", "honkai2", "honkai3rd", "tears_of_themis", "honkai_sr", "zzz", "hna"] as const;
+const cnCheckinKeys = ["genshin", "honkai2", "honkai3rd", "tears_of_themis", "honkai_sr", "zzz", "hna", "planet"] as const;
 const webCheckinGames = cnCheckinKeys.filter(game => game !== "hna");
 type WebCheckinGame = typeof webCheckinGames[number];
 const internationalWebGames = ["genshin", "honkai_sr", "zzz", "honkai3rd", "tears_of_themis"] as const;
@@ -331,7 +331,7 @@ export interface RefreshedCredentials {
 }
 
 type ProfileDevice = ReturnType<typeof readIdentity>["device"];
-type GameRoles = Readonly<Record<Game, readonly GameRole[]>>;
+type GameRoles = Readonly<Record<Game, readonly GameRole[]>> & { readonly hyg?: readonly GameRole[] };
 
 export interface ProfileLoginSlot {
   readonly qq: string;
@@ -443,7 +443,33 @@ function rolesForStorage(roles: GameRoles, previous: { roles: Record<string, unk
     selected[game] = keepOverseas ? accountId(selected[game]) : list.find((role) => role.uid === accountId(selected[game]))?.uid
       ?? list.find((role) => role.chosen)?.uid ?? list[0]?.uid ?? "";
   }
+  if (roles.hyg !== undefined) catalog.hyg = planetRoles(roles.hyg).map(role => ({
+    uid: role.uid, game_uid: role.uid, game_biz: role.gameBiz, region: role.region,
+    region_name: role.regionName ?? role.region, nickname: role.nickname, level: role.level ?? "", is_chosen: role.chosen,
+  }));
   return { game_roles: catalog, current_uid: selected };
+}
+
+function planetRoles(roles: readonly GameRole[]): GameRole[] {
+  return roles.filter(role => role.gameBiz === "hyg_cn" && role.region === "prod_gf_cn" && /^[1-9]\d{0,19}$/u.test(role.uid));
+}
+
+/** Migrate defaults once, retaining later user opt-outs and existing schedule decisions. */
+function planetCheckinDefaults(document: Record<string, unknown>) {
+  const games = record(document.games), cn = record(games.cn), planet = record(cn.planet);
+  const community = record(document.mihoyobbs), profile = record(document.profile);
+  const migrations = record(profile.defaults_migrated);
+  let updated = document;
+  if (planet.checkin === undefined && cn.enable !== false &&
+      Object.entries(configuredCnCheckins(cn)).some(([key, settings]) => key !== "planet" && settings.enabled) &&
+      planetRoles(normalizeGameRoles(record(record(document.account).game_roles).hyg)).length > 0) {
+    updated = { ...updated, games: { ...games, cn: { ...cn, planet: { ...planet, checkin: true } } } };
+  }
+  if (migrations.planet_community !== true && community.enable === true && record(community.tasks ?? community).checkin === true) {
+    updated = { ...updated, mihoyobbs: { ...community, checkin_list: [...new Set([...selectedCommunityForums(community), "10"])] },
+      profile: { ...profile, defaults_migrated: { ...migrations, planet_community: true } } };
+  }
+  return updated;
 }
 
 function cookieFields(value: string) {
@@ -684,7 +710,7 @@ export function createProfileStore(directory: string | URL = new URL("../../data
       const current: unknown = Bun.YAML.parse(snapshot.toString("utf8"));
       const state = readIdentity(current, qq, id);
       const data = record(current);
-      const updated = { ...data, account: change(record(data.account), state) };
+      const updated = planetCheckinDefaults({ ...data, account: change(record(data.account), state) });
       const latest = readIdentity(updated, qq, id);
       const saved = await writeProfileDocument(path, updated, revision);
       return { qq, profileId: id, account: latest.account, device: latest.device, revision: saved };
@@ -843,7 +869,8 @@ export function createProfileStore(directory: string | URL = new URL("../../data
               name: device.name, model: device.model, android_version: device.androidVersion, raw: device.raw },
         };
         const nickname = result.nickname && checkinLabel(previous, result.nickname, "");
-        const named = nickname ? fillCheckinNickname(updated, readIdentity(updated, qq, profileId), nickname) : updated;
+        const defaults = planetCheckinDefaults(updated);
+        const named = nickname ? fillCheckinNickname(defaults, readIdentity(defaults, qq, profileId), nickname) : defaults;
         const revision = await writeProfileDocument(path, named, slot.revision, signal);
         loginSlots.delete(slot);
         loginDevices.delete(slot);
@@ -1147,6 +1174,19 @@ export function createProfileStore(directory: string | URL = new URL("../../data
       }
       const generation = text(record(document.account).updated_at) || stoken;
       return createHash("sha256").update(JSON.stringify([qq, id, aid, generation])).digest("hex");
+    },
+    async syncPlanetCheckinDefaults(qq: string, id: number, expectedRevision: string,
+      roles?: readonly GameRole[], signal?: AbortSignal) {
+      return updateCheckinProfile(qq, id, expectedRevision, document => {
+        let updated = document;
+        if (roles !== undefined) {
+          const account = record(document.account), gameRoles = record(account.game_roles);
+          updated = { ...document, account: { ...account, game_roles: { ...gameRoles,
+            hyg: planetRoles(roles).map(role => ({ uid: role.uid, game_uid: role.uid, game_biz: role.gameBiz,
+              region: role.region, nickname: role.nickname, level: role.level ?? "", is_chosen: role.chosen })) } } };
+        }
+        return planetCheckinDefaults(updated);
+      }, signal);
     },
     async checkinSettings(qq: string, id: number) {
       const { document, state, revision } = await readDocument(qq, id);

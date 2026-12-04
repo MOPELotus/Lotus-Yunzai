@@ -18,6 +18,7 @@ interface CheckinSession {
 }
 
 const domesticGames = [
+  ["planet", $t("lib.game-checkin-commands.text_6f70b509e8")],
   ["genshin", $t("lib.checkin-registration-commands.text_d1597c51ed")], ["honkai_sr", $t("lib.checkin-registration-commands.text_a2927891f0")], ["zzz", $t("lib.checkin-registration-commands.text_b1110352c9")],
   ["honkai3rd", $t("lib.checkin-registration-commands.text_6d3d8653d7")], ["honkai2", $t("lib.checkin-registration-commands.text_7deeae4b7e")], ["tears_of_themis", $t("lib.checkin-registration-commands.text_a6e4fbed57")],
 ] as const;
