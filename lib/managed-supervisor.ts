@@ -1,3 +1,4 @@
+import { pruneUpdateBackups } from "./update-backup-cleanup.ts";
 import { readAppliedUpdateReports, type AppliedUpdateReport } from "./update-report.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
@@ -324,6 +325,7 @@ export function createManagedSupervisor(directory: string, options: {
       if (!candidate.serving) throw new ManagedEndpointUnavailableError($t("lib.managed-supervisor.text_52339f7132"));
       current = candidate;
       reportWorkerReady(true);
+      await pruneUpdateBackups(root).catch(error => console.warn(error));
       return "updated" as const;
     } catch (error) {
       if (!stopped) {
@@ -355,6 +357,7 @@ export function createManagedSupervisor(directory: string, options: {
         await recoverUpdateActivation(root);
         await recoverMigrationPublicationWithHostLock(root);
         await startWorker();
+        await pruneUpdateBackups(root).catch(error => console.warn(error));
       })().catch((error: unknown) => {
         if (!current && !stopped) completion.resolve(1);
         throw error;
