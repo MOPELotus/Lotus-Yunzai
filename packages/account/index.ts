@@ -456,6 +456,7 @@ function planetRoles(roles: readonly GameRole[]): GameRole[] {
 
 /** Migrate defaults once, retaining later user opt-outs and existing schedule decisions. */
 function planetCheckinDefaults(document: Record<string, unknown>) {
+  if (document.enabled !== true) return document;
   const games = record(document.games), cn = record(games.cn), planet = record(cn.planet);
   const community = record(document.mihoyobbs), profile = record(document.profile);
   const migrations = record(profile.defaults_migrated);
@@ -1251,7 +1252,9 @@ export function createProfileStore(directory: string | URL = new URL("../../data
         if (patch.forums.length !== previousForums.length || patch.forums.some(id => !previousForums.includes(id))) {
           const keep = previousForums.filter(id => patch.forums.includes(id));
           const added = patch.forums.filter(id => !previousForums.includes(id));
-          updated = { ...updated, mihoyobbs: { ...record(updated.mihoyobbs), checkin_list: [...keep, ...added] } };
+          const profile = record(updated.profile);
+          updated = { ...updated, mihoyobbs: { ...record(updated.mihoyobbs), checkin_list: [...keep, ...added] },
+            profile: { ...profile, defaults_migrated: { ...record(profile.defaults_migrated), planet_community: true } } };
         }
         const cloud = record(record(document.cloud_games).cn);
         for (const game of ["genshin", "zzz"] as const) {
@@ -1266,7 +1269,7 @@ export function createProfileStore(directory: string | URL = new URL("../../data
         for (const [key, enabled] of Object.entries(patch.games)) {
           if (!webCheckinGames.some(game => game === key) || typeof enabled !== "boolean") invalidCheckinSettings();
           const entry = Object.entries(cnCheckinGame).find(([, name]) => name === key);
-          if (entry && configured[key]?.enabled !== enabled) {
+          if (entry && (configured[key]?.enabled !== enabled || (key === "planet" && enabled === false))) {
             updated = applyCheckinSettings(updated, { type: "game", game: entry[0] as CnCheckinGame, enabled });
           }
         }
@@ -1278,7 +1281,7 @@ export function createProfileStore(directory: string | URL = new URL("../../data
           if (patch.os[game] !== (stored.checkin === true)) os[game] = { ...stored, checkin: patch.os[game] };
         }
         if (!isDeepStrictEqual(previousOs, os)) updated = { ...updated, games: { ...record(updated.games), os } };
-        return updated;
+        return patch.enabled && !state.summary.enabled ? planetCheckinDefaults(updated) : updated;
       }, signal, verify);
     },
     async internationalRoleContext(qq: string, id: number, game: Game) {
@@ -1342,13 +1345,13 @@ export function createProfileStore(directory: string | URL = new URL("../../data
           const notify = record(profile.notify);
           const groups = Array.isArray(notify.fallback_groups) ? notify.fallback_groups : [];
           if (!groups.some((value) => accountId(value) === String(groupId))) {
-            return {
+            return planetCheckinDefaults({
               ...document, enabled,
               profile: { ...profile, notify: { ...notify, fallback_groups: [...groups, String(groupId)] } },
-            };
+            });
           }
         }
-        return state.summary.enabled === enabled ? document : { ...document, enabled };
+        return planetCheckinDefaults(state.summary.enabled === enabled ? document : { ...document, enabled });
       }, signal, undefined, canCommit, enabled ? nickname : undefined);
       return { enabled, ...result };
     },
@@ -1361,13 +1364,13 @@ export function createProfileStore(directory: string | URL = new URL("../../data
         const notify = record(profile.notify);
         const groups = Array.isArray(notify.fallback_groups) ? notify.fallback_groups as unknown[] : [];
         const present = groups.some(value => accountId(value) === String(groupId));
-        if (present && state.summary.enabled) return document;
+        if (present && state.summary.enabled) return planetCheckinDefaults(document);
         const user = record(document.user);
-        return {
+        return planetCheckinDefaults({
           ...document, enabled: true,
           ...(name && !text(user.nickname) ? { user: { ...user, nickname: name } } : {}),
           profile: { ...profile, notify: { ...notify, fallback_groups: present ? groups : [...groups, String(groupId)] } },
-        };
+        });
       });
       return { status: changed ? "updated" as const : "existing" as const, revision };
     },
