@@ -1,3 +1,5 @@
+import { captureBrandFooter, type BrandGame } from './brand-footer.ts';
+export { brandFooterText, type BrandGame } from './brand-footer.ts';
 import { createTranslator as createTextTranslator } from "../i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("skia", messageCatalog.messages);
@@ -210,14 +212,18 @@ export function renderExactPng(width: number, height: number, draw: Draw, mode: 
 
 /** renderScale 声明画布尺寸与绘制回调已应用的倍率，默认按 4× 请求处理。 */
 export async function renderPng(width: number, height: number, draw: Draw, mode: RenderMode = "auto",
-  { allowHalfScale = false, renderScale = 4, footer = true }: { readonly allowHalfScale?: boolean; readonly renderScale?: number; readonly footer?: boolean } = {}): Promise<PngRender> {
+  { allowHalfScale = false, renderScale = 4, footer = true, brandGame }: { readonly allowHalfScale?: boolean; readonly renderScale?: number; readonly footer?: boolean; readonly brandGame?: BrandGame } = {}): Promise<PngRender> {
   requirePositivePixels(width, height);
   if (!Number.isFinite(renderScale) || renderScale < 1 || renderScale > 4) {
     throw new RangeError($t("index.text_fd927083c4"));
   }
   const config = getImageFooter();
   let completeHeight = height;
-  let completeDraw: Draw = draw;
+  const brandedDraw: Draw = async context => {
+    const restore = captureBrandFooter(context, width, height, renderScale, brandGame);
+    try { await draw(context); } finally { restore(); }
+  };
+  let completeDraw: Draw = brandedDraw;
   let drawnHeight: number | undefined;
   if (footer && config.text) {
     prepareBuiltinFonts();
@@ -229,7 +235,7 @@ export async function renderPng(width: number, height: number, draw: Draw, mode:
     completeDraw = async context => {
       const captured = captureFooterDrawing(context, width, height, completeHeight - height);
       context.save();
-      try { await draw(context); } finally { context.restore(); captured.restore(); }
+      try { await brandedDraw(context); } finally { context.restore(); captured.restore(); }
       const top = (captured.brandBottom() ?? height) / renderScale + 4;
       drawnHeight = Math.max(height, Math.ceil((top + layout.height) * renderScale));
       context.save();

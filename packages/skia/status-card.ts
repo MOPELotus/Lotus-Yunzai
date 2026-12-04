@@ -1,6 +1,7 @@
 import { createTranslator as createTextTranslator } from "../i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("skia", messageCatalog.messages);
+import type { BrandGame } from "./brand-footer.ts";
 import { brandTextColor } from "./brand-color.ts";
 import { builtinFontFallback, prepareBuiltinFonts } from "./builtin-fonts.ts";
 import { dirname, join } from "node:path";
@@ -13,6 +14,7 @@ export interface StatusCardOptions {
   readonly scale?: number;
   readonly themeDirectory?: string;
   readonly timeZone?: string;
+  readonly brandGame?: BrandGame;
 }
 
 // Miao help/version-info, as drawn by Lotus-ReFactor's Skia status template.
@@ -96,7 +98,7 @@ function localTime(date: Date, timeZone?: string) {
 
 export async function renderStatusCard(title: string, lead: string, contents: readonly string[], at: Date,
   { mode = "auto", scale = 4, themeDirectory = Bun.env.LOTUS_ATLAS_THEME_DIR?.trim() || defaultTheme,
-    timeZone }: StatusCardOptions = {}): Promise<PngRender> {
+    timeZone, brandGame }: StatusCardOptions = {}): Promise<PngRender> {
   if (!Number.isFinite(scale) || scale < 1 || scale > 4) throw new RangeError($t("status-card.text_8eb70bb0a9"));
   const background = await themeImage(themeDirectory);
   const metrics = new Canvas(1, 1);
@@ -141,5 +143,5 @@ export async function renderStatusCard(title: string, lead: string, contents: re
     ctx.shadowOffsetX = 1;
     ctx.shadowOffsetY = 1;
     paintText(ctx, [$t("status-card.text_c657691343", { "value1": localTime(at, timeZone) })], 300, 20 + panelHeight + 25, 12, 18, "#fff", true);
-  }, mode, { renderScale: scale, allowHalfScale: scale === 4 });
+  }, mode, { renderScale: scale, allowHalfScale: scale === 4, brandGame });
 }

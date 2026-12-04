@@ -548,5 +548,5 @@ export async function renderGachaDetail(
       { value: $t("gacha-detail-card.text_3867834e77"), color: "#fff", size: 14, bold: true, footer: true },
     ], 375, bottom + 19, true);
     ctx.restore();
-  }, mode, { renderScale: scale, allowHalfScale: scale === 4 });
+  }, mode, { brandGame: game === "gs" ? "原神" : "崩坏：星穹铁道", renderScale: scale, allowHalfScale: scale === 4 });
 }

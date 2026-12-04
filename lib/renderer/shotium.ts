@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { PageGotoParams, Runtime, ScreenshotOptions } from "@pixel.js/shotium";
+import { normalizeLegacyBrandFooter } from "./brand-footer.ts";
 import { translateTemplate, translateTemplateStyles } from "../i18n-templates.ts";
 
 interface TemplateCompiler {
@@ -86,7 +87,7 @@ export async function renderTemplate(data: TemplateData): Promise<Buffer[] | fal
       resPath: "./resources/",
       ...data,
     });
-    const html = await translateTemplateStyles(compiled, file);
+    const html = normalizeLegacyBrandFooter(await translateTemplateStyles(compiled, file), data, file);
     const expanded = join(temporary, "index.html");
     await writeFile(expanded, baseFor(html, dirname(file)), { mode: 0o600 });
     const runtime = await loadLegacyRuntime();

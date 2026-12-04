@@ -1,6 +1,7 @@
 import { createTranslator as createTextTranslator } from "../i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("skia", messageCatalog.messages);
+import type { BrandGame } from "./brand-footer.ts";
 import { brandTextColor } from "./brand-color.ts";
 import { prepareBuiltinFonts, builtinFontFallback } from "./builtin-fonts.ts";
 import { builtinResourceDirectory } from "../../lib/builtin-resources.ts";
@@ -12,6 +13,7 @@ import { Canvas, FontLibrary, loadImage, type CanvasRenderingContext2D as Contex
 import { renderPng, type PngRender } from "./index.ts";
 
 export interface InfoCardOptions {
+  readonly brandGame?: BrandGame;
   readonly mode?: "auto" | "gpu" | "cpu";
   readonly scale?: number;
   readonly themeDirectory?: string;
@@ -213,7 +215,7 @@ async function prepareInfoCard({ title, eyebrow, metadata, icon, width = 900 }: 
 }
 
 export async function renderInfoCardPages(header: InfoCardHeader, buildBody: (layout: InfoCardBodyLayout) => InfoCardBody,
-  { pageHeight, mode = "auto", scale = 4, allowHalfScale = scale === 4, ...options }: InfoCardOptions & { readonly pageHeight?: number } = {}):
+  { pageHeight, brandGame, mode = "auto", scale = 4, allowHalfScale = scale === 4, ...options }: InfoCardOptions & { readonly pageHeight?: number } = {}):
   Promise<readonly PngRender[]> {
   if (!Number.isFinite(scale) || scale < 1 || scale > 4) throw new RangeError($t("info-card.text_9a5c3b0f9a"));
   if (pageHeight !== undefined && (!Number.isFinite(pageHeight) || pageHeight < 1)) {
@@ -229,7 +231,7 @@ export async function renderInfoCardPages(header: InfoCardHeader, buildBody: (la
       ctx.scale(scale, scale);
       ctx.translate(0, -top);
       await draw(ctx, { top, bottom });
-    }, mode, { renderScale: scale, allowHalfScale: scale === 4 && allowHalfScale && pages === 1 }));
+    }, mode, { brandGame, renderScale: scale, allowHalfScale: scale === 4 && allowHalfScale && pages === 1 }));
   }
   return renders;
 }

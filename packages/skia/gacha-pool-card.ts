@@ -269,5 +269,5 @@ export async function renderGachaPoolCard(model: GachaPoolCardModel, { themeDire
     ctx.shadowOffsetY = 1;
     ctx.shadowBlur = 1;
     text(ctx, $t("gacha-pool-card.text_d41c915582"), 375, footerY + 8.5, theme.fontFamily, 14, "white", { center: true });
-  }, mode, { allowHalfScale: scale === 4 });
+  }, mode, { brandGame: model.game === "gs" ? "原神" : "崩坏：星穹铁道", renderScale: scale, allowHalfScale: scale === 4 });
 }

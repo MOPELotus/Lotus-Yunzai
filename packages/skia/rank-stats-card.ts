@@ -169,5 +169,5 @@ export async function renderDamageRankStatsCard(game: Game, name: string, stats:
       label(ctx, format.format(value), x + 52, 723, 17, index < 3 ? cyan : "#ffffff", 99);
     }
     label(ctx, footer, 600, 772, 12, "#fff", 1080, true);
-  }, mode, { allowHalfScale: scale === 4 });
+  }, mode, { brandGame: game === "gs" ? "原神" : "崩坏：星穹铁道", renderScale: scale, allowHalfScale: scale === 4 });
 }

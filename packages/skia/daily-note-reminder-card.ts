@@ -191,7 +191,7 @@ export async function renderDailyNoteReminderCard(model: DailyNoteReminderCardMo
       const result = await renderPng(design.width * scale, design.height * scale, context => {
         context.scale(scale, scale);
         design.paint(context, model, theme);
-      }, mode, { renderScale: scale });
+      }, mode, { renderScale: scale, brandGame: game === "gs" ? "原神" : game === "sr" ? "崩坏：星穹铁道" : "绝区零" });
       if (result.png.byteLength <= inlineImageByteLimit) return { ...result, scale };
     }
   } catch {

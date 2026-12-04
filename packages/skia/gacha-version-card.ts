@@ -527,5 +527,5 @@ export async function renderGachaVersion(
       [$t("gacha-version-card.text_3867834e77"), "#fff"],
     ], 375, footer + 8.5, 14, true, true);
     ctx.restore();
-  }, mode, { renderScale: scale, allowHalfScale: scale === 4 });
+  }, mode, { brandGame: game === "gs" ? "原神" : "崩坏：星穹铁道", renderScale: scale, allowHalfScale: scale === 4 });
 }

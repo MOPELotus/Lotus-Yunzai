@@ -18,6 +18,7 @@ const originalFonts = [
 const registered = new Map<string, string>();
 
 export async function genshinSummaryOptions({ miaoResourceDirectory, ...options }: GenshinSummaryCardOptions): Promise<InfoCardOptions> {
+  options = { ...options, brandGame: "原神" };
   if (!miaoResourceDirectory || options.typography) return options;
   const root = await realpath(miaoResourceDirectory).catch(() => undefined);
   if (!root) return options;

@@ -355,10 +355,13 @@ export async function renderDailyNoteCard(model: DailyNoteCardModel,
     textAt(drawing, footer, width / 2, bottom + 15, textFont, "#000", 12, 18, "center");
   }
 
+  const games = new Set(model.groups.flatMap(group => group.items.map(item => item.game)).filter(Boolean));
+  const game = games.size === 1 ? [...games][0] : undefined;
+  const brandGame = game === "gs" ? "原神" : game === "sr" ? "崩坏：星穹铁道" : game === "zzz" ? "绝区零" : undefined;
   function render(renderScale: number) {
     const zoom = 1.5 * renderScale;
     return renderPng(Math.round(width * zoom), Math.ceil(height * zoom), drawing => paint(drawing, zoom),
-      mode, { renderScale, allowHalfScale: renderScale === 4 });
+      mode, { brandGame, renderScale, allowHalfScale: renderScale === 4 });
   }
   const fits = (image: PngRender) => inlineImageByteLimit === undefined || image.png.byteLength <= inlineImageByteLimit;
   const image = await render(scale);

@@ -38,7 +38,7 @@ export function legacyTemplateRender(
 
     const resourceUrl = pathToFileURL(resources + sep).href;
     const prepared = {
-      sys: { scale: 1 }, copyright: "Created By Lotus-Yunzai", _res_path: resourceUrl,
+      sys: { scale: 1 }, copyright: "Lotus-Yunzai", _res_path: resourceUrl,
       ...data,
       _plugin: plugin, _htmlPath: path, pluResPath: resourceUrl,
       tplFile: join(resources, `${path}.html`), saveId: data.saveId || data.save_id || parts.at(-1),
