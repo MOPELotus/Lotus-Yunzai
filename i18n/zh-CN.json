@@ -1167,6 +1167,8 @@
     }
   },
   "messages": {
+    "lib.panel-status-settings.hideIdleDiskIo.label": "隐藏空闲磁盘详情",
+    "lib.panel-status-settings.hideIdleDiskIo.hint": "开启后，状态图片中读写速率均为 0 的磁盘将被隐藏。采样失败或未知状态的磁盘仍会显示。",
     "lib.redeem-code-manual.domestic-result": "{label}兑换 · 档案 {id}\n{value3}",
     "lib.redeem-code-manual.role-missing": "无法确定当前【{label}】游戏角色。请发送“#角色列表”查看并切换目标角色，确认后重新输入兑换码（档案ID：{id}）。",
     "lib.redeem-code-commands.game-enabled": "档案{id}·{game}自动兑换已开启",

@@ -161,3 +161,12 @@ test("拒绝无法绘制的颜色、非法渐变和不可访问的诊断模式",
   }
   expect(await readFile(file, "utf8")).toBe("noPro: false\n");
 }));
+
+test('idle disk visibility defaults on and can be disabled without changing legacy settings',()=>fixture(async(root,write)=>{
+ const legacy=await write('plugins/yenai-plugin/config/config/state.yaml','closedChart: true\n');
+ const get=requests(root);const initial=await(await get()).json();expect(initial.values.hideIdleDiskIo).toBe(true);
+ const saved=await get('PUT',{previous:initial.values,values:{...initial.values,hideIdleDiskIo:false}});expect(saved.status).toBe(200);
+ const updated=await(await get()).json();expect(updated.values.hideIdleDiskIo).toBe(false);expect(updated.values.closedChart).toBe(true);
+ expect(await readFile(legacy,'utf8')).toBe('closedChart: true\n');
+ expect((await get('PUT',{previous:updated.values,values:{...updated.values,hideIdleDiskIo:'false'}})).status).toBe(400);
+}));
