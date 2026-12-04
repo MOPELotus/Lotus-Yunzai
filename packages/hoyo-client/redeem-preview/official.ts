@@ -77,6 +77,7 @@ interface RequestFailure {
   readonly code?: string
   readonly message?: string
   readonly retryable?: boolean
+  readonly httpStatus?: number
 }
 
 
@@ -207,8 +208,9 @@ export class MiyoliveProvider {
         if (waitMs) await delay(waitMs, undefined, { signal: this.signal })
         const timeout = AbortSignal.timeout(Math.min(10000, Math.max(1, deadline - Date.now())))
         requestSignal = this.signal ? AbortSignal.any([this.signal, timeout]) : timeout
-        response = await this.fetch(target.href, { method: "GET", credentials: "omit", redirect: "error",
-          headers, signal: requestSignal })
+        const init: RequestInit & { proxy: false } = { method: "GET", credentials: "omit", redirect: "error",
+          headers, signal: requestSignal, proxy: false }
+        response = await this.fetch(target.href, init)
         if (response.redirected || (response.url && response.url !== target.href)) {
           await response.body?.cancel().catch(() => undefined)
           throw Object.assign(new Error($t("redeem-preview.official.text_b8c6a61c9f")), { retryable: false })
@@ -220,7 +222,7 @@ export class MiyoliveProvider {
         liveIndexGone = response.status === 410 && target.hostname === "api-takumi.mihoyo.com" &&
           target.pathname === "/event/miyolive/index"
         const error = Object.assign(new Error($t("redeem-preview.official.text_1cf0e42297", { "status": response.status })), {
-          retryable: response.status >= 500 || response.status === 429 || liveIndexGone,
+          retryable: response.status >= 500 || response.status === 429 || response.status === 403 || liveIndexGone,
           httpStatus: response.status,
         })
         await response.body?.cancel().catch(() => {})
@@ -236,7 +238,7 @@ export class MiyoliveProvider {
       const detail = failure.cause?.code || failure.code || failure.message
       if (!this.directRequest || failure.retryable === false) throw new Error(`${endpoint}：${detail}`, { cause: error })
       let lastError: RequestFailure | null | undefined
-      for (const waitMs of liveIndexGone ? [0] : [0, 150, 350]) {
+      for (const waitMs of liveIndexGone || failure.httpStatus === 403 ? [0] : [0, 150, 350]) {
         if (waitMs) await delay(waitMs, undefined, { signal: this.signal })
         const remainingMs = deadline - Date.now()
         if (remainingMs <= 0) break
