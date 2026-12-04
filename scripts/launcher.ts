@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { managedDispatchPauseFile } from "../lib/managed-dispatch-pause.ts";
 import { lockFile, managedStartupLockPath } from "../lib/file-lock.ts";
 import { stopForeground } from "../lib/foreground-control.ts";
-import { backgroundCleanStop, backgroundStartupFailure } from "../lib/managed-exit.ts";
+import { backgroundCleanStop } from "../lib/managed-exit.ts";
 import { recoverMigrationPublicationForStartup } from "../lib/migration-publication.ts";
 import { realpathSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -431,8 +431,8 @@ async function pm2(binary: string | undefined, root: string, action: "start:bg" 
   await writeFile(config, JSON.stringify({ apps: [{
     name: appName, cwd: parent, script: process.execPath, args: ["--no-env-file", entry, root, readyFile, attempt],
     env: { [startToken]: attempt, [workerReadiness]: "1" }, interpreter: "none", autorestart: true,
-    stop_exit_codes: [backgroundCleanStop, backgroundStartupFailure],
-    min_uptime: 5_000, max_restarts: 5, wait_ready: true, listen_timeout: listenTimeoutMs,
+    stop_exit_codes: [backgroundCleanStop],
+    min_uptime: listenTimeoutMs + 25_000, max_restarts: 5, restart_delay: 5_000, wait_ready: true, listen_timeout: listenTimeoutMs,
     kill_timeout: 20_000, vizion: false, pmx: false, treekill: false, time: false,
   }] }), { mode: 0o600 });
   signal?.throwIfAborted();
