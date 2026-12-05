@@ -5078,7 +5078,9 @@
     "lib.redeem-code-commands.cn-available-source": "来源：{source}",
     "lib.redeem-code-commands.cn-available-error": "{game}国服常驻兑换码来源暂不可读，请稍后重试",
     "lib.redeem-code-commands.cn-available-unsupported": "仅原神、星铁、绝区零支持国服常驻兑换码查询，其余游戏暂未接入",
-    "app.cn-available-redeem-task": "国服常驻兑换码自动兑换"
+    "app.cn-available-redeem-task": "国服常驻兑换码自动兑换",
+    "lib.panel-status-settings.network-interface.label": "监控网卡",
+    "lib.panel-status-settings.network-interface.hint": "指定单独统计的网卡名称（支持虚拟网卡）；留空或网卡不存在时回退为物理网卡汇总，修改后需重启监控生效"
   },
   "parameters": {
     "lib.redeem-code-commands.cn-available-title": {"game": "游戏名称"},
