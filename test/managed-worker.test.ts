@@ -51,13 +51,17 @@ test("受管理宿主继承工作目录与环境，按令牌和提交握手后�
   process.on("message", (message) => {
     assert.deepEqual(message, { type: "lotus-activate", token });
     writeFileSync("active", "yes");
+    // Requests preceding the acknowledged activation must remain inactive.
+    process.send({ type: "lotus-restart", token });
+    process.send({ type: "lotus-activated", token });
     process.send({ type: "lotus-restart", token: "wrong" });
     process.send({ type: "lotus-restart", token, pausedAt: "123456" });
     process.send({ type: "lotus-restart", token, pausedAt: 123456 });
     process.send({ type: "lotus-restart", token });
   });
   process.send({ type: "lotus-ready", token: "wrong", revision: "wrong" });
-  process.send({ type: "lotus-ready", token, revision: "${revision}" });
+  process.send({ type: "lotus-restart", token });
+  process.send({ type: "lotus-ready", token, revision: "${revision}", activationAck: true });
   process.send({ type: "lotus-restart", token });
   setInterval(() => {}, 1000);
 `, async (root) => {
@@ -79,8 +83,11 @@ test("受管理宿主继承工作目录与环境，按令牌和提交握手后�
     expect(await readFile(join(root, "cwd"), "utf8")).toBe(root);
     expect(await Bun.file(join(root, "active")).exists()).toBe(false);
     expect(restarts).toBe(0);
-    worker.activate();
-    worker.activate();
+    const activation = worker.activate();
+    expect(worker.serving).toBe(false);
+    expect(worker.activate()).toBe(activation);
+    await activation;
+    expect(worker.serving).toBe(true);
     await restarted.promise;
     expect(await readFile(join(root, "active"), "utf8")).toBe("yes");
     expect(await worker.stop("SIGINT")).toBe(23);
@@ -469,3 +476,34 @@ test('plugin progress cannot postpone the absolute boot deadline or leave an unr
   cap.fire();await expect(worker.ready).rejects.toThrow('就绪超时');expect(await worker.exited).toBe(0);expect(cleared).toContain(cap.handle);
  }finally{await worker.stop();cancel.mockRestore();timers.restore();}
 }));
+
+test('legacy unacknowledged activation preserves restart omission and forwards only once after activate delivery',async()=>{
+ for(const pause of [undefined,123456])await fixture(`
+ const token=process.env.LOTUS_MANAGED_TOKEN;
+ process.on('SIGTERM',()=>process.exit(0));
+ process.send({type:'lotus-restart',token});
+ process.on('message',message=>{if(message.type!=='lotus-activate')return;
+   process.send({type:'lotus-restart',token,${pause===undefined?'':`pausedAt:${pause}`}});
+   process.send({type:'lotus-restart',token,pausedAt:999});
+ });
+ process.send({type:'lotus-ready',token});
+ setInterval(()=>{},1000);
+ `,async root=>{
+  const received:(number|undefined)[]=[],request=Promise.withResolvers<void>();
+  const worker=spawnManagedWorker(root,{held:true,pausedAt:123456,onRestart:value=>{received.push(value);request.resolve();}});
+  try{await worker.ready;expect(worker.serving).toBe(false);expect(received).toEqual([]);expect(worker.activate()).toBeUndefined();await request.promise;await worker.stop();expect(received).toEqual([pause]);}
+  finally{await worker.stop();}
+ });
+});
+
+test('modern activation acknowledgement arriving during shutdown cannot reopen the serving phase',()=>fixture(`
+ const token=process.env.LOTUS_MANAGED_TOKEN;
+ process.on('SIGTERM',()=>{process.send({type:'lotus-activated',token});process.send({type:'lotus-restart',token,pausedAt:999},()=>process.exit(0));});
+ process.on('message',message=>{if(message.type==='lotus-activate')process.send({type:'lotus-restart',token});});
+ process.send({type:'lotus-ready',token,activationAck:true});
+ setInterval(()=>{},1000);
+`,async root=>{
+ const received:unknown[]=[];const worker=spawnManagedWorker(root,{held:true,onRestart:value=>{received.push(value);}});
+ try{await worker.ready;const activation=worker.activate();const rejected=expect(activation).rejects.toThrow('未确认激活');await worker.stop();await rejected;expect(worker.serving).toBe(false);expect(received).toEqual([]);}
+ finally{await worker.stop();}
+}),10_000);
