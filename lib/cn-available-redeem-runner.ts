@@ -1,3 +1,6 @@
+import { mkdir, open, rename, rm } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import type { Game } from '@lotus-yunzai/account';
 import { createManualRedeemLedger, redeemResultText, type PreviewProfile, type PreviewRoleAccess } from './redeem-code-runner.ts';
 import { isRedeemCode } from '../packages/hoyo-client/redeem-submit.ts';
@@ -17,12 +20,25 @@ export function createCnAvailableRedeemRunner(options: {
  const ledger=createManualRedeemLedger(options.journal), now=options.now??Date.now;
  const wait=options.wait??((ms:number,signal:AbortSignal)=>delay(ms,undefined,{signal}));
  const blocked=new Map<string,number>();let running:Promise<void>|undefined;
+ async function initialSweepComplete() {
+  try { const state=await Bun.file(options.journal+'.initial-sweep.json').json();return state.version===1&&Number.isFinite(state.completedAt); } catch {return false;}
+ }
+ async function markInitialSweep() {
+  const marker=options.journal+'.initial-sweep.json',temporary=marker+'.'+randomUUID()+'.tmp';
+  await mkdir(dirname(marker),{recursive:true});
+  try {
+   const handle=await open(temporary,'wx',0o600);
+   try {await handle.writeFile(JSON.stringify({version:1,completedAt:now()}));await handle.sync();}finally{await handle.close();}
+   options.signal.throwIfAborted();await rename(temporary,marker);
+  }finally{await rm(temporary,{force:true});}
+ }
  async function scan(){
+  const notifyReady=await initialSweepComplete();let sourcesComplete=true;
   const signal=options.signal, profiles=await options.listProfiles();
   for(const game of ['gs','sr','zzz'] as const){
    if(signal.aborted)return;
    const subscribers=profiles.filter(p=>p.games.includes(game));if(!subscribers.length)continue;
-   let codes:readonly string[];try{codes=[...new Map((await options.lookup(game,signal)).codes.filter(isRedeemCode).map(c=>[c.toLowerCase(),c])).values()];}catch{if(signal.aborted)return;continue;}
+   let codes:readonly string[];try{codes=[...new Map((await options.lookup(game,signal)).codes.filter(isRedeemCode).map(c=>[c.toLowerCase(),c])).values()];}catch{if(signal.aborted)return;sourcesComplete=false;continue;}
    if(!codes.length)continue;
    for(const profile of subscribers){
     if(signal.aborted)return;
@@ -55,10 +71,11 @@ export function createCnAvailableRedeemRunner(options: {
        blocked.set(key,now()+30*60000);break;
       }
      }
-     if(confirmed&&lines.length&&!signal.aborted)await access.notify?.(t('lib.redeem-code-manual.text_8b852ebfd3',{label:names[game],id:profile.profileId,value3:lines.join('\n')}),signal);
+     if(notifyReady&&confirmed&&lines.length&&!signal.aborted)await access.notify?.(t('lib.redeem-code-manual.domestic-result',{label:names[game],id:profile.profileId,value3:lines.join('\n')}),signal);
     }catch{if(signal.aborted)return;}
    }
   }
+  if(!notifyReady&&sourcesComplete&&!signal.aborted)await markInitialSweep();
  }
  return{run(){if(options.signal.aborted)return Promise.resolve();return running??=scan().finally(()=>{running=undefined;});}};
 }
