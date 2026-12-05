@@ -5071,9 +5071,20 @@
     "lib.panel-cache-notifications.profiles": "详细清单：{profiles}",
     "lib.panel-cache-notifications.game-gs": "原神",
     "lib.panel-cache-notifications.game-sr": "崩坏：星穹铁道",
-    "lib.panel-cache-notifications.game-zzz": "绝区零"
+    "lib.panel-cache-notifications.game-zzz": "绝区零",
+    "lib.redeem-code-commands.cn-available-title": "{game}国服可用兑换码",
+    "lib.redeem-code-commands.cn-available-empty": "{game}暂无可展示的国服兑换码",
+    "lib.redeem-code-commands.cn-available-unverified": "来源标为待核实",
+    "lib.redeem-code-commands.cn-available-source": "来源：{source}",
+    "lib.redeem-code-commands.cn-available-error": "{game}国服常驻兑换码来源暂不可读，请稍后重试",
+    "lib.redeem-code-commands.cn-available-unsupported": "仅原神、星铁、绝区零支持国服常驻兑换码查询，其余游戏暂未接入",
+    "app.cn-available-redeem-task": "国服常驻兑换码自动兑换"
   },
   "parameters": {
+    "lib.redeem-code-commands.cn-available-title": {"game": "游戏名称"},
+    "lib.redeem-code-commands.cn-available-empty": {"game": "游戏名称"},
+    "lib.redeem-code-commands.cn-available-error": {"game": "游戏名称"},
+    "lib.redeem-code-commands.cn-available-source": {"source": "第三方兑换码来源页面地址"},
     "lib.update-checkout.git-failed": {"step": "执行失败的 Git 命令步骤名称", "code": "Git 命令返回的进程退出码", "details": "经脱敏处理的 Git 失败诊断信息"},
     "lib.native-build.cpu": {"arch": "CPU架构", "features": "指令集列表"},
     "lib.native-build.unknown": {},

@@ -274,9 +274,9 @@ test("原神旧别名匿名查询，中文码和奖励分别发送，同次并�
   commands.registerModule(redeemCodeCommands({ fetch: mock.fetch, now: () => start + 1000 }));
   const fallback = (msg: string) => commands.dispatchFallback(message(msg), () => true, () => false);
   const [first, second, third] = await Promise.all([
-    fallback("#原神兑换码"),
+    fallback("#原神前瞻兑换码"),
     fallback("  /原神直播CoDe  "),
-    fallback("兑换码"),
+    fallback("前瞻兑换码"),
   ]);
   const nodes = [title, fixtureItems[0]!.code, "模拟原石×100", fixtureItems[1]!.code,
     fixtureItems[1]!.title, "有效期至：2026-10-26 12:00:00（北京时间）", `官方页面：${page}`];
@@ -287,7 +287,7 @@ test("原神旧别名匿名查询，中文码和奖励分别发送，同次并�
 
   const relayed: MessageReply[][] = [];
   const ordinary: MessageReply[] = [];
-  const event = message("#兑换码", reply => { ordinary.push(reply); return true; });
+  const event = message("#前瞻兑换码", reply => { ordinary.push(reply); return true; });
   await sendCommandReply({ ...event, async forward(nodes) { relayed.push([...nodes]); return true; } }, first!);
   expect(relayed).toEqual([nodes]);
   expect(ordinary).toEqual([]);
@@ -308,7 +308,7 @@ test("国际服私聊用法在国服公开转发末尾，码和奖励仍是可�
   const options = { fetch: mock.fetch, now: () => start + 1_000 };
   const registry = new CommandRegistry();
   registry.registerModule(redeemCodeCommands(options, new RedeemCodeService(options), undefined, async () => undefined));
-  const reply = await registry.dispatchFallback(message("#原神兑换码"), () => true, () => false);
+  const reply = await registry.dispatchFallback(message("#原神前瞻兑换码"), () => true, () => false);
   expect(reply).toEqual({ type: "forward", nodes: [
     title, fixtureItems[0]!.code, "模拟原石×100", fixtureItems[1]!.code, fixtureItems[1]!.title,
     "有效期至：2026-10-26 12:00:00（北京时间）", `官方页面：${page}`,
@@ -318,9 +318,9 @@ test("国际服私聊用法在国服公开转发末尾，码和奖励仍是可�
 
 const additionalGames = [
   { id: "sr", uid: "288909600", gids: "6", version: "4.7", title: "星穹铁道4.7版本前瞻",
-    aliases: ["*兑换码", "*前瞻兑换码", "#星铁兑换码", "#崩铁兑换码", "#星穹铁道前瞻兑换码", "#崩坏：星穹铁道直播CoDe"] },
+    aliases: ["*前瞻兑换码", "*前瞻兑换码", "#星铁前瞻兑换码", "#崩铁前瞻兑换码", "#星穹铁道前瞻兑换码", "#崩坏：星穹铁道直播CoDe"] },
   { id: "zzz", uid: "152039148", gids: "8", version: "3.4", title: "绝区零3.4版本前瞻",
-    aliases: ["%兑换码", "％直播兑换码", "#绝区零兑换码", "#绝区前瞻兑换码", "#zzzcode"] },
+    aliases: ["%前瞻兑换码", "％直播兑换码", "#绝区零前瞻兑换码", "#绝区前瞻兑换码", "#zzzcode"] },
   { id: "bh3", uid: "73565430", gids: "1", version: "9.1", title: "米游社崩坏3-9.1特别节目",
     aliases: ["#崩三兑换码", "#崩坏三前瞻兑换码", "#崩坏3兑换码"] },
 ];
@@ -383,7 +383,7 @@ test("活动到期与撤页都保留官方到期时间，未知错误独立报�
     const mock = officialMock(options);
     const commands = new CommandRegistry();
     commands.registerModule(redeemCodeCommands({ fetch: mock.fetch, now: () => expiry }));
-    const result = await commands.dispatchFallback(message("#兑换码"), () => true, () => false);
+    const result = await commands.dispatchFallback(message("#前瞻兑换码"), () => true, () => false);
     expect(result).toContain("本次前瞻兑换码已过期");
     expect(result).toContain("2026-10-26 12:00:00（北京时间）");
     expect(result).not.toContain(fixtureItems[0]!.code);

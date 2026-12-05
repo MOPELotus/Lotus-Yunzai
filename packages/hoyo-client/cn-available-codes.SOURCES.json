@@ -1,0 +1,17 @@
+{
+  "scope": "cn-available-codes",
+  "status": "independent-implementation-reference-only",
+  "reference": {
+    "repository": "https://github.com/kissnavel/genshin",
+    "commit": "1f9b6413c13d2265632811139c8a25b477b4da83",
+    "path": "model/CnCodes.js",
+    "license": null,
+    "adoptedSourceCode": false
+  },
+  "dataSources": [
+    "https://gachage.win/zh/genshin/codes/",
+    "https://gachage.win/zh/hsr/codes/",
+    "https://gachage.win/zh/zzz/codes/"
+  ],
+  "note": "参考 kissnavel/genshin@1f9b6413c13d2265632811139c8a25b477b4da83 中 model/CnCodes.js 的公开源 URL 与国服页面 schema，上游仓库未声明许可证；本项目采用 TypeScript 独立实现，未复制上游代码。查询数据来自第三方 Gachage 公开国服目录，查询命令本身不触发兑换，也不混入前瞻账本。"
+}

@@ -4,8 +4,9 @@ const $t = createTextTranslator("core", messageCatalog.messages);
 import { formatRedeemResult, parseRedeemCommand, RedeemCodeService,
   type RedeemPreviewOptions } from "@lotus-yunzai/hoyo-client/redeem-preview";
 import { MAX_PROFILE_ID, ProfileError, profileGames, type Game, type createProfileStore } from "@lotus-yunzai/account";
-import type { CommandContext, CommandModule, CommandReply } from "./commands.ts";
+import type { CommandContext, CommandModule, CommandForward, MessageFallbackContext } from "./commands.ts";
 import { isManualRedeemCommand, type createManualRedeemCommand } from "./redeem-code-manual.ts";
+import { createCnAvailableCodeService } from "@lotus-yunzai/hoyo-client/cn-available-codes";
 
 const settingPattern = /^#(注册|关闭)自动兑换前瞻(?:兑换码|码|（兑换码）|\(兑换码\))?([1-9]\d{0,2})?$/u;
 const individualSettingPattern = /^([#*%％&＆])(?:(开启|启用|关闭|禁用)(原神|星铁|崩坏：星穹铁道|绝区零|星布谷地)?|(原神|星铁|崩坏：星穹铁道|绝区零|星布谷地)(开启|启用|关闭|禁用))自动兑换(?:前瞻(?:兑换码|码)?)?(?:\s*(?:档案\s*)?([1-9]\d{0,2}))?$/u;
@@ -38,9 +39,50 @@ interface AutoRedeemCommands {
 
 export function redeemCodeCommands(options: RedeemPreviewOptions = {},
   service = new RedeemCodeService(options), automatic?: AutoRedeemCommands,
-  manual?: ReturnType<typeof createManualRedeemCommand>): CommandModule {
+  manual?: ReturnType<typeof createManualRedeemCommand>,
+  available = createCnAvailableCodeService({ signal: options.signal, now: options.now,
+    transport: options.fetch ? (url, init) => options.fetch!(String(url), init) : undefined })): CommandModule {
 
-  async function replyFor(gameId: string): Promise<CommandReply> {
+  const gameNames = { gs: $t("lib.redeem-code-commands.game-genshin"), sr: $t("lib.redeem-code-commands.game-starrail"),
+    zzz: $t("lib.redeem-code-commands.game-zzz") };
+  function querySignal(context: CommandContext) {
+    const signals = [options.signal, automatic?.signal, context.privateCredentialSignal].filter((value): value is AbortSignal => !!value);
+    return signals.length ? AbortSignal.any(signals) : undefined;
+  }
+  async function availableReply(game: Game, signal?: AbortSignal): Promise<string> {
+    try {
+      const result = await available.query(game, signal);
+      const unknownExpiry = new Set(result.unverified.map(code => code.toLowerCase()));
+      const verified = result.codes.filter(code => !unknownExpiry.has(code.toLowerCase()));
+      const rows = [$t("lib.redeem-code-commands.cn-available-title", { game: gameNames[game] })];
+      if (verified.length) rows.push(...verified);
+      else if (!result.unverified.length) rows.push($t("lib.redeem-code-commands.cn-available-empty", { game: gameNames[game] }));
+      if (result.unverified.length) rows.push("", $t("lib.redeem-code-commands.cn-available-unverified"),
+        ...result.unverified);
+      rows.push("", $t("lib.redeem-code-commands.cn-available-source", { source: result.source }));
+      return rows.join("\n");
+    } catch {
+      return $t("lib.redeem-code-commands.cn-available-error", { game: gameNames[game] });
+    }
+  }
+
+  async function combinedReply(game: Game, context: MessageFallbackContext) {
+    const signal = querySignal(context);
+    if (signal?.aborted) return;
+    const catalogue = availableReply(game, signal);
+    const preview = await replyFor(game).catch(() => formatRedeemResult({ game, gameName: gameNames[game],
+      checkedAt: Date.now(), codes: [], status: "error" }));
+    if (signal?.aborted) return;
+    try {
+      if (typeof preview === "string") await context.reply(preview);
+      else if (context.forward) await context.forward(preview.nodes, preview.senderName);
+      else await context.reply(preview.nodes.map(node => typeof node === "string" ? node : "").filter(Boolean).join("\n"));
+    } catch { /* The independent catalogue still has a result. */ }
+    const result = await catalogue;
+    if (!signal?.aborted) return result;
+  }
+
+  async function replyFor(gameId: string): Promise<string | CommandForward> {
     const result = await service.query(gameId);
     if (result.status !== "available" || !result.codes.length) return formatRedeemResult(result);
 
@@ -106,12 +148,24 @@ export function redeemCodeCommands(options: RedeemPreviewOptions = {},
   return {
     name: "@lotus-yunzai/redeem-codes",
     commands: {},
-    fallback(message, context) {
+    async fallback(message, context) {
       if (manual && isManualRedeemCommand(context.normalizedMessage)) return manual(context.normalizedMessage, context);
       const setting = automatic && parseSetting(context.normalizedMessage ?? message);
       if (automatic && setting) return configure(setting, context, automatic);
+      const normalized = (context.normalizedMessage ?? message).trim();
+      if (normalized.endsWith("国服可用兑换码")) {
+        const game = parseRedeemCommand(normalized.replace(/国服可用兑换码$/u, "兑换码"));
+        if (!game) return;
+        const signal = querySignal(context);
+        if (signal?.aborted) return;
+        if (game.id === "bh3") return $t("lib.redeem-code-commands.cn-available-unsupported");
+        const result = await availableReply(game.id, signal);
+        if (!signal?.aborted) return result;
+        return;
+      }
       const game = parseRedeemCommand(message);
-      if (game) return replyFor(game.id);
+      if (game) return game.id !== "bh3" && !/(?:前瞻|直播|code\s*$)/iu.test(message)
+        ? combinedReply(game.id, context) : replyFor(game.id);
     },
   };
 }
