@@ -60,7 +60,7 @@ test('a partial main-game role refresh retains stored planet roles and user choi
  const after=(Bun.YAML.parse(await Bun.file(path).text()) as Record<string, any>);expect(after.account.game_roles.hyg).toEqual(before.account.game_roles.hyg);
  expect(after.games.cn.planet).toEqual(before.games.cn.planet);
 }));
-test('discovered roles do not enable either service until automatic checkin is registered',()=>fixture(async(store,path)=>{
+test('test_unregistered_discovery_keeps_checkin_disabled_and_first_command_enables_all_cn_communities',()=>fixture(async(store,path)=>{
  const original=Bun.YAML.parse(await Bun.file(path).text()) as Record<string,any>;
  original.enabled=false;await Bun.write(path,Bun.YAML.stringify(original));
  let revision=(await store.accountContext('42',1)).revision;
@@ -71,7 +71,7 @@ test('discovered roles do not enable either service until automatic checkin is r
  revision=(await store.accountContext('42',1)).revision;
  await store.setCheckinEnabled('42',1,revision,true,undefined,undefined,undefined,900);
  current=Bun.YAML.parse(await Bun.file(path).text()) as Record<string,any>;
- expect(current.games.cn.planet.checkin).toBe(true);expect(current.mihoyobbs.checkin_list).toEqual(['2','6','10']);
+ expect(current.games.cn.planet.checkin).toBe(true);expect(current.mihoyobbs.checkin_list).toEqual(['1','2','3','4','5','6','8','9','10']);
  expect(current.schedule).toEqual(original.schedule);
 }));
 test('group registration inherits a single enabled game with stored planet UID',()=>fixture(async(store,path)=>{
@@ -83,7 +83,7 @@ test('group registration inherits a single enabled game with stored planet UID',
  const current=Bun.YAML.parse(await Bun.file(path).text()) as Record<string,any>;
  expect(current.games.cn.planet.checkin).toBe(true);expect(current.mihoyobbs.checkin_list).toContain('10');
 }));
-test('web registration respects an explicit planet opt-out while applying independent community defaults',()=>fixture(async(store,path)=>{
+test('test_web_first_enable_preserves_explicit_valley_off_and_community_selection',()=>fixture(async(store,path)=>{
  const original=Bun.YAML.parse(await Bun.file(path).text()) as Record<string,any>;
  original.enabled=false;await Bun.write(path,Bun.YAML.stringify(original));
  let revision=(await store.accountContext('42',1)).revision;
@@ -91,5 +91,6 @@ test('web registration respects an explicit planet opt-out while applying indepe
  const settings=await store.webCheckinSettings('42',1);
  await store.setWebCheckinSettings('42',1,settings.revision,{...settings,enabled:true});
  const current=Bun.YAML.parse(await Bun.file(path).text()) as Record<string,any>;
- expect(current.games.cn.planet.checkin).toBe(false);expect(current.mihoyobbs.checkin_list).toContain('10');
+ expect(current.games.cn.planet.checkin).toBe(false);expect(current.mihoyobbs.checkin_list).toEqual(original.mihoyobbs.checkin_list);
+ expect(current.schedule).toEqual(original.schedule);expect(current.account.cookie).toBe(original.account.cookie);expect(current.games.os).toEqual(original.games.os);
 }));
