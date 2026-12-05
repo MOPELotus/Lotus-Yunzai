@@ -83,6 +83,9 @@ import { createManualRedeemCommand, isManualRedeemCommand } from "./lib/redeem-c
 import { createPreviewRedeemRunner } from "./lib/redeem-code-runner.ts";
 import { createPlanetAutoRedeemRunner } from "./plugins/planet/auto-redeem.ts";
 import { createInternationalRedeemRunner } from "./lib/international-redeem-runner.ts";
+import { createCnAvailableRedeemRunner } from './lib/cn-available-redeem-runner.ts';
+import { createRedeemAccountPacing } from './lib/redeem-account-pacing.ts';
+import { createCnAvailableCodeService } from './packages/hoyo-client/cn-available-codes.ts';
 import { readMilkySettings } from "./lib/adapters/milky-config.ts";
 import { createMilkyGroupReviews } from "./lib/adapters/milky-group-reviews.ts";
 import { createMilkyInvitationReceipts } from "./lib/adapters/milky-invitation-receipts.ts";
@@ -3251,19 +3254,8 @@ if (import.meta.main) {
       commands.registerModule(redeemCodeCommands(previewOptions, publicPreview));
     } else {
       const previewClient = createProfileHoyoClient(checkinProfiles, hoyoTransport);
-      const preview = createPreviewRedeemRunner({
-        journal: fileURLToPath(new URL("data/redeemCodes/auto.json", root)),
-        legacyJournal: legacyLotusDirectories.map(name =>
-          fileURLToPath(new URL(`plugins/${name}/data/redeemCodes/auto.json`, root))),
-        lookup: game => publicPreview.query(game),
-        listProfiles: checkinProfiles.listPreviewRedeemProfiles,
-        async readBinding({ qq, profileId }, game, signal) {
-          const account = await checkinProfiles.previewRedeemAccount(qq, profileId, game);
-          if (!account || signal?.aborted) return;
-          const accountId = previewRedeemIdentity(account);
-          if (accountId) return { accountId, selectedUid: account.selectedUid };
-        },
-        async readRoles({ qq, profileId }, game, signal) {
+      const cnRedeemPacing = createRedeemAccountPacing();
+      const readCnRedeemRoles = async ({ qq, profileId }: import("./lib/redeem-code-runner.ts").PreviewProfile, game: import("@lotus-yunzai/account").Game, signal?: AbortSignal) => {
           const initial = await checkinProfiles.previewRedeemAccount(qq, profileId, game);
           if (!initial || !previewRedeemIdentity(initial)) return;
           const result = await previewClient.fetchBoundRoles(initial, game, signal);
@@ -3273,7 +3265,12 @@ if (import.meta.main) {
           const accountId = previewRedeemIdentity(account);
           if (!accountId) return;
           let acceptedSelectedUid = account.selectedUid;
-          const session = createCnRedeemSession(account, game, hoyoTransport, {
+          const session: ReturnType<typeof createCnRedeemSession> = createCnRedeemSession(account, game, (url, init) =>
+            cnRedeemPacing.run(accountId, init.signal, async () => {
+              await session.verify();
+              init.signal?.throwIfAborted();
+              return hoyoTransport(url, init);
+            }), {
             async verify(candidate) {
               const current = await checkinProfiles.previewRedeemAccount(qq, profileId, game);
               if (!current || current.revision !== candidate.revision || current.selectedUid !== acceptedSelectedUid ||
@@ -3298,7 +3295,7 @@ if (import.meta.main) {
           return {
             accountId, roles: result.roles, selectedUid: account.selectedUid,
             submit: session.submit,
-            async notify(reply, active) {
+            async notify(reply: string, active?: AbortSignal) {
               const settings = await checkinProfiles.previewRedeemSettings(qq, profileId);
               if (settings.revision !== session.current.revision) return;
               await notifyCheckin({
@@ -3307,7 +3304,20 @@ if (import.meta.main) {
               });
             },
           };
+        };
+      const preview = createPreviewRedeemRunner({
+        journal: fileURLToPath(new URL("data/redeemCodes/auto.json", root)),
+        legacyJournal: legacyLotusDirectories.map(name =>
+          fileURLToPath(new URL(`plugins/${name}/data/redeemCodes/auto.json`, root))),
+        lookup: game => publicPreview.query(game),
+        listProfiles: checkinProfiles.listPreviewRedeemProfiles,
+        async readBinding({ qq, profileId }, game, signal) {
+          const account = await checkinProfiles.previewRedeemAccount(qq, profileId, game);
+          if (!account || signal?.aborted) return;
+          const accountId = previewRedeemIdentity(account);
+          if (accountId) return { accountId, selectedUid: account.selectedUid };
         },
+        readRoles: readCnRedeemRoles,
       });
       const manualRedeem = createManualRedeemCommand(checkinProfiles, fileURLToPath(new URL("data/redeemCodes/manual.json", root)),
         previewSignal, hoyoTransport);
@@ -3332,6 +3342,13 @@ if (import.meta.main) {
             transports: subscriptionTransport(), signal, verifySend: async () => { await verifySend(); return true; } });
         },
       });
+      const availableCodes = createCnAvailableCodeService({ transport: hoyoTransport, signal: previewSignal });
+      const availableRedeem = createCnAvailableRedeemRunner({
+        journal: fileURLToPath(new URL("data/redeemCodes/cn-available-auto.json", root)), signal: previewSignal,
+        lookup: (game, active) => availableCodes.query(game, active),
+        listProfiles: checkinProfiles.listPreviewRedeemProfiles, readRoles: readCnRedeemRoles,
+      });
+      registerModuleTask($t("app.cn-available-redeem-task"), "30 */5 * * * *", () => availableRedeem.run());
       registerModuleTask($t("app.text_8041e6891b"), "0 */5 * * * *",
         async () => {
           await Promise.all([

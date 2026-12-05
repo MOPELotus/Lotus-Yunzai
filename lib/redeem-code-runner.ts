@@ -239,7 +239,8 @@ export function createManualRedeemLedger(file: string) {
       const key = createHash("sha256").update(JSON.stringify([verifiedAccount, game, role.region, role.uid, code.toLowerCase()])).digest("hex");
       const time = Date.now();
       if (!await store.claim([key], time)) return;
-      return { finish: (outcome?: PreviewSubmissionStatus) => store.finish([key], time, outcome), release: () => store.release(key, time) };
+      return { finish: (outcome?: PreviewSubmissionStatus) => store.finish([key], time, outcome), release: () => store.release(key, time),
+        retryAfter: (milliseconds: number) => store.retry([key], time, [], Date.now() + milliseconds) };
     },
   };
 }

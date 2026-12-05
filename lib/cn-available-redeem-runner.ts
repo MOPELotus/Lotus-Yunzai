@@ -1,0 +1,64 @@
+import type { Game } from '@lotus-yunzai/account';
+import { createManualRedeemLedger, redeemResultText, type PreviewProfile, type PreviewRoleAccess } from './redeem-code-runner.ts';
+import { isRedeemCode } from '../packages/hoyo-client/redeem-submit.ts';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createTranslator } from '../packages/i18n/index.ts';
+import catalog from '../i18n/zh-CN.json';
+const t = createTranslator('core', catalog.messages);
+const names: Record<Game,string> = {gs:t('lib.redeem-code-runner.text_d1597c51ed'),sr:t('lib.redeem-code-runner.text_4548f2ad35'),zzz:t('lib.redeem-code-runner.text_b1110352c9')};
+const regions: Record<Game, readonly string[]> = {gs:['cn_gf01','cn_qd01'],sr:['prod_gf_cn','prod_qd_cn'],zzz:['prod_gf_cn','prod_qd_cn']};
+export function createCnAvailableRedeemRunner(options: {
+ readonly journal:string; readonly signal:AbortSignal;
+ readonly lookup:(game:Game,signal:AbortSignal)=>Promise<{readonly codes:readonly string[]}>;
+ readonly listProfiles:()=>Promise<readonly PreviewProfile[]>;
+ readonly readRoles:(profile:PreviewProfile,game:Game,signal:AbortSignal)=>Promise<PreviewRoleAccess|undefined>;
+ readonly now?:()=>number; readonly wait?:(ms:number,signal:AbortSignal)=>Promise<void>;
+}) {
+ const ledger=createManualRedeemLedger(options.journal), now=options.now??Date.now;
+ const wait=options.wait??((ms:number,signal:AbortSignal)=>delay(ms,undefined,{signal}));
+ const blocked=new Map<string,number>();let running:Promise<void>|undefined;
+ async function scan(){
+  const signal=options.signal, profiles=await options.listProfiles();
+  for(const game of ['gs','sr','zzz'] as const){
+   if(signal.aborted)return;
+   const subscribers=profiles.filter(p=>p.games.includes(game));if(!subscribers.length)continue;
+   let codes:readonly string[];try{codes=[...new Map((await options.lookup(game,signal)).codes.filter(isRedeemCode).map(c=>[c.toLowerCase(),c])).values()];}catch{if(signal.aborted)return;continue;}
+   if(!codes.length)continue;
+   for(const profile of subscribers){
+    if(signal.aborted)return;
+    const key=JSON.stringify([profile.qq,profile.profileId,game]);if((blocked.get(key)??0)>now())continue;
+    try{
+     const access=await options.readRoles(profile,game,signal);if(!access)continue;
+     const bound=access.roles.filter(r=>regions[game].includes(r.region));
+     const choices=access.selectedUid?bound.filter(r=>r.uid===access.selectedUid):bound;
+     if(choices.length!==1)continue;
+     const role=choices[0]!, lines:string[]=[];let confirmed=false,lastSubmit:number|undefined;
+     for(const code of codes){
+      signal.throwIfAborted();
+      const claim=await ledger.claim(access.accountId,game,role,code);if(!claim)continue;
+      let attempted=false;
+      try{
+       if(lastSubmit!==undefined){const ms=Math.max(0,6000-(now()-lastSubmit));if(ms)await wait(ms,signal);}
+       signal.throwIfAborted();attempted=true;lastSubmit=now();
+       const result=await access.submit(code,role,signal);
+       if(result.status==='succeeded'||result.status==='already-used'||result.status==='unknown')await claim.finish(result.status);
+       else await claim.retryAfter(result.retryAfterLogin||result.status==='rate-limited'?30*60000:24*60*60000);
+       confirmed ||= result.status==='succeeded'||result.status==='already-used';
+       if(result.status!=='unknown')lines.push(`${code}：${redeemResultText[result.status]}`);
+       if(result.retryAfterLogin||['unknown','blocked','rate-limited'].includes(result.status)){
+        blocked.set(key,now()+30*60000);break;
+       }
+      }catch{
+       // Once handed to submit(), an exception may follow a committed write. Keep
+       // the durable claim rather than risking a replay after timeout/restart.
+       if(!attempted)await claim.release();
+       blocked.set(key,now()+30*60000);break;
+      }
+     }
+     if(confirmed&&lines.length&&!signal.aborted)await access.notify?.(t('lib.redeem-code-manual.text_8b852ebfd3',{label:names[game],id:profile.profileId,value3:lines.join('\n')}),signal);
+    }catch{if(signal.aborted)return;}
+   }
+  }
+ }
+ return{run(){if(options.signal.aborted)return Promise.resolve();return running??=scan().finally(()=>{running=undefined;});}};
+}
