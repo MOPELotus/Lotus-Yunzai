@@ -195,8 +195,10 @@ export function createMiyousheShopCatalog({ profileDirectory, transport = fetch,
       const total = count(data.total);
       if (!Array.isArray(data.list) || data.list.length > pageSize || total === null) invalidResponse();
       const goods = data.list.map(item => product(item, now()));
-      // Old listing looks up omitted sale times in product detail.
-      const incomplete = goods.filter(item => item.missingStart);
+      // Listings can omit game identity as well as sale times. Tracking must use
+      // the official detail identity, never infer it from a name or query filter.
+      const needsIdentity = (item: typeof goods[number]) => item.type === 2 ? !item.gameBiz : Boolean(game && !item.game);
+      const incomplete = goods.filter(item => item.missingStart || needsIdentity(item));
       const optionalTimeout = AbortSignal.timeout(3_500);
       const optional = signal ? AbortSignal.any([signal, optionalTimeout]) : optionalTimeout;
       for (let offset = 0; offset < incomplete.length && !optional.aborted; offset += 4) {
@@ -207,10 +209,11 @@ export function createMiyousheShopCatalog({ profileDirectory, transport = fetch,
               ? { status: item.status, opensAt: item.opensAt } : {};
             Object.assign(item, { ...detail, game: detail.game || item.game, ...listingTime });
           } catch (error) {
-            if (error instanceof MiyousheShopError && error.status === 429) throw error;
+            if (needsIdentity(item) || (error instanceof MiyousheShopError && error.status === 429)) throw error;
           }
         }));
       }
+      if (goods.some(needsIdentity)) invalidResponse();
       const games = new Map<string, string>();
       if (Array.isArray(data.games)) for (const entry of data.games.slice(0, 32)) {
         const game = object(entry);
