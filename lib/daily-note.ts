@@ -8,6 +8,7 @@ import type { CommandModule } from "./commands.ts";
 import type { MessageReply } from "./messages.ts";
 
 const matches = [
+  [/^#?体力([1-9]\d{0,2})?$/u, profileGames],
   [/^#?(?:多|全|全部)(?:体力|树脂|查询体力|便笺|便签)([1-9]\d{0,2})?$/u, profileGames],
   [/^#?(?:原神)?(?:体力|树脂|查询体力|便笺|便签)([1-9]\d{0,2})?$/u, ["gs"]],
   [/^(?:\*|#*星铁)(?:体力|树脂|查询体力|开拓力|便笺|便签|note|每日)([1-9]\d{0,2})?$/iu, ["sr"]],
@@ -18,7 +19,6 @@ const resources = { gs: $t("lib.daily-note.text_098c865928"), sr: $t("lib.daily-
 const videoStates = {
   doing: $t("lib.daily-note.text_c1c9424c3d"), done: $t("lib.daily-note.text_9510beecf1"), ready: $t("lib.daily-note.text_50d3675594"), idle: $t("lib.daily-note.text_73ca44399b"), unknown: $t("lib.daily-note.text_cdea037991"),
 } as const;
-const sectionsPerPage = 6;
 const signLabels = { signed: $t("lib.daily-note.text_21c05833ab"), unsigned: $t("lib.daily-note.text_ef572bb5fe"), unavailable: $t("lib.daily-note.text_228cd0b0f2") } as const;
 const expeditionDuration = 20 * 60 * 60;
 
@@ -47,10 +47,10 @@ function noteCardItem(snapshot: DailyNoteSnapshot): DailyNoteCardItem {
   const { game, uid, stamina, homeCoin, expeditions, transformer, videoStore, scratchCardDone } = snapshot;
   type Detail = NonNullable<DailyNoteCardItem["details"]>[number];
   const details: Detail[] = [];
-  function add(label: string, value: string | number | undefined, icon?: Detail["icon"]) {
-    if (value !== undefined) details.push({ label, value: String(value), ...(icon && { icon }) });
+  function add(label: string, value: string | number | undefined, icon?: Detail["icon"], complete?: boolean) {
+    if (value !== undefined) details.push({ label, value: String(value), ...(icon && { icon }), ...(complete !== undefined && { complete }) });
   }
-  function expedition(label: string, next: string, icon?: Detail["icon"]) {
+  function expedition(label: string, next: string, icon?: Detail["icon"], complete?: boolean) {
     if (!expeditions) return;
     if (expeditions.current !== undefined || expeditions.max !== undefined) add(label, pair(expeditions), icon);
     if (expeditions.remainingSeconds !== undefined) {
@@ -84,9 +84,9 @@ function noteCardItem(snapshot: DailyNoteSnapshot): DailyNoteCardItem {
       break;
     case "zzz":
       data = { energy: { progress: stamina } };
-      if (snapshot.vitality) add($t("lib.daily-note.text_6d00f421df"), pair(snapshot.vitality));
-      add($t("lib.daily-note.text_f45df772d1"), snapshot.videoStoreText ?? (videoStore ? videoStates[videoStore] : undefined));
-      if (scratchCardDone !== undefined) add($t("lib.daily-note.text_69dc2b2152"), scratchCardDone ? $t("lib.daily-note.text_f28461bb49") : $t("lib.daily-note.text_6707de42c2"));
+      if (snapshot.vitality) add($t("lib.daily-note.text_6d00f421df"), pair(snapshot.vitality), undefined, snapshot.vitality.current !== undefined && snapshot.vitality.max !== undefined ? snapshot.vitality.current >= snapshot.vitality.max : undefined);
+      add($t("lib.daily-note.text_f45df772d1"), snapshot.videoStoreText ?? (videoStore ? videoStates[videoStore] : undefined), undefined, videoStore ? videoStore === "doing" || videoStore === "done" : undefined);
+      if (scratchCardDone !== undefined) add($t("lib.daily-note.text_69dc2b2152"), scratchCardDone ? $t("lib.daily-note.text_f28461bb49") : $t("lib.daily-note.text_6707de42c2"), undefined, scratchCardDone);
       break;
   }
   const recovery = stamina.current >= stamina.max ? $t("lib.daily-note.text_d31241ffe9")
@@ -99,7 +99,7 @@ function noteCardItem(snapshot: DailyNoteSnapshot): DailyNoteCardItem {
     name, remaining: expeditionTime(remainingSeconds), avatars,
     progress: remainingSeconds === undefined ? undefined : Math.max(0, 1 - remainingSeconds / expeditionDuration),
   }));
-  return { game, gameName: names[game], uid, ok: true, data, detail, recovery, details, checkin,
+  return { game, gameName: names[game], resourceName: resources[game], uid, ok: true, data, detail, recovery, details, checkin,
     ...(snapshot.starRailCheckin && { checkinStatus: snapshot.starRailCheckin }),
     expeditions: game === "sr" && (entries?.length || (expeditions?.current ?? 0) > 0) ? entries ?? [] : undefined };
 }
@@ -115,17 +115,10 @@ function failure(error: unknown): string {
 }
 
 function pagesOf(groups: DailyNoteCardModel["groups"]): DailyNoteCardModel[] {
-  const rows = groups.flatMap(({ name, items }) => items.map((item) => ({ name, item })));
   const generatedAt = new Date().toLocaleString("sv-SE", { hour12: false });
   const pages: DailyNoteCardModel[] = [];
-  for (let start = 0; start < rows.length; start += sectionsPerPage) {
-    const page = new Map<string, DailyNoteCardItem[]>();
-    for (const { name, item } of rows.slice(start, start + sectionsPerPage)) {
-      const items = page.get(name) ?? [];
-      items.push(item);
-      page.set(name, items);
-    }
-    pages.push({ generatedAt, groups: [...page].map(([name, items]) => ({ name, items })) });
+  for (const group of groups) for (const item of group.items) {
+    pages.push({ generatedAt, groups: [{ name: group.name, items: [item] }] });
   }
   return pages;
 }
@@ -203,7 +196,7 @@ export function dailyNoteCommands(directory: string | undefined, signal: AbortSi
             sources.forEach((source, index) => {
               if (source.game !== game) return;
               const result = results[index]!;
-              items.push(result.status === "fulfilled" ? noteCardItem(result.value)
+              items.push(result.status === "fulfilled" ? { ...noteCardItem(result.value), avatar: source.role.avatar, nickname: source.role.nickname }
                 : { game, gameName: names[game], uid: source.role.uid, ok: false, error: failure(result.reason) });
             });
             if (game === "zzz") {
@@ -244,13 +237,17 @@ export function dailyNoteCommands(directory: string | undefined, signal: AbortSi
         groups.push({ name: $t("lib.daily-note.text_4fc83a9017", { "id": id }), items });
       }
 
-      const renderer = await import("@lotus-yunzai/skia/daily-note").catch(() => undefined);
+      const fallbackRenderer = await import("@lotus-yunzai/skia/daily-note").catch(() => undefined);
       for (const page of pagesOf(groups)) {
         if (active.aborted) return [];
         let reply: MessageReply;
         try {
+          const item = page.groups[0]?.items[0];
+          const renderer = item?.ok && item.game === "sr" ? await import("../plugins/starrail/daily-note-card.ts")
+            : item?.ok && item.game === "zzz" ? await import("../plugins/zzz/daily-note-card.ts")
+            : item?.game === "gs" ? await import("../plugins/genshin/daily-note-card.ts") : fallbackRenderer;
           const avatarArtwork = renderer && await loadOfficialArtwork(page.groups.flatMap(({ items }) =>
-            items.flatMap(({ expeditions }) => expeditions?.flatMap(({ avatars }) => avatars) ?? [])), { signal: active });
+            items.flatMap(({ avatar, expeditions }) => [avatar, ...(expeditions?.flatMap(({ avatars }) => avatars) ?? [])])), { signal: active });
           const image = await renderer?.renderDailyNoteCard(page, { resourceDirectory: Bun.env.LOTUS_DAILY_NOTE_RESOURCES || undefined,
             avatarArtwork, signal: active, inlineImageByteLimit: context.inlineImageByteLimit });
           reply = image ? { type: "image", file: image.png } : textReply(page.groups);

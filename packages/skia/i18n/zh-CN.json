@@ -14,7 +14,7 @@
     },
     "daily-note-card": {
       "description": "每日便笺体力与委托状态图片卡片渲染",
-      "source": "packages/skia/daily-note-card.ts"
+      "source": "plugins/genshin/daily-note-card.ts"
     },
     "daily-note-reminder-card": {
       "description": "群体力提醒图片卡片渲染",

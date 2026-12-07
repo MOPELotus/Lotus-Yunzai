@@ -616,12 +616,21 @@ test("本人便笺命令将国际服角色核验及查询交给注入传输，�
     const context: MessageEvent = { post_type: "message", message_type: "private", isPrivate: true, isGroup: false,
       isMaster: false, self_id: 51, user_id: 42, msg: "", message: "", raw_message: "", reply: () => true,
       privateCredentialSignal: new AbortController().signal };
-    for (const msg of ["#绝区零体力2", "#体力2"]) {
+    for (const msg of ["#绝区零体力2", "#原神体力2"]) {
       expect(await registry.dispatchFallback({ ...context, msg, message: msg, raw_message: msg }, () => true, () => false)).toEqual([]);
     }
     expect(calls).toHaveLength(3);
     expect(calls[0]).toStartWith("https://api-account-os.hoyolab.com/");
     expect(calls[1]).toStartWith("https://sg-act-public-api.hoyolab.com/");
     expect(calls[2]).toStartWith("https://api-takumi-record.mihoyo.com/");
+    let batch: string[] | undefined;
+    for (const msg of ["体力2", "#体力2", "全部体力2", "#全部体力2"]) {
+      const start = calls.length;
+      expect(await registry.dispatchFallback({ ...context, msg, message: msg, raw_message: msg }, () => true, () => false)).toEqual([]);
+      const queried = calls.slice(start);
+      expect(queried.some(url => url.startsWith("https://api-takumi-record.mihoyo.com/"))).toBe(true);
+      expect(queried.some(url => url.startsWith("https://sg-act-public-api.hoyolab.com/"))).toBe(true);
+      if (batch) expect(queried).toEqual(batch); else batch = queried;
+    }
   } finally { globalThis.fetch = originalFetch; await rm(directory, { recursive: true, force: true }); }
-});
+}, 20_000);
