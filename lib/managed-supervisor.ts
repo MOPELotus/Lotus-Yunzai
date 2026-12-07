@@ -135,6 +135,7 @@ export function createManagedSupervisor(directory: string, options: {
     try {
       report("checking");
       if (!await storageMatches()) return;
+      await pruneUpdateBackups(root, 8 * 1024 ** 3).catch(error => console.warn(error));
       const directories = new Map(request.directories.map(({ name, path, packageName }) => [name, { path, packageName }]));
       const approved = request.install ? (await readInstallCatalog(rootUrl)).resolve(request.install) : undefined;
       if (request.install && !approved) {

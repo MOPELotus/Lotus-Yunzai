@@ -47,3 +47,29 @@ test('a live process working in an older checkout protects it until exit', () =>
   } finally { worker.stdin.end(); await worker.exited; }
   expect(await pruneUpdateBackups(root)).toEqual([old]);
 }));
+
+test('low-space update preflight can reclaim the last code archive but preserves retained state and active transactions', () => fixture(async (root, archive) => {
+  const retained = await archive(); await mkdir(join(retained, 'data'));
+  const latest = await archive();
+  const journal = join(root, '../.bot.lotus-update.json'); await writeFile(journal, '{}');
+  expect(await pruneUpdateBackups(root, Number.MAX_SAFE_INTEGER)).toEqual([]);
+  await rm(journal);
+  expect(await pruneUpdateBackups(root, Number.MAX_SAFE_INTEGER)).toEqual([latest]);
+  expect(await Bun.file(join(retained, 'app.ts')).exists()).toBe(true);
+}));
+
+test('sufficient free space preserves the latest rollback archive during update preflight', () => fixture(async (root, archive) => {
+  const latest = await archive();
+  expect(await pruneUpdateBackups(root, 1)).toEqual([]);
+  expect(await Bun.file(join(latest, 'app.ts')).exists()).toBe(true);
+}));
+
+test('low-space cleanup never removes the latest archive while a process still uses it', () => fixture(async (root, archive) => {
+  const latest = await archive();
+  const worker = Bun.spawn([process.execPath, '-e', 'console.log("ready"); await Bun.stdin.text()'], { cwd: latest, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
+  try {
+    await worker.stdout.getReader().read();
+    expect(await pruneUpdateBackups(root, Number.MAX_SAFE_INTEGER)).toEqual([]);
+  } finally { worker.stdin.end(); await worker.exited; }
+  expect(await pruneUpdateBackups(root, Number.MAX_SAFE_INTEGER)).toEqual([latest]);
+}));

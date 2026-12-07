@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, readlink, realpath, rm } from 'node:fs/promises';
+import { lstat, readdir, readFile, readlink, realpath, rm, statfs } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { lockFile } from './file-lock.ts';
 import { exists } from './filesystem-transaction.ts';
@@ -35,7 +35,7 @@ async function processDirectories(): Promise<string[] | undefined> {
 }
 
 /** Only obsolete host archives are eligible; incomplete transactions and retained state are never deleted. */
-export async function pruneUpdateBackups(active: string): Promise<string[]> {
+export async function pruneUpdateBackups(active: string, minimumFreeBytes = 0): Promise<string[]> {
   const root = await realpath(active);
   const parent = dirname(root), prefix = `.${basename(root)}.lotus-previous-`;
   const journal = join(parent, `.${basename(root)}.lotus-update.json`);
@@ -56,7 +56,12 @@ export async function pruneUpdateBackups(active: string): Promise<string[]> {
     }
     candidates.sort((a, b) => b.changed - a.changed || a.path.localeCompare(b.path));
     const removed: string[] = [];
-    for (const { path } of candidates.slice(1)) {
+    for (const { path } of [...candidates.slice(1), ...candidates.slice(0, 1)]) {
+      if (path === candidates[0]?.path) {
+        if (minimumFreeBytes <= 0) continue;
+        const space = await statfs(root).catch(() => undefined);
+        if (!space || space.bavail * space.bsize >= minimumFreeBytes) continue;
+      }
       if (inUse.some(cwd => contains(path, cwd))) continue;
       const entries = await readdir(path);
       if (entries.some(name => persistentDirectories.includes(name as typeof persistentDirectories[number]) || isUpdateDotenvPath(name))) continue;
