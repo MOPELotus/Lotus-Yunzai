@@ -134,7 +134,7 @@ export class OneBotCalls {
 
   async replyWithConfirmation(send: Send, params: object): Promise<boolean> {
     try {
-      await this.#request(send, "send_msg", params);
+      await this.#request(send, "send_msg", params, undefined, 30_000);
       return true;
     } catch {
       return false;
@@ -146,7 +146,7 @@ export class OneBotCalls {
     try {
       const result = await this.#request(send, "send_msg", {
         ...target, message, message_type: "group_id" in target ? "group" : "private", auto_escape: true,
-      }, signal);
+      }, signal, 30_000);
       const id = this.#messageId(result);
       if (id === undefined) return "unknown" as const;
       await notifyReplyDelivery(onDelivered, id);
@@ -672,7 +672,7 @@ export class OneBotCalls {
   async sendGroup(send: Send, groupId: number, message: unknown): Promise<number> {
     const result = await this.#request(send, "send_msg", {
       message_type: "group", group_id: groupId, message, auto_escape: true,
-    });
+    }, undefined, 30_000);
     const id = this.#messageId(result);
     if (id === undefined) throw new Error($t("lib.adapters.onebot-calls.text_2066a704a2"));
     return id;
@@ -803,7 +803,7 @@ export class OneBotCalls {
     onDelivered?: ReplyOptions["onDelivered"]): Promise<boolean> {
     let result: unknown;
     try {
-      result = await this.#request(send, "send_msg", params);
+      result = await this.#request(send, "send_msg", params, undefined, 30_000);
     } catch {
       return false;
     }
