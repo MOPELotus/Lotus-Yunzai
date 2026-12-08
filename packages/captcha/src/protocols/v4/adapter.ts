@@ -46,13 +46,25 @@ interface WireChallenge {
   guard?: boolean
   [field: string]: any // Dynamic fields are confined to the protocol boundary.
 }
+export interface V4Options {
+  voiceFallback?: boolean
+  apiUrl?: string
+  staticUrl?: string
+}
+function vendorUrl(value: string): URL {
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+    !/(^|\.)(geetest\.com|geevisit\.com|geetest\.net)$/.test(url.hostname))
+    throw new CaptchaError('invalid_resource_url')
+  return url
+}
 export class V4Adapter implements ProtocolAdapter {
   readonly version = 4 as const
   private readonly patrols = new Map<string, Patrol>()
   private readonly keyring = new Keyring()
   constructor(
     private readonly http = new HttpClient(),
-    private readonly options: { voiceFallback?: boolean } = {},
+    private readonly options: V4Options = {},
   ) {}
   private async config(staticPath: string): Promise<Patrol> {
     const version = staticPath?.replace('/v4/static/', ''),
@@ -69,18 +81,13 @@ export class V4Adapter implements ProtocolAdapter {
     return patrol
   }
   private api(route: string, params: Record<string, unknown>, signal: AbortSignal) {
-    const url = new URL(route, 'https://gcaptcha4.geetest.com')
+    const url = vendorUrl(new URL(route, vendorUrl(this.options.apiUrl || 'https://gcaptcha4.geetest.com')).href)
     for (const [key, value] of Object.entries({ callback: `geetest_${Date.now()}`, ...params }))
       if (value !== undefined) url.searchParams.set(key, String(value))
     return this.http.jsonp(url, signal, route === '/load')
   }
   private resource(resource: string, signal: AbortSignal): Promise<Buffer> {
-    const url = new URL(resource, 'https://static.geetest.com/')
-    if (
-      url.protocol !== 'https:' ||
-      !/(^|\.)(geetest\.com|geevisit\.com|geetest\.net)$/.test(url.hostname)
-    )
-      throw new CaptchaError('invalid_resource_url')
+    const url = vendorUrl(new URL(resource, vendorUrl(this.options.staticUrl || 'https://static.geetest.com/')).href)
     return this.http.bytes(url, signal)
   }
   async open(challenge: Challenge, { signal }: ProtocolContext): Promise<ProtocolSession> {

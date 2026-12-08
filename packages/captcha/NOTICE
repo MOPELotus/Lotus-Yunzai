@@ -126,3 +126,6 @@ This project incorporates portions of gfriendyelin/captcha-tools-go (commit f7ee
 The maintenance script scripts/update-captcha-config.mjs is derived from scripts/extract-config.mjs, copyright (c) 2026 wulu007, and is provided as an explicit MIT License exception.
 
 The nine-pic model, 90 prompt templates, and ported classification/fusion strategy originate from gfriendyelin/captcha-tools-go at commit 198c56126b25ece3fc1ed784c3f4d6c645cbaaea. These original components are licensed under NSL1.0 (not MIT), and the original LICENSE is retained. This integration is an internal Bun/TS adaptation and does not introduce any Go service or HTTP deployment.
+
+
+GeeTest V4 configurable endpoint support adapts the `api_url` / `static_url` idea from `wulu007/geetest-bypass@167f5d84b99b44b0f74ff27b931bbb8e6895594b` (MIT License retained at `third_party/wulu-geetest-bypass/LICENSE`). Implemented in Bun/TS via `V4Options.apiUrl` and `V4Options.staticUrl` passed through `createEngine.options.v4`, keeping default domains unchanged while restricting overrides to HTTPS GeeTest domains without credentials or non-default ports.

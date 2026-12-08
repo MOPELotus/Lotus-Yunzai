@@ -2,7 +2,7 @@
 import { SolveEngine } from '../application/engine.ts'
 import { ProtocolRegistry, SolverRegistry } from '../application/registries.ts'
 import { V3Adapter } from '../protocols/v3/adapter.ts'
-import { V4Adapter } from '../protocols/v4/adapter.ts'
+import { V4Adapter, type V4Options } from '../protocols/v4/adapter.ts'
 import { HttpClient } from '../infrastructure/http.ts'
 import { ModelPool } from '../infrastructure/models.ts'
 import { GridClassifier, GridMatcher } from '../solvers/grid.ts'
@@ -26,12 +26,13 @@ export function createEngine(
     protocols?: readonly ProtocolAdapter[]
     preferences?: readonly string[]
     voiceFallback?: boolean
+    v4?: Omit<V4Options, 'voiceFallback'>
   } = {},
 ): SolveEngine {
   const protocols = new ProtocolRegistry()
   for (const protocol of options.protocols || [
     new V3Adapter(options.fetch),
-    new V4Adapter(new HttpClient(options.fetch), { voiceFallback: options.voiceFallback }),
+    new V4Adapter(new HttpClient(options.fetch), { ...options.v4, voiceFallback: options.voiceFallback }),
   ])
     protocols.register(protocol)
   const solvers = new SolverRegistry()
