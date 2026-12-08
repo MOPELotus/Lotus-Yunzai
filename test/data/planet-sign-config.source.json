@@ -1,0 +1,8 @@
+{
+  "source": "https://act.mihoyo.com/planet/community/signin/index.html",
+  "fetchedAt": "2026-12-08T04:59:32.387Z",
+  "sourceSha256": "132392287132ce612d8b67653ca0cd259dc3b320337eddd7ff4c84e26dcc0e55",
+  "extraction": "仅从官方公开签到页提取本轮现页 window.__SIGNIN_CONFIG_CACHE__ JSON 赋值，保留 sourceURL、提取时间与 SHA256 校验，不包含任何档案凭据。",
+  "fixture": "planet-sign-config.html",
+  "fixtureSha256": "18f95e7456a3effd10d27c0235189d03bcdb92a6cb5137a5f20c11493b82434f"
+}

@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { createHoyoClient, createProfileHoyoClient, GameCheckinChallengeError } from "../packages/hoyo-client/index.ts";
 import type { HoyoTransport } from "../packages/hoyo-client/credentials.ts";
 import { getDefaultCaptchaSolver, setDefaultCaptchaSolver } from "../packages/hoyo-client/captcha.ts";
-import { readCnGameCheckinInfo, submitCnGameCheckin, type CnGameCheckinSource } from "../packages/hoyo-client/game-checkin.ts";
+import { readCnGameCheckinInfo as readCnGameCheckinInfoImpl, submitCnGameCheckin as submitCnGameCheckinImpl, type CnGameCheckinSource } from "../packages/hoyo-client/game-checkin.ts";
+import { planetSignPage } from "../packages/hoyo-client/planet-sign-activity.ts";
 import { gameCheckinCommands, namedCheckinCommand } from "../lib/game-checkin-commands.ts";
 import { generateCheckinSchedulePlan, parseCheckinSchedulePlan } from "../lib/checkin-schedule-plan.ts";
 import { runGameCheckinSequence } from "../lib/game-checkin-sequence.ts";
@@ -20,6 +21,20 @@ const source = {
 const identity = { act_id: "e202611241658231", uid: source.role.uid, region: source.role.region };
 const ok = (data: unknown) => Response.json({ retcode: 0, data });
 const proof = { captchaVersion: 4, captchaId: "fixture-site", lotNumber: "fixture-lot", captchaOutput: "fixture-output", passToken: "fixture-pass", genTime: "1796349600" } as const;
+const signPage = await Bun.file(new URL("./data/planet-sign-config.html", import.meta.url)).text();
+const transports = new WeakMap<HoyoTransport, HoyoTransport>();
+function withConfig(transport: HoyoTransport): HoyoTransport {
+  let wrapped = transports.get(transport);
+  if (!wrapped) {
+    wrapped = (url, init) => url.href === planetSignPage ? Promise.resolve(new Response(signPage)) : transport(url, init);
+    transports.set(transport, wrapped);
+  }
+  return wrapped;
+}
+const readCnGameCheckinInfo: typeof readCnGameCheckinInfoImpl = (source, transport, ...args) =>
+  readCnGameCheckinInfoImpl(source, withConfig(transport), ...args);
+const submitCnGameCheckin: typeof submitCnGameCheckinImpl = (source, transport, ...args) =>
+  submitCnGameCheckinImpl(source, withConfig(transport), ...args);
 
 // Public protocol fixtures mirror the official first-party H5 request construction.
 test("planet check-in uses its dedicated activity, official region, v4 headers and query language", async () => {
@@ -128,6 +143,7 @@ test("planet scheduled v4 verification records its own write ledger and confirms
       makeClient: (profiles, transport) => ({ ...createProfileHoyoClient(profiles, transport), refreshCredentials: async context => context }),
       async renderReceipt() { throw Error("text fixture"); },
       async transport(url, init) {
+        if (url.href === planetSignPage) return new Response(signPage);
         if (url.pathname.endsWith("getUserGameRolesByCookie")) return ok({ list: [{ game_biz: "hyg_cn", game_uid: source.role.uid, region: "prod_gf_cn" }] });
         if (url.pathname.endsWith("/info")) return ok({ is_sign: signed, first_bind: false });
         if (url.pathname.endsWith("/sign")) {

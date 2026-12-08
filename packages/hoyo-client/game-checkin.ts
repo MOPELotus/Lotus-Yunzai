@@ -7,6 +7,7 @@ import type { HoyoTransport } from "./credentials.ts";
 import { hasCompatibleCaptchaVersion, type CaptchaChallenge, type CaptchaProof } from "./captcha.ts";
 import { HoyoRequestError } from "./errors.ts";
 import { GameRecordRequestError, genshinCnRecordRegion, readGameRecordPayload } from "./game-record.ts";
+import { readPlanetSignActivity } from "./planet-sign-activity.ts";
 
 interface GameCheckinOptions {
   readonly signal?: AbortSignal;
@@ -49,7 +50,7 @@ const routes = {
     signgame: "hkrpg", biz: "hkrpg_cn", name: $t("game-checkin.text_a2927891f0") },
   zzz: { endpoint: "https://act-nap-api.mihoyo.com/event/luna/zzz", activity: "e202406242138391",
     signgame: "zzz", biz: "nap_cn", name: $t("game-checkin.text_b1110352c9") },
-  hyg: { endpoint: "https://api-takumi.mihoyo.com/event/luna/hyg", activity: "e202611241658231",
+  hyg: { endpoint: "https://api-takumi.mihoyo.com/event/luna/hyg",
     signgame: "hyg", biz: "hyg_cn", name: $t("bbs-checkin.text_6f70b509e8") },
   // The previous Lotus client used the shared Luna route for these games.
   nxx: { endpoint: "https://api-takumi.mihoyo.com/event/luna", activity: "e202202251749321",
@@ -58,7 +59,7 @@ const routes = {
     signgame: "", biz: "bh3_cn", name: $t("game-checkin.text_6d3d8653d7") },
   bh2: { endpoint: "https://api-takumi.mihoyo.com/event/luna", activity: "e202203291431091",
     signgame: "", biz: "bh2_cn", name: $t("game-checkin.text_e5b1fba52e") },
-} as const satisfies Record<CnGameCheckinSource["game"], { endpoint: string; activity: string; signgame: string; biz: string; name: string }>;
+} as const satisfies Record<CnGameCheckinSource["game"], { endpoint: string; activity?: string; signgame: string; biz: string; name: string }>;
 
 type Json = Record<string, unknown>;
 type SignRoute = typeof routes[CnGameCheckinSource["game"]];
@@ -171,20 +172,17 @@ function checkDataRole(data: Json, uid: string, region: string, route: SignRoute
   if (data.role != null) checkResponseRole(object(data.role) ?? invalidResponse(route), uid, region, route);
 }
 
-function invalidResponse(route: SignRoute): never {
-  throw new HoyoRequestError("response", $t("game-checkin.text_e4f69cc76f", { "name": route.name }));
+function invalidResponse(route: SignRoute, cause?: unknown): never {
+  throw new HoyoRequestError("response", $t("game-checkin.text_e4f69cc76f", { "name": route.name }),
+    undefined, undefined, cause === undefined ? undefined : { cause });
 }
 
 async function requestCheckin(source: CnGameCheckinSource, transport: HoyoTransport, action: "info" | "sign",
   { signal, proof }: GameCheckinSubmitOptions, verifyProfile?: () => Promise<void>) {
   const { route, uid, region } = requestRole(source);
   const url = new URL(`${route.endpoint}/${action}`);
-  const identity = { act_id: route.activity, uid, region };
-  const params = { ...identity, lang: "zh-cn" };
   const writing = action === "sign";
   const legacyLuna = source.game === "nxx" || source.game === "bh3" || source.game === "bh2";
-  if (!writing) url.search = new URLSearchParams(params).toString();
-  else if (source.game === "hyg") url.searchParams.set("lang", "zh-cn");
   const headers = headersFor(source, route);
   if (proof) {
     if (legacyLuna) throw new HoyoRequestError("invalid-input", $t("game-checkin.text_a552ed7cd5", { "name": route.name }));
@@ -216,6 +214,18 @@ async function requestCheckin(source: CnGameCheckinSource, transport: HoyoTransp
     if (signal?.aborted) throw new HoyoRequestError("transport", $t("game-checkin.text_68aa39d9ad", { "name": route.name }));
   }
   await guard();
+  let activity: string;
+  try {
+    activity = "activity" in route ? route.activity : await readPlanetSignActivity(transport, signal);
+  } catch (cause) {
+    await guard();
+    invalidResponse(route, cause);
+  }
+  if (!("activity" in route)) await guard();
+  const identity = { act_id: activity, uid, region };
+  const params = { ...identity, lang: "zh-cn" };
+  if (!writing) url.search = new URLSearchParams(params).toString();
+  else if (source.game === "hyg") url.searchParams.set("lang", "zh-cn");
   const timeout = AbortSignal.timeout(15_000);
   const deadline = signal ? AbortSignal.any([timeout, signal]) : timeout;
   let response: Response;
