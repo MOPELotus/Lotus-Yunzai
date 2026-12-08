@@ -1,10 +1,11 @@
+import { delegatedPanelOriginal, issueDelegatedPanelOriginal } from './delegated-panel-original.ts';
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import type { ExecuteContext, ExecuteRequest, ExecuteService, ExecuteTarget } from "../plugins/execute/index.ts";
 import { legacyGroupMemberRoster, type MemberRosterEntry } from "./adapters/onebot-member-display.ts";
 import type { ChatFileResult } from "./chat-files.ts";
-import type { GroupMembership, MessageEvent, MessageReply } from "./messages.ts";
+import { notifyReplyDelivery, type GroupMembership, type MessageEvent, type MessageReply, type ReplyOptions } from "./messages.ts";
 
 export const delegationSession = Symbol("delegationSession");
 export interface DelegationSession {
@@ -16,7 +17,7 @@ export interface DelegationSession {
   readonly memberRole: (groupId: number, userId: number) => Promise<GroupMembership["botRole"] | undefined>;
   readonly botMute: (groupId: number) => Promise<MessageEvent["botMute"]>;
   readonly forward?: (target: ExecuteTarget, nodes: readonly MessageReply[]) => Promise<ChatFileResult>;
-  readonly send: (target: ExecuteTarget, reply: MessageReply) => Promise<ChatFileResult>;
+  readonly send: (target: ExecuteTarget, reply: MessageReply, onDelivered?: ReplyOptions["onDelivered"], signal?: AbortSignal) => Promise<ChatFileResult>;
 }
 
 interface Binding {
@@ -81,12 +82,16 @@ export function createCommandDelegation({ signal, mayDelegate, isMaster, run }: 
       const isGroup = groupId !== undefined;
       const message = request.segments.filter(segment => segment.type !== "file" && segment.type !== "reply");
       let match = false, dispatching = true;
+      const original = issueDelegatedPanelOriginal({ actor: actor.user_id!, owner: userId, bot: actor.self_id,
+        group: groupId, chat: isGroup ? 'group' : 'private', adapter: origin.adapter === 'milky' ? 'milky' : 'onebot',
+        signal: AbortSignal.any([cancellation, session.signal, signal]), current: () => dispatching && !!current(actor, cancellation) });
       const delegated: MessageEvent = {
         msg: request.command, raw_message: request.command, message, adapter: origin.adapter, inlineImageByteLimit: origin.inlineImageByteLimit,
         self_id: actor.self_id, user_id: userId, group_id: groupId,
         post_type: "message", message_type: isGroup ? "group" : "private", sub_type: isGroup ? "normal" : "friend",
         isGroup, isPrivate: !isGroup, isMaster: isMaster(actor.self_id, userId),
         atBot: true, isDelegated: true, boundAccount: false, botMute, delegationSignal: cancellation,
+        ...(original && { [delegatedPanelOriginal]: original }),
         isFriend: () => session.isFriend(userId),
         ...(groupId !== undefined && session.readRoster && {
           async [legacyGroupMemberRoster]() {
@@ -103,11 +108,15 @@ export function createCommandDelegation({ signal, mayDelegate, isMaster, run }: 
           if (request.hold) return true;
           return await session.forward!(target, nodes) === "confirmed";
         } : undefined,
-        async reply(content) {
+        async reply(content, _quote, options) {
           if (!dispatching || !current(actor, cancellation)) return false;
           match = true;
           if (request.hold) return true;
-          const status = await session.send(target, content);
+          let confirmed: number | undefined;
+          const status = await session.send(target, content, id => { confirmed ??= id; }, cancellation);
+          if (status === 'confirmed' && confirmed !== undefined && dispatching && current(actor, cancellation)) {
+            await notifyReplyDelivery(options?.onDelivered, confirmed);
+          }
           return status !== "rejected";
         },
       };

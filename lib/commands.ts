@@ -1,3 +1,4 @@
+import { delegatedPanelOriginal, type DelegatedPanelOriginalContext } from './delegated-panel-original.ts';
 import { isUncertainDeliveryNotice } from "./quiet-delivery-notices.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
@@ -26,7 +27,7 @@ export type CommandContext = Readonly<Pick<
     "sendOwnerFriendReply" | "sendQuotedOwnerFriendReply" |
     "groupListAnnouncements" | "groupPublishAnnouncement" | "groupDeleteAnnouncement" |
     "groupRuleImageDigest" | "groupVote" | "groupVerification" | "privateGroupMute" | "privateGroupWholeMute" | "privateGroupKick"
-> & Partial<Pick<MessageEvent, "message" | "raw_message" | "reply">> & {
+> & Partial<Pick<MessageEvent, "message" | "raw_message" | "reply">> & DelegatedPanelOriginalContext & {
   ownGroupCardAccount?: OwnGroupCardAccount;
   atlasMaintenance?: true;
   runtimeDiagnosticsScope?: "milky";
@@ -371,6 +372,8 @@ export class CommandRegistry {
       if (!features && !allowed(names)) continue;
       const context = {
         ...commandContext(event),
+        ...(['@lotus-yunzai/genshin', '@lotus-yunzai/starrail', '@lotus-yunzai/zzz'].includes(names[0] ?? '') && event[delegatedPanelOriginal]
+          ? { [delegatedPanelOriginal]: event[delegatedPanelOriginal] } : {}),
         ...(authorizeCheckinOwner && names[0] === "@lotus-yunzai/checkin-batch-refresh" ? { authorizeCheckinOwner } : {}),
         sender: event.sender, sub_type: event.sub_type, reply_id: event.reply_id, lookupReply: event.lookupReply,
         lookupMediaReply: names[0] === "@lotus-yunzai/genshin" ? event.lookupMediaReply : undefined,

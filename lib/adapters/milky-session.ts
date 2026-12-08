@@ -709,7 +709,8 @@ export async function openMilkySession(settings: MilkySettings, options: MilkyTr
     botMute: groupMute.forMessage,
     memberRole,
     forward: ({ groupId, userId }, nodes) => sendForwardConfirmed(groupId === undefined ? { user_id: userId } : { group_id: groupId }, nodes),
-    send: ({ groupId, userId }, reply) => sendConfirmed(groupId === undefined ? { user_id: userId } : { group_id: groupId }, reply),
+    send: ({ groupId, userId }, reply, onDelivered, active) => sendConfirmed(groupId === undefined ? { user_id: userId } : { group_id: groupId }, reply,
+      undefined, active ? AbortSignal.any([active, signal]) : signal, onDelivered),
   };
 
   const bindCard = (authorize?: () => boolean) => bindOwnGroupCard({

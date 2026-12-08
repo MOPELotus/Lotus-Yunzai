@@ -1135,10 +1135,11 @@ async function dispatchMessage(
         if (display.closed || attachmentSession.signal.aborted || !messages) return "rejected";
         return calls.sendForwardConfirmed(send, groupId === undefined ? { user_id: userId } : { group_id: groupId }, messages, attachmentSession.signal);
       },
-      async send({ groupId, userId }, reply) {
+      async send({ groupId, userId }, reply, onDelivered, active) {
         const message = encodeOneBotReply(reply);
         if (display.closed || attachmentSession.signal.aborted || message === undefined) return "rejected";
-        return calls.sendConfirmed(send, groupId === undefined ? { user_id: userId } : { group_id: groupId }, message);
+        return calls.sendConfirmed(send, groupId === undefined ? { user_id: userId } : { group_id: groupId }, message,
+          active ? AbortSignal.any([active, attachmentSession.signal]) : attachmentSession.signal, onDelivered);
       },
     } : undefined,
     [sendSessionMedia]: boundAccount && attachmentSession && display?.closed === false ? async (url, name, type) => {
