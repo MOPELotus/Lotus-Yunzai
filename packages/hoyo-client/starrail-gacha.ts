@@ -152,6 +152,12 @@ export async function readStarRailGacha(
   { signal, intervalMs = 300 }: StarRailGachaOptions,
   verifyProfile?: () => Promise<void>,
 ) {
+  const started = performance.now();
+  let route = "input";
+  let stage = "input";
+  let status: number | undefined;
+  let retcode: number | undefined;
+  try {
   const region = resolveStarRailGachaRegion(source);
   const uid = source.role.uid;
   const initialCookie = source.account.cookie;
@@ -190,6 +196,10 @@ export async function readStarRailGacha(
   if (!jar.size) throw new HoyoRequestError("invalid-input", $t("starrail-gacha.text_cf9f54731e"));
 
   async function request(url: URL, referer: string, init: RequestInit = {}) {
+    route = url.pathname;
+    stage = "profile-check";
+    status = undefined;
+    retcode = undefined;
     await check();
     const timeout = AbortSignal.timeout(30_000);
     const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -201,12 +211,15 @@ export async function readStarRailGacha(
       headers.set("Origin", activityOrigin);
       headers.set("Referer", referer);
       headers.set("User-Agent", "Mozilla/5.0 Lotus-StarRail-Gacha");
+      stage = "connection";
       response = await transport(url, {
         ...init, headers, redirect: "error", signal: deadline,
       });
     } catch {
       throw new HoyoRequestError("transport", $t("starrail-gacha.text_8b1fff636e"));
     }
+    status = response.status;
+    stage = "http";
     if (!response.ok) {
       if (response.status === 429) {
         await response.body?.cancel().catch(() => undefined);
@@ -228,11 +241,13 @@ export async function readStarRailGacha(
       }
       throw new HoyoRequestError("http", $t("starrail-gacha.text_909ed726f9"), response.status);
     }
+    stage = "payload";
     const payload: unknown = await response.json().catch(() => undefined);
-    const retcode = isRecord(payload) ? responseRetcode(payload.retcode) : undefined;
+    retcode = isRecord(payload) ? responseRetcode(payload.retcode) : undefined;
     if (!isRecord(payload) || retcode === undefined) {
       throw new HoyoRequestError("response", $t("starrail-gacha.text_518156fa06"));
     }
+    stage = "api";
     if (retcode !== 0) {
       if (reportsRateLimit(payload)) {
         throw new GameRecordRequestError($t("starrail-gacha.text_6d6c9e4930"), "rate-limited", "api", response.status, retcode);
@@ -243,6 +258,7 @@ export async function readStarRailGacha(
       const pair = value.split(";", 1)[0];
       if (pair) storeCookie(pair);
     }
+    stage = "parse";
     return payload;
   }
 
@@ -284,4 +300,17 @@ export async function readStarRailGacha(
   }
   await check();
   return { uid, region, brief, pools };
+  } catch (error) {
+    // Never retain URL parameters, account identifiers, response bodies or raw error text.
+    if (!signal?.aborted) {
+      try {
+        console.warn("星铁抽卡更新", {
+          route, stage, status: status ?? null, retcode: retcode ?? null,
+          elapsedMs: Math.max(0, Math.round(performance.now() - started)),
+          code: error instanceof HoyoRequestError ? error.code : "unknown",
+        });
+      } catch { /* Diagnostics must preserve the original failure. */ }
+    }
+    throw error;
+  }
 }
