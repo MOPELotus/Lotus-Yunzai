@@ -1,3 +1,4 @@
+import type { DelegatedPanelOriginalContext } from './delegated-panel-original.ts';
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -37,7 +38,7 @@ export interface MusicCard {
 
 export type ReadCurrentGroupMembers = () => Promise<readonly { id: number; name?: string }[] | undefined>;
 
-export interface MessageEvent {
+export interface MessageEvent extends DelegatedPanelOriginalContext {
   readonly msg: string;
   readonly adapter?: "milky";
   readonly inlineImageByteLimit?: number;

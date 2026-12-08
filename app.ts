@@ -1,3 +1,4 @@
+import { panelOriginalModules } from './lib/panel-original-routing.ts';
 import { appliedUpdateLogNodes, describeAppliedUpdates } from "./lib/update-report.ts";
 import { withCaptchaInteraction } from "./packages/hoyo-client/captcha.ts";
 import { quietDeliveryNotices } from "./lib/quiet-delivery-notices.ts";
@@ -2813,14 +2814,14 @@ if (import.meta.main) {
         return;
       }
     }
-    const starRailPhoto = command.msg === "#星铁原图" && event.lookupReply !== undefined && !event.isDelegated;
-    if ((statusPhoto && runtimeStatusScope) || starRailPhoto) {
+    const gameOriginalModules = panelOriginalModules(command.msg);
+    const gamePhoto = gameOriginalModules.length > 0 && event.lookupReply !== undefined && !event.isDelegated;
+    if ((statusPhoto && runtimeStatusScope) || gamePhoto) {
       const session = event.message_type === "group" && event.listCurrentGroupMembers !== undefined
         ? event[delegationSession]?.signal : undefined;
       const groupOriginalSignal = session && nativeOperationSignal(session);
       if (groupOriginalSignal) {
-        const modules = starRailPhoto ? ["@lotus-yunzai/starrail"]
-          : ["@lotus-yunzai/zzz", "@lotus-yunzai/genshin", "@lotus-yunzai/starrail"];
+        const modules = gameOriginalModules;
         for (const moduleName of modules) {
           if (groupOriginalSignal.aborted) return;
           const artwork = await commands.dispatchFallback(event,
