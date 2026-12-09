@@ -13,9 +13,9 @@ const batchSize = 8;
 const rateLimitBackoff = [15_000, 30_000] as const;
 const rateLimitWaitBudget = 60_000;
 type TuningQueue = { tail: Promise<void>; last: number; cooldown: number };
-const tuningQueues = new WeakMap<HoyoTransport, TuningQueue>();
+const tuningQueues = new WeakMap<object, TuningQueue>();
 
-function tuningQueue(transport: HoyoTransport): TuningQueue {
+function tuningQueue(transport: object): TuningQueue {
   let queue = tuningQueues.get(transport);
   if (!queue) {
     queue = { tail: Promise.resolve(), last: -Infinity, cooldown: 0 };
@@ -48,10 +48,35 @@ type Guard = () => Promise<void>;
 type Endpoint = "index" | "cur_pool_stat" | "hist_pool_stat";
 
 export interface ZzzTuningOptions {
+  /** Stable pacing boundary when per-profile wrappers replace the request function. */
+  readonly queueKey?: object;
   readonly signal?: AbortSignal;
   readonly intervalMs?: number;
   readonly now?: () => Date;
   readonly sleep?: (durationMs: number, signal?: AbortSignal) => Promise<void>;
+  readonly onDiagnostic?: (diagnostic: ZzzTuningDiagnostic) => void;
+}
+
+export interface ZzzTuningDiagnostic {
+  readonly route: string | null;
+  readonly stage: "queue" | "connection" | "http" | "body" | "json" | "api" | "model";
+  readonly status: number | null;
+  readonly retcode: number | null;
+  readonly elapsedMs: number;
+  readonly code: string;
+  readonly networkCode?: string;
+}
+
+const networkCodes = new Set(["ECONNRESET", "ECONNREFUSED", "ECONNABORTED", "ETIMEDOUT", "EPIPE", "ENOTFOUND",
+  "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET", "ConnectionClosed", "ConnectionRefused", "TimeoutError"]);
+function safeNetworkCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return;
+  for (const item of [error, (error as { cause?: unknown }).cause]) {
+    if (!item || typeof item !== "object") continue;
+    const code = (item as { code?: unknown }).code;
+    if (typeof code === "string" && networkCodes.has(code)) return code;
+  }
 }
 
 export type ZzzTuningInventory = Partial<Record<Ticket, number>>;
@@ -279,6 +304,23 @@ function tuningRequest(source: ProfileRequestContext, transport: HoyoTransport, 
   const region = resolveZzzTuningRegion(source);
   const { uid } = source.role;
   const cookie = source.account.cookie;
+  const started = performance.now();
+  let route: Endpoint | undefined, stage: ZzzTuningDiagnostic["stage"] = "queue";
+  let status: number | undefined, responseCode: number | undefined, networkCode: string | undefined;
+  function diagnose(error: unknown) {
+    if (signal?.aborted) return;
+    const diagnostic: ZzzTuningDiagnostic = {
+      route: route ? `/event/nap_gacha_record/api/zzz/${route}` : null, stage,
+      status: status ?? (error instanceof HoyoRequestError ? error.status : undefined) ?? null,
+      retcode: responseCode ?? (error instanceof HoyoRequestError ? error.retcode : undefined) ?? null,
+      elapsedMs: Math.max(0, Math.round(performance.now() - started)),
+      code: error instanceof HoyoRequestError ? error.code : "unknown", ...(networkCode && { networkCode }),
+    };
+    try {
+      if (options.onDiagnostic) options.onDiagnostic(diagnostic);
+      else console.warn($t("zzz-tuning.diagnostic"), diagnostic);
+    } catch { /* Diagnostics cannot replace the original failure. */ }
+  }
   if (!cookie.trim() || !cookie.includes("=") || /[\r\n\0]/u.test(cookie) ||
       !Number.isSafeInteger(intervalMs) || intervalMs < 0 || intervalMs > 2_147_483_647) {
     throw new HoyoRequestError("invalid-input", $t("zzz-tuning.text_83123df61a"));
@@ -303,7 +345,7 @@ function tuningRequest(source: ProfileRequestContext, transport: HoyoTransport, 
     }
   }
 
-  const queue = intervalMs ? tuningQueue(transport) : undefined;
+  const queue = intervalMs ? tuningQueue(options.queueKey ?? transport) : undefined;
   let retries = 0;
   let waited = 0;
   async function dispatch(endpoint: Endpoint, extra?: Record<string, string>) {
@@ -341,6 +383,7 @@ function tuningRequest(source: ProfileRequestContext, transport: HoyoTransport, 
   async function request(endpoint: Endpoint, extra?: Record<string, string>) {
     for (;;) {
       try {
+        route = endpoint; stage = "queue"; status = undefined; responseCode = undefined; networkCode = undefined;
         return await dispatch(endpoint, extra);
       } catch (error) {
         if (!(error instanceof ZzzTuningRateLimitError) || error.status !== 429 ||
@@ -362,101 +405,121 @@ function tuningRequest(source: ProfileRequestContext, transport: HoyoTransport, 
     url.search = new URLSearchParams({ uid, region, ...extra }).toString();
     const deadline = AbortSignal.timeout(15_000);
     let response: Response;
+    stage = "connection";
     try {
       response = await transport(url, {
         headers: { Accept: "application/json, text/plain, */*", Cookie: cookie, Origin: origin, Referer: referer },
         redirect: "error", signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       });
-    } catch {
+    } catch (error) {
+      networkCode = deadline.aborted ? "ETIMEDOUT" : safeNetworkCode(error);
       await check();
       throw new HoyoRequestError("transport", $t("zzz-tuning.text_3d61b75b23"));
     }
+    status = response.status; stage = "http";
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       await check();
       if (response.status === 429) throw new ZzzTuningRateLimitError(429, undefined, retryAfter(response, now));
       throw new HoyoRequestError("http", $t("zzz-tuning.text_2ab769470e"), response.status);
     }
-    const payload = object(await response.json().catch(() => undefined));
+    stage = "body";
+    let raw: string;
+    try { raw = await response.text(); }
+    catch (error) {
+      networkCode = deadline.aborted ? "ETIMEDOUT" : safeNetworkCode(error);
+      await check();
+      throw new HoyoRequestError("transport", $t("zzz-tuning.text_3d61b75b23"));
+    }
+    stage = "json";
+    let decoded: unknown;
+    try { decoded = JSON.parse(raw); } catch { invalid($t("zzz-tuning.text_00ca9fd8a4")); }
+    const payload = object(decoded);
     await check();
     const rawCode = text(payload?.retcode);
     const retcode = Number(rawCode);
     if (!payload || !/^-?\d+$/u.test(rawCode) || !Number.isSafeInteger(retcode)) {
       invalid($t("zzz-tuning.text_00ca9fd8a4"));
     }
+    responseCode = retcode; stage = "api";
     if (retcode !== 0) throw apiError(payload, response.status, retcode);
     const data = object(payload.data);
     if (!data) invalid($t("zzz-tuning.text_8763ccd035"));
     if ((data.uid != null && text(data.uid) !== uid) || (data.region != null && text(data.region) !== region)) {
       invalid($t("zzz-tuning.text_042c6ef9ba"));
     }
+    stage = "model";
     return data;
   }
-  return { uid, region, request, check };
+  return { uid, region, request, check, diagnose };
 }
 
 export async function readZzzTuningInventory(
   source: ProfileRequestContext, transport: HoyoTransport, options: ZzzTuningOptions = {}, guard?: Guard,
 ): Promise<{ uid: string; fetchedAt: string; inventory: ZzzTuningInventory }> {
-  const { uid, request, check } = tuningRequest(source, transport, options, guard);
-  const inventory = inventoryOf(await request("index"));
-  await check();
-  return { uid, fetchedAt: (options.now?.() ?? new Date()).toISOString(), inventory };
+  const { uid, request, check, diagnose } = tuningRequest(source, transport, options, guard);
+  try {
+    const inventory = inventoryOf(await request("index"));
+    await check();
+    return { uid, fetchedAt: (options.now?.() ?? new Date()).toISOString(), inventory };
+  } catch (error) { diagnose(error); throw error; }
 }
 
 export async function readZzzTuning(
   source: ProfileRequestContext, transport: HoyoTransport, options: ZzzTuningOptions = {}, guard?: Guard,
 ): Promise<ZzzTuningSnapshot> {
-  const { uid, region, request, check } = tuningRequest(source, transport, options, guard);
-  const index = await request("index");
-  const currentVersion = versionOf(index.cur_ver);
-  const totalDraws = uint(index.total_gacha_count);
-  const totalS = uint(index.total_s_count);
-  if (totalDraws === null || totalS === null || totalDraws < totalS) invalid($t("zzz-tuning.text_b09f99a850"));
-  const byType = new Map<Pool, Json>();
-  for (const row of list(index.type_stats, $t("zzz-tuning.text_1f0503de86"))) {
-    const band = object(row);
-    const type = text(band?.gacha_type);
-    if (!band || !type) invalid($t("zzz-tuning.text_48a6610cd3"));
-    if (!Object.hasOwn(zzzTuningPools, type)) continue;
-    const poolType = type as Pool;
-    if (byType.has(poolType)) invalid($t("zzz-tuning.text_e9d285f473"));
-    byType.set(poolType, band);
-  }
-
-  const types = Object.keys(zzzTuningPools) as Pool[];
-  if (byType.size !== types.length) invalid($t("zzz-tuning.text_2ab9667838"));
-  const inventory = inventoryOf(index);
-  const pools: ZzzTuningPool[] = [];
-  for (const type of types) {
-    const band = byType.get(type)!;
-    const versions = [...new Set(list(band.has_data_vers ?? [], "绝区零官方调频历史期次列表无效。")
-      .map(versionOf))].filter((version) => version !== currentVersion);
-    const gacha_type = String(zzzTuningPools[type].id);
-    const periods = periodsOf(await request("cur_pool_stat", { gacha_type }));
-    for (let start = 0; start < versions.length; start += batchSize) {
-      const batch = versions.slice(start, start + batchSize);
-      const history = periodsOf(await request("hist_pool_stat", { gacha_type, vers: batch.join(",") }));
-      const returned = new Set(history.map(({ version }) => version));
-      if ([...returned].some((version) => !batch.includes(version))) {
-        invalid($t("zzz-tuning.text_ac9680b223"));
-      }
-      for (const version of batch.filter(version => !returned.has(version))) {
-        const confirmed = periodsOf(await request("hist_pool_stat", { gacha_type, vers: version }));
-        if (confirmed.some(period => period.version !== version)) invalid($t("zzz-tuning.text_ac9680b223"));
-        history.push(...confirmed);
-      }
-      periods.push(...history);
+  const { uid, region, request, check, diagnose } = tuningRequest(source, transport, options, guard);
+  try {
+    const index = await request("index");
+    const currentVersion = versionOf(index.cur_ver);
+    const totalDraws = uint(index.total_gacha_count);
+    const totalS = uint(index.total_s_count);
+    if (totalDraws === null || totalS === null || totalDraws < totalS) invalid($t("zzz-tuning.text_b09f99a850"));
+    const byType = new Map<Pool, Json>();
+    for (const row of list(index.type_stats, $t("zzz-tuning.text_1f0503de86"))) {
+      const band = object(row);
+      const type = text(band?.gacha_type);
+      if (!band || !type) invalid($t("zzz-tuning.text_48a6610cd3"));
+      if (!Object.hasOwn(zzzTuningPools, type)) continue;
+      const poolType = type as Pool;
+      if (byType.has(poolType)) invalid($t("zzz-tuning.text_e9d285f473"));
+      byType.set(poolType, band);
     }
-    pools.push(poolOf(type, band, periods));
-  }
 
-  const main = pools.filter(({ type }) => type !== "GACHA_TYPE_BANGBOO");
-  if (main.reduce((sum, pool) => sum + pool.totalDraws, 0) !== totalDraws ||
-      main.reduce((sum, pool) => sum + pool.totalS, 0) !== totalS) {
-    invalid($t("zzz-tuning.text_ed1b37a28a"));
-  }
-  await check();
-  return { version: 1, uid, region, profileId: source.profileId, currentVersion,
-    totalDraws, totalS, inventory, pools, updatedAt: (options.now?.() ?? new Date()).toISOString() };
+    const types = Object.keys(zzzTuningPools) as Pool[];
+    if (byType.size !== types.length) invalid($t("zzz-tuning.text_2ab9667838"));
+    const inventory = inventoryOf(index);
+    const pools: ZzzTuningPool[] = [];
+    for (const type of types) {
+      const band = byType.get(type)!;
+      const versions = [...new Set(list(band.has_data_vers ?? [], "绝区零官方调频历史期次列表无效。")
+        .map(versionOf))].filter((version) => version !== currentVersion);
+      const gacha_type = String(zzzTuningPools[type].id);
+      const periods = periodsOf(await request("cur_pool_stat", { gacha_type }));
+      for (let start = 0; start < versions.length; start += batchSize) {
+        const batch = versions.slice(start, start + batchSize);
+        const history = periodsOf(await request("hist_pool_stat", { gacha_type, vers: batch.join(",") }));
+        const returned = new Set(history.map(({ version }) => version));
+        if ([...returned].some((version) => !batch.includes(version))) {
+          invalid($t("zzz-tuning.text_ac9680b223"));
+        }
+        for (const version of batch.filter(version => !returned.has(version))) {
+          const confirmed = periodsOf(await request("hist_pool_stat", { gacha_type, vers: version }));
+          if (confirmed.some(period => period.version !== version)) invalid($t("zzz-tuning.text_ac9680b223"));
+          history.push(...confirmed);
+        }
+        periods.push(...history);
+      }
+      pools.push(poolOf(type, band, periods));
+    }
+
+    const main = pools.filter(({ type }) => type !== "GACHA_TYPE_BANGBOO");
+    if (main.reduce((sum, pool) => sum + pool.totalDraws, 0) !== totalDraws ||
+        main.reduce((sum, pool) => sum + pool.totalS, 0) !== totalS) {
+      invalid($t("zzz-tuning.text_ed1b37a28a"));
+    }
+    await check();
+    return { version: 1, uid, region, profileId: source.profileId, currentVersion,
+      totalDraws, totalS, inventory, pools, updatedAt: (options.now?.() ?? new Date()).toISOString() };
+  } catch (error) { diagnose(error); throw error; }
 }
