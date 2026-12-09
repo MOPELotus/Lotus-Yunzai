@@ -58,11 +58,14 @@ test.skipIf(!valkey)("拟境榜只收本群本人显式授权，保留原档并�
     const rows = (scope = group, present = members) => store.rows(scope, mode, present, Date.now());
 
     expect(await rows()).toEqual([]);
+    expect(await store.mayRefresh(group, mode, profile)).toBe(false);
     expect(await store.remember(group, mode, profile, snapshot(4, 19), Date.now())).toBe(false);
     expect(await redis.hGet(`${modern}:records`, field)).toBeNull();
     expect(await store.setVisibility(group, [mode], profile.uid, profile.region, true)).toBe(false);
     await store.setVisibility(group, [mode], profile.uid, profile.region, true, profile);
     await store.setVisibility(other, [mode], profile.uid, profile.region, true, profile);
+    expect(await store.mayRefresh(group, mode, profile)).toBe(true);
+    expect(await store.mayRefresh(group, mode, { ...profile, qq: "43" })).toBe(false);
     expect(await rows(other)).toEqual([]);
     expect(await rows(group, new Set(["43"]))).toEqual([]);
     const [legacy] = await rows();
