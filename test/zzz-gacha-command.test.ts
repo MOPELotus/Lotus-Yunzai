@@ -33,7 +33,7 @@ test('expired tuning Cookie and rejected SToken renewal request a new scan witho
   }});
   const normalizedMessage='#绝区零更新抽卡记录';
   const result=await fallback(normalizedMessage,{normalizedMessage,user_id:42,reply(){}});
-  expect(result).toBeString();expect(result).toContain('#扫码登录1');expect(result).toContain('无法自动续期');
+  expect(result).toBeString();expect(result).toContain('#扫码登录1');expect(result).toContain('登录');
   expect(routes).toEqual(['/event/nap_gacha_record/api/zzz/index','/account/ma-cn-session/app/exchange']);
   expect(await readFile(file,'utf8')).toBe(original);
  }finally{

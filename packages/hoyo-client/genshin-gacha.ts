@@ -1,3 +1,4 @@
+import { readGachaJson } from './gacha-diagnostics.ts';
 import { createTranslator as createTextTranslator } from "../i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("hoyo-client", messageCatalog.messages);
@@ -100,7 +101,7 @@ function createGenshinRequests(
       await response.body?.cancel().catch(() => undefined);
       throw new HoyoRequestError("http", $t("genshin-gacha.text_f4f1c8af84"), response.status);
     }
-    const payload: unknown = await response.json().catch(() => undefined);
+    const payload: unknown = await readGachaJson(response, $t("genshin-gacha.text_7fc7e6e79c"), $t("genshin-gacha.text_12af51d8d7"));
     const code = record(payload) ? payload.retcode : undefined;
     const retcode = auth && typeof code === "string" && /^-?\d{1,10}$/u.test(code) ? Number(code) : code;
     if (typeof retcode !== "number" || !Number.isSafeInteger(retcode) || !record(payload)) {

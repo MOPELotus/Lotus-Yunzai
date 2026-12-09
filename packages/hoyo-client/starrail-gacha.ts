@@ -1,3 +1,4 @@
+import { readGachaJson } from './gacha-diagnostics.ts';
 import { createTranslator as createTextTranslator } from "../i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("hoyo-client", messageCatalog.messages);
@@ -247,7 +248,7 @@ export async function readStarRailGacha(
       throw new HoyoRequestError("http", $t("starrail-gacha.text_909ed726f9"), response.status);
     }
     stage = "payload";
-    const payload: unknown = await response.json().catch(() => undefined);
+    const payload: unknown = await readGachaJson(response, $t("starrail-gacha.text_8b1fff636e"), $t("starrail-gacha.text_518156fa06"));
     retcode = isRecord(payload) ? responseRetcode(payload.retcode) : undefined;
     if (!isRecord(payload) || retcode === undefined) {
       throw new HoyoRequestError("response", $t("starrail-gacha.text_518156fa06"));
