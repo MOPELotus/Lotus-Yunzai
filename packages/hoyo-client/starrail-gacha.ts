@@ -155,6 +155,7 @@ export async function readStarRailGacha(
   const started = performance.now();
   let route = "input";
   let stage = "input";
+  let networkCode: string | undefined;
   let status: number | undefined;
   let retcode: number | undefined;
   try {
@@ -198,6 +199,7 @@ export async function readStarRailGacha(
   async function request(url: URL, referer: string, init: RequestInit = {}) {
     route = url.pathname;
     stage = "profile-check";
+    networkCode = undefined;
     status = undefined;
     retcode = undefined;
     await check();
@@ -213,10 +215,13 @@ export async function readStarRailGacha(
       headers.set("User-Agent", "Mozilla/5.0 Lotus-StarRail-Gacha");
       stage = "connection";
       response = await transport(url, {
-        ...init, headers, redirect: "error", signal: deadline,
+        ...init, headers, keepalive: false, redirect: "error", signal: deadline,
       });
-    } catch {
-      throw new HoyoRequestError("transport", $t("starrail-gacha.text_8b1fff636e"));
+    } catch (error) {
+      const codes = new Set(["ECONNRESET", "ECONNREFUSED", "EPIPE", "ETIMEDOUT", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "ECONNABORTED", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "ConnectionClosed", "ConnectionRefused", "Timeout", "ERR_TLS_CERT_ALTNAME_INVALID", "CERT_HAS_EXPIRED", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "DEPTH_ZERO_SELF_SIGNED_CERT", "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE"]);
+      const code = (error as { code?: unknown } | null)?.code;
+      networkCode = typeof code === "string" && codes.has(code) ? code : "NETWORK_ERROR";
+      throw new HoyoRequestError("transport", $t("starrail-gacha.text_8b1fff636e"), undefined, undefined, { cause: error });
     }
     status = response.status;
     stage = "http";
@@ -306,6 +311,7 @@ export async function readStarRailGacha(
       try {
         console.warn("星铁抽卡更新", {
           route, stage, status: status ?? null, retcode: retcode ?? null,
+          ...(networkCode && { networkCode }),
           elapsedMs: Math.max(0, Math.round(performance.now() - started)),
           code: error instanceof HoyoRequestError ? error.code : "unknown",
         });
