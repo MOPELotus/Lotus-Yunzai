@@ -134,6 +134,7 @@ export interface ZzzTuningSnapshot {
 }
 
 export class ZzzTuningRateLimitError extends HoyoRequestError {
+  readonly reason = "rate-limited";
   constructor(status: number, retcode?: number, readonly retryAfterMs?: number) {
     super(status === 429 ? "http" : "api", $t("zzz-tuning.text_1fdfaa413c"), status, retcode);
   }

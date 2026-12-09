@@ -271,6 +271,10 @@
     "hoyolab-authkey": {
       "description": "HoYoLAB 游戏授权与功能提示",
       "source": "packages/hoyo-client/hoyolab-authkey.ts"
+    },
+    "gacha-update": {
+      "description": "抽卡更新失败诊断",
+      "source": "gacha-diagnostics.ts"
     }
   },
   "messages": {
@@ -1050,7 +1054,8 @@
     "hoyolab-authkey.failed": "国际服授权失败，请重新登录后重试",
     "hoyolab-authkey.privacy": "HoYoLAB未公开{subject}数据，请前往HoYoLAB隐私设置开启后重试。",
     "errors.captcha-local-busy": "本地验证码处理器繁忙，请稍后再试。",
-    "zzz-tuning.diagnostic": "绝区零抽卡更新阶段失败"
+    "zzz-tuning.diagnostic": "绝区零抽卡更新阶段失败",
+    "gacha-update.diagnostic": "抽卡更新失败诊断"
   },
   "parameters": {
     "cloud-genshin-wallet.text_fc172384f6": {

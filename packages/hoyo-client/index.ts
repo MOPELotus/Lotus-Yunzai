@@ -1,3 +1,4 @@
+import { observeGachaTransport } from './gacha-diagnostics.ts';
 import { createTranslator as createTextTranslator } from "../i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 import { readHoYoLabAuthKey, unsupportedHoYoLab } from "./hoyolab-authkey.ts";
@@ -168,7 +169,7 @@ export function createHoyoClient(
   baseTransport: HoyoTransport = fetch,
   recovery?: CookieRecovery,
 ) {
-  const transport = withHoyoReadRetries(baseTransport);
+  const transport = withHoyoReadRetries(observeGachaTransport(baseTransport));
   const revisions = recovery?.scope ? sharedRevisions : new Map<string, CookieRevision>();
 
   async function keyFor({ qq, profileId, revision }: ProfileAccountContext): Promise<string> {
