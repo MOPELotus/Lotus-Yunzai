@@ -437,3 +437,70 @@ test("收到合法 Retry-After 后，同一调频出口的新档案也等待，�
   expect(delay).toBeLessThanOrEqual(22_000);
   expect(reads).toBe(1);
 });
+
+test('body disconnects remain transport failures with safe diagnostics; malformed JSON remains a response failure', async () => {
+  const secret = 'cookie_token=private-token-example&uid=123456789';
+  for (const bodyFailure of [false, true]) {
+    const diagnostics: unknown[] = [];
+    const failure = Object.assign(new Error(secret), { code: 'ECONNRESET' });
+    const transport: HoyoTransport = async () => {
+      if (!bodyFailure) throw failure;
+      return new Response(new ReadableStream({ start(controller) { controller.error(failure); } }), { status: 200 });
+    };
+    await expect(readZzzTuningInventory(source, transport, { ...options, onDiagnostic: row => diagnostics.push(row) }))
+      .rejects.toMatchObject({ code: 'transport' });
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({ route: '/event/nap_gacha_record/api/zzz/index',
+      stage: bodyFailure ? 'body' : 'connection', status: bodyFailure ? 200 : null, retcode: null,
+      code: 'transport', networkCode: 'ECONNRESET' });
+    expect(JSON.stringify(diagnostics)).not.toContain(secret);
+    expect(JSON.stringify(diagnostics)).not.toContain(uid);
+    expect(JSON.stringify(diagnostics)).not.toContain('cookie');
+  }
+  const diagnostics: unknown[] = [];
+  await expect(readZzzTuningInventory(source, async () => new Response('<html>invalid</html>'),
+    { ...options, onDiagnostic: row => diagnostics.push(row) })).rejects.toMatchObject({ code: 'response' });
+  expect(diagnostics[0]).toMatchObject({ stage: 'json', status: 200, retcode: null, code: 'response' });
+});
+
+test('model validation diagnostics preserve successful API status without retaining private data', async () => {
+  const diagnostics: unknown[] = [];
+  await expect(readZzzTuning(source, async () => ok({ ...index(), type_stats: [] }),
+    { ...options, onDiagnostic: row => diagnostics.push(row) })).rejects.toMatchObject({ code: 'response' });
+  expect(diagnostics).toHaveLength(1);
+  expect(diagnostics[0]).toMatchObject({ stage: 'model', status: 200, retcode: 0, code: 'response' });
+  expect(JSON.stringify(diagnostics)).not.toContain(uid);
+});
+
+test('aborted body reads do not emit diagnostics, and an observer cannot replace a failure', async () => {
+  const controller = new AbortController(); let notices = 0;
+  await expect(readZzzTuningInventory(source, async () => new Response(new ReadableStream({
+    start(stream) { queueMicrotask(() => { controller.abort(); stream.error(new Error('private')); }); },
+  })), { ...options, signal: controller.signal, onDiagnostic: () => { notices++; } })).rejects.toMatchObject({ code: 'transport' });
+  expect(notices).toBe(0);
+  let diagnostic: { networkCode?: string } | undefined;
+  await expect(readZzzTuningInventory(source, async () => { throw Object.assign(new Error('private'), { code: 'SECRET_TOKEN' }); },
+    { ...options, onDiagnostic: row => { diagnostic = row; throw new Error('observer'); } }))
+    .rejects.toMatchObject({ code: 'transport' });
+  expect(diagnostic).toBeDefined();
+  expect(diagnostic!.networkCode).toBeUndefined();
+});
+
+test('the real Hoyo client shares tuning pacing across per-profile captcha wrappers', async () => {
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const second = { ...source, qq: '43', profileId: 1, role: { ...source.role, uid: '123456780' } };
+  const requested: string[] = [];
+  const client = createHoyoClient(async url => {
+    const requestedUid = url.searchParams.get('uid')!; requested.push(requestedUid);
+    if (requestedUid === uid) { started.resolve(); await release.promise; }
+    return ok({ ...index(), uid: requestedUid });
+  });
+  const first = client.fetchZzzTuningInventory(source, { intervalMs: 1 });
+  await started.promise;
+  const next = client.fetchZzzTuningInventory(second, { intervalMs: 1 });
+  let beforeRelease: string[];
+  try { await Bun.sleep(20); beforeRelease = [...requested]; } finally { release.resolve(); }
+  await Promise.all([first, next]);
+  expect(beforeRelease!).toEqual([uid]);
+  expect(requested).toEqual([uid, second.role.uid]);
+});

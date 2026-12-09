@@ -430,7 +430,7 @@ export function createHoyoClient(
         if (selected.revision !== current.revision || selected.role.uid !== source.role.uid ||
             !sameTuningRegion(source, selected)) throw changed;
       }
-      return reader(current, request, sameOptions, guard);
+      return reader(current, request, { ...sameOptions, queueKey: transport }, guard);
     }, isZzzTuningCookieExpired);
   }
 
