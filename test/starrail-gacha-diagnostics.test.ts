@@ -24,3 +24,15 @@ test('diagnostic sink failure preserves original request failure',async()=>{
  const warn=spyOn(console,'warn').mockImplementation(()=>{throw Error('sink failed');});
  try{await expect(readStarRailGacha(source,async()=>Response.json({retcode:1034}),{})).rejects.toMatchObject({code:'api',retcode:1034});}finally{warn.mockRestore();}
 });
+
+test('starrail requests avoid pooled connections and retain only allowlisted network codes',async()=>{
+ const warn=spyOn(console,'warn').mockImplementation(()=>{});
+ try{
+  await expect(readStarRailGacha(source,async(_url,init)=>{
+   expect(init.keepalive).toBe(false);
+   throw Object.assign(Error('private-cookie'),{code:'ECONNRESET'});
+  },{})).rejects.toMatchObject({code:'transport',cause:{code:'ECONNRESET'}});
+  expect((warn.mock.calls[0]![1]as any).networkCode).toBe('ECONNRESET');
+  expect(JSON.stringify(warn.mock.calls)).not.toContain('private-cookie');
+ }finally{warn.mockRestore();}
+});
