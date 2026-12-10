@@ -12,6 +12,7 @@ import { loadConfiguredOptionalProtocols, type ConfiguredOptionalProtocols } fro
 import { startOptionalProtocols } from "./lib/adapters/optional-protocol-runtime.ts";
 import { optionalProtocolReplyParts, createOptionalProtocolDispatcher } from "./lib/adapters/optional-protocol-dispatch.ts";
 import { runIcqqNativeInstance } from "./lib/adapters/icqq-native-runtime.ts";
+import { qqBotEncodeAudio, qqBotCompressImage, qqBotUrlQr } from "./lib/adapters/qqbot-media-tools.ts";
 import { createIcqqLoginWeb } from "./lib/adapters/icqq-login-web.ts";
 import { createIcqqLoginController } from "./lib/adapters/icqq-login-control.ts";
 import { panelOriginalModules } from './lib/panel-original-routing.ts';
@@ -537,6 +538,7 @@ if (import.meta.main) {
   let stopping = false;
   let shutdownRequested = false;
   let legacyBot: object | undefined;
+  const nativeIcqqBots = new Map<number, Record<string, any>>();
   let legacyProcessReady = false;
   let legacyExitHooksRan = false;
   let exitReason: LegacyExitReason = "exit";
@@ -3854,6 +3856,13 @@ if (import.meta.main) {
     const milkyTransport = milkyWebhook ?? milkyWs;
     if (!probingUpdate) optionalConfiguration = await loadConfiguredOptionalProtocols(root, {
       signal: lifecycle.signal,
+      qqBotMedia: {
+        publishFile: (part, signal) => {
+          signal.throwIfAborted();
+          return createFileToUrl(publicFiles, botConfig, () => stopping ? undefined : fileBase)(part.bytes, {name: part.name}).then(String);
+        },
+        transformAudio: qqBotEncodeAudio, compressImage: qqBotCompressImage, qrCode: qqBotUrlQr,
+      },
       onQqBotLifecycle: () => async (notice, signal) => {
         if (stopping || !qqBotNotices) return;
         const handling = (async () => {
@@ -4030,7 +4039,7 @@ if (import.meta.main) {
     const imageToUrl = createImageToUrl(fileToUrl, Bun.env.LOTUS_PUBLIC_IMAGE_DIR?.trim());
     const makeLog = createPluginLog(botConfig, runtimeLog?.writePluginLog);
     Object.assign(globalThis, { logger: runtimePluginLogger(botConfig, runtimeLog?.writePluginLog) });
-    legacyBot = Object.freeze({
+    legacyBot = new Proxy(Object.freeze({
       fileToUrl, imageToUrl, makeLog, express: legacy.httpRoutes.express,
       on(event: unknown, listener: unknown) {
         legacy.exitHooks.add(event, listener);
@@ -4061,9 +4070,13 @@ if (import.meta.main) {
         for (const { id, nickname } of sessions) {
           if (nickname !== undefined && !Object.hasOwn(profiles, id)) profiles[id] = Object.freeze({ nickname });
         }
+        for (const [id, bot] of nativeIcqqBots) profiles[id] = bot as {readonly nickname:string};
         return Object.freeze(profiles);
       },
-    });
+    }), {get(target, property, receiver) {
+      if (typeof property === "string" && /^[1-9]\d*$/u.test(property)) return nativeIcqqBots.get(Number(property));
+      return Reflect.get(target, property, receiver);
+    }});
     Object.assign(globalThis, { Bot: legacyBot });
     const loadTimeout = parsePluginLoadMilliseconds(botConfig.plugin_load_timeout);
     if (loadTimeout === undefined) console.warn($t("app.text_aa5ff0ae8b"));
@@ -4768,6 +4781,15 @@ if (import.meta.main) {
       optionalTasks.push(optionalRuntime.done);
       for (const instance of optionalConfiguration.icqq) optionalTasks.push(runIcqqNativeInstance(instance, dispatch, {
         ...commonQqOptions(), signal: lifecycle.signal,
+        markdown: instance.markdown && {...instance.markdown, fileToUrl: (file, element) =>
+          fileToUrl(file as Parameters<typeof fileToUrl>[0], {name: typeof element.name === "string" ? element.name : undefined}).then(String)},
+        onNativeExtension({account, bot}) {
+          nativeIcqqBots.set(account, bot);
+          return () => { if (nativeIcqqBots.get(account) === bot) nativeIcqqBots.delete(account); };
+        },
+        onNativeEvent({event, data, signal}) {
+          if (legacyBot) legacy.exitHooks.emitNative(legacyBot, event, data, signal);
+        },
         messageIdDirectory: fileURLToPath(new URL("data/icqq/message-ids", root)),
         fileOptions: { resolvePreparedFile: (request, signal) => request.account === Number(instance.account)
           ? mediaDelivery.resolvePreparedFile(request, signal) : Promise.resolve(undefined) },

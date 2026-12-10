@@ -32,6 +32,21 @@ test("optional configuration never imports disabled SDKs and validates isolated 
   } finally {await rm(root,{recursive:true,force:true});}
 });
 
+test("optional adapter compatibility settings reach the SDK without logging in", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lotus-opt-compat-"));
+  try {
+    await mkdir(join(root,"config/optional-protocols"), {recursive:true});
+    const file = join(root,"config/optional-protocols/icqq.yaml");
+    await writeFile(file, "enable: true\ninstances:\n  main:\n    account: '123456'\n    markdown:\n      mode: mix\n      button: separate\n      appid: 123\n");
+    const result = await loadConfiguredOptionalProtocols(pathToFileURL(root+"/"), {signal:new AbortController().signal});
+    expect(result.icqq[0]?.markdown).toEqual({mode:"mix",button:"separate",appid:123});
+    await writeFile(file, "enable: true\ninstances:\n  main:\n    account: '123456'\n    markdown:\n      mode: invalid\n");
+    await expect(loadConfiguredOptionalProtocols(pathToFileURL(root+"/"), {signal:new AbortController().signal})).rejects.toThrow("optional-protocol:icqq:load-failed");
+    const node = {type:"node" as const,messages:[[{type:"face" as const,id:"14"}]]};
+    expect(optionalProtocolReplyParts([node, {type:"face",id:14}])).toEqual([node,{type:"face",id:"14"}]);
+  } finally {await rm(root,{recursive:true,force:true});}
+});
+
 test("scoped command dispatcher denies numeric identity inheritance and only serves explicit public modules", async () => {
   const commands = new CommandRegistry(); let reads = 0;
   commands.registerModule({name:"@lotus-yunzai/account",commands:{"#登录":()=>{reads++;return "private";}}});

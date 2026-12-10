@@ -17,6 +17,7 @@
     "./gacha-pool": "./gacha-pool-card.ts",
     "./gacha-version": "./gacha-version-card.ts",
     "./forward-images": "./forward-images.ts",
+    "./qqbot-media": "./qqbot-media.ts",
     "./generated-image": "./generated-image.ts",
     "./info-card": "./info-card.ts",
     "./passport-qr": "./passport-qr-card.ts",
@@ -26,6 +27,7 @@
   },
   "dependencies": {
     "@lotus-yunzai/gacha": "workspace:*",
+    "qrcode": "1.5.4",
     "skia-canvas": "4.0.2"
   }
 }

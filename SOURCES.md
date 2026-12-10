@@ -5,6 +5,8 @@
 | 来源 | 固定版本或引用 | 采用范围 |
 | --- | --- | --- |
 | ICQQ | `@icqqjs/icqq@1.13.8`，见 `adapters/icqq/SOURCES.md` | 通过获授权安装的内部 SDK 使用当前会话及网页票据；不公开分发 SDK、账号数据或凭据。 |
+| QQBot / ICQQ 协议兼容 | TRSS 固定来源与采用边界见 `adapters/qqbot/SOURCES.md`、`adapters/icqq/SOURCES.md` | 宿主接入子仓的消息转换、SDK 扩展及事件；不复制游戏业务，不将模拟验证写为真实账号验收。 |
+| SILK 语音编码 | [silk-wasm](https://github.com/idranme/silk-wasm)，`3.7.1`，MIT | QQBot 使用本机 FFmpeg 输出的 PCM 编码为 SILK；不包含私有 ICQQ SDK。 |
 | NapCatQQ | [9335843246e3b7a17944861f3ac8731a259732c2](https://github.com/NapNeko/NapCatQQ/tree/9335843246e3b7a17944861f3ac8731a259732c2/packages/napcat-core) | 仅参考 QQ 空间的 HTTP 路由、参数及响应事实；宿主独立实现，没有复制或改编其实现代码。源项目采用 Limited Redistribution License for NapCat，本项目不将其视为可自由复用的代码来源。 |
 | SnowLuma | [6f6ce1144b](https://git.fragrance.moe/Momoko-Ayase/SnowLuma/commit/6f6ce1144b) | 仅参考图片群公告的上传与提交协议事实。 |
 | undici 问题讨论 | [nodejs/undici#3624](https://github.com/nodejs/undici/issues/3624) | 参考上传接口对 multipart 结束边界的兼容要求。 |

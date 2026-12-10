@@ -6,9 +6,10 @@ import { HandlerScope } from "./handler.ts";
 
 export type LegacyExitReason = "exit" | "restart";
 type Listener = (this: object, reason: LegacyExitReason) => unknown;
-type LiveListener = (this: object, event: OneBotLegacySignal) => unknown;
+type LiveListener = (this: object, event: unknown) => unknown;
 type LiveBinding = { name: string; fn: LiveListener; once: boolean };
 const legacySignalNames = new Set([
+  "sync",
   "internal", "internal.input", "internal.input.input_status",
   "system", "system.offline", "system.offline.undefined",
 ]);
@@ -74,6 +75,20 @@ export class LegacyExitHooks {
           if (binding.once) listeners.splice(listeners.indexOf(binding), 1);
           void scope.invoke(() => binding.fn.call(bot, event)).catch(() => console.warn($t("lib.plugins.exit-hooks.text_b6d15131d8")));
         }
+      }
+    }
+  }
+
+  /** SDK-only events share plugin scope lifetime; no untrusted event name is accepted. */
+  emitNative(bot: object, event: "internal.input" | "sync", data: unknown, signal: AbortSignal) {
+    const names = event === "internal.input" ? [event, "internal"] : [event];
+    for (const scope of this.#published) {
+      const listeners = this.#live.get(scope);
+      for (const binding of [...listeners ?? []]) {
+        if (signal.aborted) return;
+        if (!names.includes(binding.name) || this.#live.get(scope) !== listeners || !listeners?.includes(binding)) continue;
+        if (binding.once) listeners.splice(listeners.indexOf(binding), 1);
+        void scope.invoke(() => binding.fn.call(bot, data)).catch(() => console.warn($t("lib.plugins.exit-hooks.text_b6d15131d8")));
       }
     }
   }

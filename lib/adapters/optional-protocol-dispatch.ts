@@ -36,9 +36,10 @@ export function optionalProtocolReplyParts(reply: MessageReply): readonly Protoc
   const parts = Array.isArray(reply) ? reply : [reply];
   for (const part of parts) {
     if (typeof part === "string") { if (part) output.push({ type: "text", text: part }); continue; }
-    if (part.type === "markdown" || part.type === "keyboard" || part.type === "link-card") { output.push(part); continue; }
+    if (part.type === "markdown" || part.type === "keyboard" || part.type === "link-card" || part.type === "node" || part.type === "raw" || part.type === "ark" || part.type === "embed") { output.push(part); continue; }
     const data = "data" in part ? part.data : part;
     if (part.type === "text" && typeof data.text === "string") output.push({ type: "text", text: data.text });
+    else if (part.type === "face" && (typeof data.id === "string" || typeof data.id === "number")) output.push({type:"face",id:String(data.id)});
     else if (part.type === "at" && (typeof data.qq === "string" || typeof data.qq === "number")) output.push({ type: "mention", id: String(data.qq) });
     else if ((part.type === "image" || part.type === "record" || part.type === "video") && data.file instanceof Uint8Array) {
       output.push({ type: part.type === "record" ? "audio" : part.type, bytes: data.file,

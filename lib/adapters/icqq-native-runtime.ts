@@ -1,3 +1,4 @@
+import type { IcqqMarkdownOptions } from "../../adapters/icqq/src/native-extension.ts";
 import type { IcqqWebOptions } from "./icqq-web-session.ts";
 import type { IcqqFileTransferOptions } from "./icqq-file-transfer.ts";
 import { createIcqqMessageIdAllocator } from "./icqq-native-message-ids.ts";
@@ -13,6 +14,10 @@ export interface IcqqNativeRuntimeOptions extends Omit<LocalOptions, "execute"> 
   readonly messageIdDirectory: string;
   readonly fileOptions?: IcqqFileTransferOptions;
   readonly webOptions?: IcqqWebOptions;
+  readonly markdown?: IcqqMarkdownOptions;
+  /** Trusted in-process SDK compatibility; never exposed through OneBot JSON or a public server. */
+  readonly onNativeExtension?: (context: {account:number;instance:string;bot:Record<string,any>;signal:AbortSignal}) => void | (()=>void) | Promise<void | (()=>void)>;
+  readonly onNativeEvent?: (context: {account:number;instance:string;event:"internal.input"|"sync";data:unknown;signal:AbortSignal}) => void | Promise<void>;
 }
 function delay(ms: number, signal: AbortSignal) {
   return new Promise<void>(resolve => {
@@ -41,8 +46,15 @@ export async function runIcqqNativeInstance(config: ConfiguredIcqqInstance,
       const candidate: unknown = lease.native;
       if (!candidate || typeof candidate !== "object" || !["getFriendList", "getGroupList", "getGroupInfo", "getGroupMemberInfo", "pickFriend", "pickGroup"]
         .every(name => typeof (candidate as Record<string, unknown>)[name] === "function")) throw new Error("icqq-native-api");
-      const bridge = createIcqqNativeBridge(account, candidate as IcqqNativeBridgeClient, () => lease.client.isOnline(), allocateMessageId, options.fileOptions, options.webOptions);
-      const native = candidate as IcqqNativeBridgeClient;
+      const sdk = candidate as IcqqNativeBridgeClient;
+      let extension: Record<string,any> | undefined;
+      if(options.onNativeExtension || options.markdown?.mode || options.markdown?.button){
+        const {createIcqqNativeExtension}=await import('../../adapters/icqq/src/native-extension.ts');
+        extension=await createIcqqNativeExtension(account,sdk as unknown as Record<string,any>,{signal:active,online:()=>lease.client.isOnline(),markdown:options.markdown});
+      }
+      // The same native target wrappers serve ordinary normalized replies and trusted extensions.
+      const native = (extension ?? sdk) as IcqqNativeBridgeClient;
+      const bridge = createIcqqNativeBridge(account, native, () => lease.client.isOnline(), allocateMessageId, options.fileOptions, options.webOptions);
       const ownerMethods = { nickname: "setNickname", signature: "setSignature", status: "setOnlineStatus",
         gender: "setGender", avatar: "setAvatar", deleteFriend: "deleteFriend" } as const;
       local = createOneBotLocalSession(account, dispatch, { ...options, signal: active, execute: bridge.execute,
@@ -62,6 +74,21 @@ export async function runIcqqNativeInstance(config: ConfiguredIcqqInstance,
         } catch { report("receive"); session.close(); }
       };
       subscriptions.push(lease.client.on("message", receive));
+      if (options.onNativeExtension) {
+        const cleanup=await options.onNativeExtension({account,instance:config.instance,bot:extension!,signal:active});
+        if(typeof cleanup==='function')subscriptions.push(cleanup);
+      }
+      if(options.onNativeEvent)for(const event of ['internal.input','sync'] as const){
+        const handler=(raw:unknown)=>{
+          if(active.aborted || !lease.client.isOnline())return;
+          const data=raw&&typeof raw==='object'&&!Array.isArray(raw)?{...raw,self_id:account}:raw;
+          try{void Promise.resolve(options.onNativeEvent!({account,instance:config.instance,event,data,signal:active})).catch(()=>report('receive'));}catch{report('receive');}
+        };
+        const dispose=lease.native.on(event,handler);
+        if(typeof dispose==='function')subscriptions.push(()=>dispose());
+        else if(lease.native.removeListener)subscriptions.push(()=>lease.native.removeListener!(event,handler));
+        else throw new Error('icqq-native-subscription');
+      }
       for (const category of ["notice", "request"]) {
         const handler = (raw: unknown) => {
           if (raw && typeof raw === "object" && !Array.isArray(raw)) receive({ ...raw, post_type: category });

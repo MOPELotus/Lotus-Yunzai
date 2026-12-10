@@ -54,6 +54,10 @@ export interface ProtocolButton {
   };
 }
 export type ProtocolRichReplyPart =
+  | {readonly type:"face"; readonly id:string}
+  | {readonly type:"ark"|"embed"; readonly data:Readonly<Record<string,unknown>>}
+  | {readonly type:"node"; readonly messages:readonly (readonly ProtocolReplyPart[])[]}
+  | {readonly type:"raw"; readonly parts:readonly ProtocolReplyPart[]}
   | { readonly type: "link-card"; readonly title: string; readonly description: string; readonly url: string; readonly imageUrl: string }
   | { readonly type: "markdown"; readonly content: string }
   | { readonly type: "markdown"; readonly templateId: string; readonly params: readonly { readonly key: string; readonly values: readonly string[] }[] }
@@ -107,6 +111,7 @@ export interface ProtocolProactiveTarget {
 }
 
 export interface ProtocolSend {
+  openGuildDirect?(memberId:string,signal?:AbortSignal):Promise<ProtocolProactiveTarget|undefined>;
   readActorProfile?(actorId?:string,signal?:AbortSignal):Promise<ProtocolActorProfile|undefined>;
   readMessage?(signal?:AbortSignal):Promise<ProtocolReadMessageResult>;
   (parts: readonly ProtocolReplyPart[]): Promise<ProtocolReceipt>;
@@ -140,6 +145,7 @@ export type ProtocolReceipt =
   | { readonly status: "rejected" | "unknown" | "unsupported" };
 
 export interface ProtocolGateway {
+  openGuildDirect?(route:ProtocolRoute,memberId:string,signal:AbortSignal):Promise<ProtocolProactiveTarget|undefined>;
   recallModeratedMessage?(policy: ProtocolModerationPolicy, route: ProtocolRoute, options: { readonly authority: string }, signal: AbortSignal): Promise<ProtocolScopeOperationResult>;
   readTargetScope?(target: ProtocolProactiveTarget, operation: ProtocolTargetReadOperation, signal: AbortSignal): Promise<ProtocolScopeOperationResult>;
   listMembersFromTarget?(target: ProtocolProactiveTarget, signal: AbortSignal): Promise<ProtocolMemberListResult>;

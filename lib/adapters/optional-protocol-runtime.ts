@@ -273,6 +273,11 @@ export function startOptionalProtocols(registrations: readonly OptionalProtocolR
             return receipt;
           };
           const allowedActors = new Set([message.actor,...message.parts.filter(part=>part.type === "mention").map(part=>part.id)]);
+          if (gateway.openGuildDirect) send.openGuildDirect = async (memberId, callerSignal) => {
+            const readSignal = callerSignal ? AbortSignal.any([active, callerSignal]) : active;
+            if (readSignal.aborted || !live.has(registration) || !allowedActors.has(memberId)) return;
+            return gateway.openGuildDirect!({scope,conversation,replyTo:messageId},memberId,readSignal).catch(() => undefined);
+          };
           send.readMessage = async callerSignal => {
             const readSignal = callerSignal ? AbortSignal.any([active,callerSignal]) : active;
             if(readSignal.aborted || !live.has(registration)) return {status:"rejected"};

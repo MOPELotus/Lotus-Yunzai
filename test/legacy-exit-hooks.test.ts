@@ -2,6 +2,25 @@ import { expect, spyOn, test } from "bun:test";
 import { LegacyExitHooks } from "../lib/plugins/exit-hooks.ts";
 import { HandlerScope } from "../lib/plugins/handler.ts";
 
+test("native ICQQ input and sync hooks stop with their plugin scope", async () => {
+  const hooks = new LegacyExitHooks(), scope = new HandlerScope(), active = new AbortController();
+  const received: unknown[] = [];
+  hooks.track(scope);
+  scope.run(() => {
+    hooks.add("sync", (event: unknown) => received.push(event), true);
+    hooks.add("internal.input", (event: unknown) => received.push(event));
+  });
+  hooks.publish(scope);
+  hooks.emitNative({}, "sync", 1, active.signal);
+  hooks.emitNative({}, "sync", 2, active.signal);
+  hooks.emitNative({}, "internal.input", 3, active.signal);
+  await Bun.sleep(0);
+  expect(received).toEqual([1, 3]);
+  hooks.discard(scope);
+  hooks.emitNative({}, "internal.input", 4, active.signal);
+  expect(received).toEqual([1, 3]);
+});
+
 test("遵循重复订阅和逆序移除，隔离报错、卸载与等待超时", async () => {
   const hooks = new LegacyExitHooks(30);
   const discarded = new HandlerScope();

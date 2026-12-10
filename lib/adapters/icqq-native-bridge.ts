@@ -14,10 +14,16 @@ import type { LocalOneBotActionResult } from "./onebot.ts";
 type RecordValue = Record<string, unknown>;
 const object = (value: unknown): value is RecordValue => !!value && typeof value === "object" && !Array.isArray(value);
 const id = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+function receiptId(value: unknown): string | undefined {
+  if(!object(value))return;
+  if(typeof value.message_id==='string'&&value.message_id)return value.message_id;
+  if(Array.isArray(value.message_id)&&value.message_id.length&&value.message_id.length<=128&&value.message_id.every(id=>typeof id==='string'&&id))return value.message_id.at(-1);
+}
 interface Target extends IcqqMusicTarget { getChatHistory?(sequence: number, count?: number): Promise<unknown[]>; sendMsg(parts: unknown[], quote?: unknown): Promise<unknown>; makeForwardMsg?(nodes: unknown[]): Promise<unknown> }
 export interface IcqqNativeBridgeClient extends IcqqNativeActionClient, IcqqNativeRequestClient, IcqqNativeAnnouncementClient, IcqqWebClient {
   readonly uin: number;
   readonly nickname?: string;
+  getForwardMsg?(resid: string, fileName?: string): Promise<unknown[]>;
   getFriendList(): Map<number, unknown>;
   getGroupList(): Map<number, unknown>;
   getGroupInfo(group: number, noCache?: boolean): Promise<unknown>;
@@ -255,6 +261,51 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     if (mediaResult) return mediaResult;
     const actionResult = await nativeActions(action, params, signal);
     if (actionResult) return actionResult;
+    if (action === "get_group_msg_history" && id(params.group_id)) {
+      const count = params.count === undefined ? 20 : params.count;
+      if (!Number.isInteger(count) || Number(count) < 1 || Number(count) > 20 ||
+        params.message_seq !== undefined && (!Number.isInteger(params.message_seq) || Number(params.message_seq) < 0)) return unsupported;
+      const target = native.pickGroup(params.group_id, true);
+      if (!target.getChatHistory) return unsupported;
+      const rows = await target.getChatHistory(params.message_seq === undefined ? 0 : Number(params.message_seq), Number(count));
+      if (!active(signal) || !Array.isArray(rows) || rows.length > Number(count)) return {status:"unknown",retcode:1500};
+      const result: RecordValue[] = [];
+      for (const value of rows) {
+        if (!object(value) || value.message_type !== "group" || value.group_id !== params.group_id) return {status:"failed",retcode:1500};
+        const normalized = incoming({...value,self_id:account}); if (!normalized) return {status:"failed",retcode:1500}; result.push(normalized);
+      }
+      return ok({messages:result});
+    }
+    if (action === "get_forward_msg" && typeof (params.message_id ?? params.id) === "string" && native.getForwardMsg) {
+      const resid = String(params.message_id ?? params.id);
+      if (!resid || resid.length > 1024 || /[\x00-\x20]/u.test(resid) || params.file_name !== undefined && (typeof params.file_name !== "string" || params.file_name.length > 1024)) return unsupported;
+      const result = await native.getForwardMsg(resid, params.file_name as string | undefined);
+      if (!active(signal) || !Array.isArray(result) || result.length > 100) return {status:"unknown",retcode:1500};
+      // Forward nodes are content, not live messages: do not invent sequence IDs or add them to the live receipt cache.
+      const nodes: RecordValue[] = [];
+      for(const node of result){
+        if(!object(node) || !Array.isArray(node.message) || node.message.length>128)return {status:"failed",retcode:1500};
+        const content:RecordValue[]=[];
+        for(const element of node.message){
+          if(!object(element) || typeof element.type!=="string")continue;
+          const type=element.type;
+          if(type==='text' && typeof element.text==='string' && element.text.length<=65536)content.push({type,data:{text:element.text}});
+          else if(type==='at' && (element.qq==='all'||id(Number(element.qq))))content.push({type,data:{qq:String(element.qq)}});
+          else if(type==='face' && Number.isInteger(element.id))content.push({type,data:{id:String(element.id)}});
+          else if(type==='json'){const data=safeJson(element.data);if(data!==undefined)content.push({type,data:{data}});}
+          else if(type==='xml' && typeof element.data==='string' && element.data.length<=262144)content.push({type,data:{data:element.data}});
+          else if(['image','record','video','flash'].includes(type)){
+            const url=icqqMediaUrl(element.url);if(url)content.push({type:type==='flash'?'image':type,data:{file:url,url}});
+          } else {
+            const rich=decodeIcqqNativeRichPart(type==='markdown'?{type,content:element.content}:element);
+            if(rich){const {type:kind,...data}=rich;content.push({type:kind,data});}
+          }
+        }
+        nodes.push({sender:{user_id:id(node.user_id)?node.user_id:0,nickname:typeof node.nickname==='string'?node.nickname.slice(0,256):''},
+          time:typeof node.time==='number'?node.time:0,content,message:content});
+      }
+      return ok({messages:nodes});
+    }
     if (action === "get_login_info") return ok({ user_id: account, nickname: native.nickname ?? String(account) });
     if (action === "get_friend_list") return ok([...native.getFriendList().values()]);
     if (action === "get_group_list") return ok([...native.getGroupList().values()]);
@@ -302,23 +353,36 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       if (!id(peer) || !Array.isArray(params.messages) || !params.messages.length || params.messages.length > 100) return unsupported;
       const prepared: { release(): Promise<void> }[] = [];
       try {
+      let nodeCount = 0;
+      const target = recipient(group, peer);
+      async function compileNodes(input: unknown[], depth = 0): Promise<unknown[] | undefined> {
+      if (depth > 8) return;
       const nodes: unknown[] = [];
-      for (const node of params.messages) {
-        if (!object(node) || node.type !== "node" || !object(node.data)) return unsupported;
+      for (const node of input) {
+        if (++nodeCount > 100) return;
+        if (!object(node) || node.type !== "node" || !object(node.data)) return undefined;
         const data = node.data;
         const content = typeof data.content === "string" ? [{type: "text", data: {text: data.content}}] : data.content;
-        if (!Array.isArray(content) || content.length > 128) return unsupported;
+        if (!Array.isArray(content) || content.length > 128) return undefined;
         const message: unknown[] = [];
         for (const part of content) {
-          if (!object(part) || !object(part.data)) return unsupported;
-          if (part.type === "icqq_native_rich") { const rich=decodeIcqqNativeRichPart(part.data.payload); if(!rich || rich.type==="share")return unsupported; message.push(rich); }
+          if (!object(part) || !object(part.data)) return undefined;
+          if (part.type === "node") {
+            if (!target.makeForwardMsg || !object(part.data)) return;
+            const children = Array.isArray(part.data.nodes) ? part.data.nodes : [part];
+            // A nested node contains its own content; wrap its converted children as a genuine SDK forward element.
+            const nested = await compileNodes(children, depth + 1);
+            if (!nested || !active(signal)) return;
+            message.push(await target.makeForwardMsg(nested));
+          }
+          else if (part.type === "icqq_native_rich") { const rich=decodeIcqqNativeRichPart(part.data.payload); if(!rich || rich.type==="share")return undefined; message.push(rich); }
           else if (part.type === "text" && typeof part.data.text === "string") message.push({type: "text", text: part.data.text});
           else if (part.type === "at" && (part.data.qq === "all" || id(Number(part.data.qq))))
             message.push({type: "at", qq: part.data.qq === "all" ? "all" : Number(part.data.qq)});
           else if (part.type === "json" && typeof part.data.data === "string" && part.data.data.length <= 262144) {
             let parsed: unknown;
-            try { parsed = JSON.parse(part.data.data); } catch { return unsupported; }
-            if (safeJson(parsed) === undefined) return unsupported;
+            try { parsed = JSON.parse(part.data.data); } catch { return undefined; }
+            if (safeJson(parsed) === undefined) return undefined;
             message.push({type: "json", data: parsed});
           } else if (part.type === "xml" && typeof part.data.data === "string" && part.data.data.length <= 262144)
             message.push({type: "xml", data: part.data.data, ...(Number.isInteger(Number(part.data.id)) ? {id: Number(part.data.id)} : {})});
@@ -326,25 +390,29 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
             part.data.file.length <= 44_739_256 && part.data.file.startsWith("base64://"))
             message.push({type: part.type, file: Buffer.from(part.data.file.slice(9), "base64")});
           else if ((part.type === "image" || part.type === "record" || part.type === "video") && typeof part.data.file === "string") {
-            const lease = await files.prepared(group ? "group" : "private", peer, part.data.file, part.data.name, part.type, signal);
-            if (!lease) return unsupported;
+            const lease = await files.prepared(group ? "group" : "private", peer as number, part.data.file, part.data.name, part.type, signal);
+            if (!lease) return undefined;
             prepared.push(lease); message.push({ type: part.type, file: lease.path });
           }
           else if (part.type === "face" && typeof part.data.id === "string" && /^\d{1,6}$/u.test(part.data.id))
             message.push({type: "face", id: Number(part.data.id)});
-          else return unsupported;
+          else return undefined;
         }
-        if (!message.length) return unsupported;
+        if (!message.length) return undefined;
         const user = Number(data.user_id ?? data.uin);
-        nodes.push({user_id: id(user) ? user : account, nickname: typeof data.nickname === "string" ? data.nickname.slice(0,256) : String(user), message});
+        nodes.push({user_id: id(user) ? user : account, nickname: typeof (data.nickname ?? data.name) === "string" ? String(data.nickname ?? data.name).slice(0,256) : String(user), message});
       }
-      const target = recipient(group, peer);
+      return nodes;
+      }
+      const nodes = await compileNodes(params.messages);
+      if (!nodes) return unsupported;
       if (!target.makeForwardMsg || !active(signal)) return unsupported;
       const forward = await target.makeForwardMsg(nodes);
       if (!active(signal)) return {status: "unknown", retcode: 1500};
       const result = await target.sendMsg([forward]);
-      if (!object(result) || typeof result.message_id !== "string" || !result.message_id || !active(signal)) return {status: "unknown", retcode: 1500};
-      const local = remember(result.message_id);
+      const provider=receiptId(result);
+      if (!provider || !active(signal)) return {status: "unknown", retcode: 1500};
+      const local = remember(provider);
       if (!group && temporaryGroup === undefined) sentPrivatePeers.set(local, peer);
       return ok({message_id: local});
       } finally { await Promise.allSettled(prepared.map(lease => lease.release())); }
@@ -388,8 +456,9 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     const target = recipient(params.message_type === "group", targetId);
     // A failed/uncertain write is never retried here.
     const receipt = await target.sendMsg(parts, quote);
-    if (!object(receipt) || typeof receipt.message_id !== "string" || !receipt.message_id || !active(signal)) return { status: "unknown", retcode: 1500 };
-    const local = remember(receipt.message_id);
+    const provider=receiptId(receipt);
+    if (!provider || !active(signal)) return { status: "unknown", retcode: 1500 };
+    const local = remember(provider);
     if (params.message_type === "private" && temporaryGroup === undefined) sentPrivatePeers.set(local, targetId);
     return ok({ message_id: local });
     } finally { await Promise.allSettled(prepared.map(lease => lease.release())); }

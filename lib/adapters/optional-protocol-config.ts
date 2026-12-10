@@ -15,6 +15,7 @@ export interface ConfiguredIcqqInstance {
   readonly instance: string;
   readonly account: string;
   readonly factory: IcqqNativeSdkFactory;
+  readonly markdown?: import("../../adapters/icqq/src/native-extension.ts").IcqqMarkdownOptions;
 }
 export interface ConfiguredOptionalProtocols {
   readonly qqBotOperatorPermissions?: ReturnType<typeof createQqBotOperatorPermissions>;
@@ -24,8 +25,8 @@ export interface ConfiguredOptionalProtocols {
 }
 const instancePattern = /^[a-z][a-z0-9-]{0,47}$/u;
 const properties = {
-  qqbot: new Set(["appId", "appSecret", "sandbox", "groupAndPrivate", "guild", "guildDirect", "transport", "interactions", "allowedButtonSchemes", "proactive", "members", "guildDiscovery", "userInfo", "moderationRecall", "scopeOperations", "noticeGroups", "operatorPrincipals"]),
-  icqq: new Set(["account", "password", "platform", "version", "signEndpoint", "dataDirectory", "loginTimeoutMs"]),
+  qqbot: new Set(["appId", "appSecret", "sandbox", "groupAndPrivate", "guild", "guildDirect", "transport", "interactions", "allowedButtonSchemes", "proactive", "members", "guildDiscovery", "userInfo", "moderationRecall", "scopeOperations", "noticeGroups", "operatorPrincipals", "markdown", "imageMaxBytes", "callbackCommands", "urlToQr"]),
+  icqq: new Set(["account", "password", "platform", "version", "signEndpoint", "dataDirectory", "loginTimeoutMs", "markdown"]),
 };
 function object(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -58,6 +59,7 @@ export interface OptionalProtocolLoadOptions {
   readonly onQqBotNotice?: (instance: string) => QqBotDependencies["onNotice"];
   readonly onQqBotLifecycle?: (instance: string) => QqBotDependencies["onLifecycle"];
   readonly onIcqqChallenge?: (instance: string) => IcqqSdkOptions["onLoginChallenge"];
+  readonly qqBotMedia?: Pick<QqBotDependencies, "publishFile" | "transformAudio" | "compressImage" | "qrCode">;
 }
 /** Only explicitly enabled adapters are imported. Package credentials stay in the package manager. */
 export async function loadConfiguredOptionalProtocols(root: URL, options: OptionalProtocolLoadOptions): Promise<ConfiguredOptionalProtocols> {
@@ -82,14 +84,19 @@ export async function loadConfiguredOptionalProtocols(root: URL, options: Option
             guild: parsed.guild !== undefined && parsed.guild !== "off", noticeGroups: Object.freeze([...(parsed.noticeGroups ?? [])]) });
           const principals = parseQqBotOperatorPrincipals(operatorPrincipals);
           if (principals.length) operatorPolicies.push({ instance, appId: parsed.appId, principals });
-          const gateway: ProtocolGateway = mod.createQqBotGateway(parsed, {onInteraction: options.onQqBotInteraction?.(instance), onNotice: options.onQqBotNotice?.(instance), onLifecycle: options.onQqBotLifecycle?.(instance)});
+          const gateway: ProtocolGateway = mod.createQqBotGateway(parsed, {...options.qqBotMedia, onInteraction: options.onQqBotInteraction?.(instance), onNotice: options.onQqBotNotice?.(instance), onLifecycle: options.onQqBotLifecycle?.(instance)});
           gateways.push({ adapter, instance, gateway });
         }
       } else {
         const mod = await load("icqq") as Modules["icqq"];
         const accounts = new Set<string>();
         for (const { instance, options: settings } of instances) {
-          const { account, password, platform, version, signEndpoint, dataDirectory, loginTimeoutMs } = settings;
+          const { account, password, platform, version, signEndpoint, dataDirectory, loginTimeoutMs, markdown } = settings;
+          const md = markdown === undefined ? undefined : object(markdown);
+          if (markdown !== undefined && (!md || Object.keys(md).some(key => !["mode", "button", "appid"].includes(key)) ||
+            md.mode !== undefined && md.mode !== false && !["markdown", "mix"].includes(String(md.mode)) ||
+            md.button !== undefined && md.button !== false && !["direct", "separate"].includes(String(md.button)) ||
+            md.appid !== undefined && (typeof md.appid !== "number" || !Number.isSafeInteger(md.appid) || md.appid <= 0))) throw new Error("configuration");
           if (typeof account !== "string" || !/^[1-9]\d*$/u.test(account) || !Number.isSafeInteger(Number(account)) || accounts.has(account) ||
               (password !== undefined && typeof password !== "string") || (version !== undefined && typeof version !== "string") ||
               (platform !== undefined && (typeof platform !== "number" || !Number.isInteger(platform) || platform < 1 || platform > 7)) ||
@@ -103,7 +110,7 @@ export async function loadConfiguredOptionalProtocols(root: URL, options: Option
             version: version as string | undefined, signEndpoint: signEndpoint as string | undefined,
             loginTimeoutMs: loginTimeoutMs as number | undefined, onLoginChallenge: options.onIcqqChallenge?.(instance),
           });
-          icqq.push({ instance, account, factory });
+          icqq.push({ instance, account, factory, ...(md && {markdown: md as ConfiguredIcqqInstance["markdown"]}) });
         }
       }
     } catch {
