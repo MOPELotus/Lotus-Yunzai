@@ -314,7 +314,7 @@ test("正常面板仅在确认出图后登记当时底图并校验本人档案",
     const result = await query("#芙宁娜面板", { self_id: 99, user_id: 42, message_type: "group", group_id: 77 });
     expect(result).toMatchObject({ type: "delivery", message: { type: "image", file: png } });
     expect(records).toEqual([]);
-    if (typeof result !== "object" || result === null || !("onDelivered" in result)) throw Error("missing receipt");
+    if (typeof result !== "object" || result === null || !("type" in result) || result.type !== "delivery") throw Error("missing receipt");
     await result.onDelivered(123);
     expect(records).toEqual([{ confirmed: 123, original: photo, profileId: 1, uid }]);
   } finally { await rm(root, { recursive: true, force: true }); }

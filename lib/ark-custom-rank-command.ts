@@ -6,6 +6,8 @@ import {
   arkCustomRankSessions, queryArkCustomPanel, queryArkCustomRank, readArkCustomRankToken,
   type ArkCustomRankQuery, type ArkCustomRankRow,
 } from "./ark-custom-rank.ts";
+import { mayManageGameSettings, gameSettingsContextCurrent } from "./scoped-game-settings.ts";
+import { protocolConversationKey } from "./adapters/optional-protocol.ts";
 import type { CommandReply, MessageFallbackContext } from "./commands.ts";
 
 type Game = ArkCustomRankQuery["game"];
@@ -13,7 +15,7 @@ type Metric = ArkCustomRankQuery["metric"];
 type Filter = ArkCustomRankQuery["filters"][number];
 type RankContext = Partial<Pick<MessageFallbackContext, "self_id" | "user_id" | "group_id" |
   "isDelegated" | "isBotMaster" | "lookupReply" | "reply_id" | "inlineImageByteLimit" | "groupActivitySignal" |
-  "privateCredentialSignal">> & { readonly message_type?: string; readonly adapter?: string };
+  "privateCredentialSignal" | "profileOwner" | "protocolMessage">> & { readonly message_type?: string; readonly adapter?: string };
 type Character = { readonly id: number; readonly name: string };
 export type ArkRankRenderModel = {
   readonly title: string;
@@ -144,50 +146,56 @@ export function createArkRankCommand(game: Game, signal: AbortSignal, {
 }, {
   fetchRank = queryArkCustomRank, fetchPanel = queryArkCustomPanel, readToken = readArkCustomRankToken, sessions = arkCustomRankSessions,
 } = {}) {
-  const admittedOwner = (context: RankContext) => context.user_id !== undefined && !context.isDelegated && context.isBotMaster?.(context.user_id) === true;
+  const admittedOwner = (context: RankContext) => mayManageGameSettings(context);
   const tokenFor = (context: RankContext) => admittedOwner(context) ? readToken() : undefined;
   return async (intent: NonNullable<RankCommand>, context: RankContext): Promise<CommandReply | undefined> => {
     if ((intent.game && intent.game !== game) || signal.aborted) return;
-    if (context.isDelegated || !context.self_id || !context.user_id ||
-        (context.adapter !== undefined && context.adapter !== "onebot" && context.adapter !== "milky") ||
-        (context.message_type !== "group" && context.message_type !== "private")) return $t("lib.ark-custom-rank-command.text_9412ff69ac");
-    const connection = context.message_type === "group" ? context.groupActivitySignal : context.privateCredentialSignal;
+    const opaque = context.profileOwner;
+    const validRoute = opaque !== undefined
+      ? context.protocolMessage !== undefined && protocolConversationKey(context.protocolMessage) === opaque.conversationKey
+      : !!context.self_id && !!context.user_id &&
+        (context.adapter === undefined || context.adapter === "onebot" || context.adapter === "milky") &&
+        (context.message_type === "group" || context.message_type === "private");
+    if (context.isDelegated || !gameSettingsContextCurrent(context) || !validRoute) {
+      return $t("lib.ark-custom-rank-command.text_9412ff69ac");
+    }
+    const connection = context.profileOwner?.signal ?? (context.message_type === "group" ? context.groupActivitySignal : context.privateCredentialSignal);
     if (!connection || connection.aborted) return;
     const active = AbortSignal.any([signal, connection]);
 
     if (intent.type === "help") {
       const advanced = !!await tokenFor(context);
-      return active.aborted ? undefined : help(game, advanced && admittedOwner(context));
+      return (active.aborted || !gameSettingsContextCurrent(context)) ? undefined : help(game, advanced && admittedOwner(context));
     }
     if (intent.type === "panel") {
       const record = sessions.find(context);
       if (record && record.game !== game) return;
       if (!Number.isSafeInteger(intent.rank) || intent.rank < 1 || intent.rank > 20) return $t("lib.ark-custom-rank-command.text_7fb32b802a");
-      if (!record || !context.lookupReply) return $t("lib.ark-custom-rank-command.text_8918bb3f0c");
+      if (!record || (context.profileOwner === undefined && !context.lookupReply)) return $t("lib.ark-custom-rank-command.text_8918bb3f0c");
       const index = intent.rank - 1;
       const uid = record.uids[index];
       if (index >= record.count || !uid) return $t("lib.ark-custom-rank-command.text_b6bd852fbc");
-      if (record.authorizedBy !== undefined && (!admittedOwner(context) || record.authorizedBy !== context.user_id)) {
+      if (record.authorizedBy !== undefined && (!admittedOwner(context) || record.authorizedBy !== (context.profileOwner?.owner ?? context.user_id))) {
         return $t("lib.ark-custom-rank-command.text_71963931ea");
       }
       const token = record.authorizedBy === undefined ? undefined : await tokenFor(context);
       if (record.authorizedBy !== undefined && !token) return $t("lib.ark-custom-rank-command.text_13a7d571fc");
-      const quote = await context.lookupReply().catch(() => undefined);
-      if (active.aborted) return;
-      if (quote?.user_id !== context.self_id || sessions.find(context) !== record) return $t("lib.ark-custom-rank-command.text_e869cbf079");
+      const quote = context.profileOwner === undefined ? await context.lookupReply!().catch(() => undefined) : undefined;
+      if (active.aborted || !gameSettingsContextCurrent(context)) return;
+      if ((context.profileOwner === undefined && quote?.user_id !== context.self_id) || sessions.find(context) !== record) return $t("lib.ark-custom-rank-command.text_e869cbf079");
       if (record.authorizedBy !== undefined && !admittedOwner(context)) return $t("lib.ark-custom-rank-command.text_c09e0c00a9");
       const character = { id: record.characterId, name: record.name };
       const panel = await fetchPanel(record.queryId, index, active, token);
-      if (active.aborted || sessions.find(context) !== record) return;
+      if (active.aborted || !gameSettingsContextCurrent(context) || sessions.find(context) !== record) return;
       if (record.authorizedBy !== undefined && !admittedOwner(context)) return $t("lib.ark-custom-rank-command.text_c09e0c00a9");
       if ("message" in panel) return panel.message;
       try {
         const image = await renderPanel(character, uid, panel.snapshot, context);
-        if (active.aborted || sessions.find(context) !== record) return;
+        if (active.aborted || !gameSettingsContextCurrent(context) || sessions.find(context) !== record) return;
         if (record.authorizedBy !== undefined && !admittedOwner(context)) return $t("lib.ark-custom-rank-command.text_c09e0c00a9");
         return image ?? $t("lib.ark-custom-rank-command.text_aa55b507af");
       } catch {
-        if (!active.aborted) return $t("lib.ark-custom-rank-command.text_a6556564ad");
+        if (!(active.aborted || !gameSettingsContextCurrent(context))) return $t("lib.ark-custom-rank-command.text_a6556564ad");
       }
       return;
     }
@@ -201,9 +209,9 @@ export function createArkRankCommand(game: Game, signal: AbortSignal, {
     const needsToken = parsed.filters.some(({ field }) => field !== "cons");
     const token = needsToken ? await tokenFor(context) : undefined;
     if (needsToken && (!token || !admittedOwner(context))) return $t("lib.ark-custom-rank-command.text_d9231430ee");
-    if (active.aborted) return;
+    if (active.aborted || !gameSettingsContextCurrent(context)) return;
     const result = await fetchRank({ game, characterId: character.id, metric: intent.metric, filters: parsed.filters, count: parsed.count }, active, token);
-    if (active.aborted) return;
+    if (active.aborted || !gameSettingsContextCurrent(context)) return;
     if (needsToken && !admittedOwner(context)) return $t("lib.ark-custom-rank-command.text_c09e0c00a9");
     if ("message" in result) return result.message;
     if (!result.rows.length) return $t("lib.ark-custom-rank-command.text_00a2be2684", { "name": character.name });
@@ -214,13 +222,20 @@ export function createArkRankCommand(game: Game, signal: AbortSignal, {
       return [$t("lib.ark-custom-rank-command.text_4c967dae45", { "name": character.name, "mode": mode }), $t("lib.ark-custom-rank-command.text_83dbb3680a", { "filterText": parsed.filterText }),
         ...result.rows.map((row, i) => `${i + 1}. ${row.uid} · ${(intent.metric === "damage" ? row.damage : row.score) ?? "—"}`)].join("\n");
     });
-    if (active.aborted) return;
+    if (active.aborted || !gameSettingsContextCurrent(context)) return;
     if (needsToken && !admittedOwner(context)) return $t("lib.ark-custom-rank-command.text_c09e0c00a9");
-    return { type: "delivery", message: body, onDelivered(messageId) {
-      if (active.aborted || (needsToken && !admittedOwner(context))) return;
+    const remember = (messageId: number | string) => {
+      if (active.aborted || !gameSettingsContextCurrent(context) || (needsToken && !admittedOwner(context))) return;
       sessions.remember(context, messageId, { game, characterId: character.id, name: character.name, queryId: result.queryId,
         count: result.rows.length, uids: result.rows.slice(0, 20).map(({ uid }) => uid),
-        ...(needsToken && { authorizedBy: context.user_id }) });
+        ...(needsToken && { authorizedBy: context.profileOwner?.owner ?? context.user_id }) });
+    };
+    if (context.profileOwner !== undefined) return { type: "protocol-delivery", message: body, onDelivered(receipt) {
+      const message = context.protocolMessage;
+      if (!message || receipt.actor !== message.actor || receipt.conversationKey !== context.profileOwner!.conversationKey ||
+          protocolConversationKey(receipt) !== context.profileOwner!.conversationKey) return;
+      remember(receipt.id);
     } };
+    return { type: "delivery", message: body, onDelivered: remember };
   };
 }

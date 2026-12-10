@@ -2,6 +2,8 @@ import { createTranslator as createTextTranslator } from "../packages/i18n/index
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 // Ark request and response shapes follow e81b5ef. See rank-statistics.LICENSE.
+import { isScopedBusinessIdentity } from "./scoped-business-identity.ts";
+import { protocolConversationKey } from "./adapters/optional-protocol.ts";
 import type { MessageEvent } from "./messages.ts";
 import { arkRankTokenEnvironment, arkRankTokenKey, isArkRankToken } from "./ark-rank-credentials.ts";
 import { postArkQuery, type RankStatsTransport } from "./rank-statistics.ts";
@@ -149,7 +151,7 @@ export async function readArkCustomRankToken(): Promise<string | undefined> {
   return isArkRankToken(token) ? token : undefined;
 }
 
-type RankContext = Partial<Pick<MessageEvent, "self_id" | "user_id" | "group_id" | "reply_id" | "isDelegated">> & {
+type RankContext = Partial<Pick<MessageEvent, "self_id" | "user_id" | "group_id" | "reply_id" | "isDelegated" | "profileOwner" | "protocolMessage">> & {
   readonly adapter?: string;
   readonly message_type?: string;
 };
@@ -160,10 +162,17 @@ type RankReceipt = {
   readonly queryId: string;
   readonly count: number;
   readonly uids: readonly string[];
-  readonly authorizedBy?: number;
+  readonly authorizedBy?: number | string;
 };
 
 function scope(context: RankContext, messageId: number | string | undefined) {
+  if (context.profileOwner !== undefined) {
+    const owner = context.profileOwner, message = context.protocolMessage;
+    if (context.isDelegated || !isScopedBusinessIdentity(owner) || !owner.current() || !message ||
+        protocolConversationKey(message) !== owner.conversationKey || typeof messageId !== "string" ||
+        !messageId.length || messageId.length > 2048 || /[\x00-\x1f\x7f]/u.test(messageId)) return;
+    return JSON.stringify([owner.realmKey, owner.authRevision, owner.conversationKey, message.actor, messageId]);
+  }
   const { adapter = "onebot", self_id: bot, message_type: scene } = context;
   const peer = scene === "group" ? context.group_id : context.user_id;
   if (context.isDelegated || !positiveId(bot) || !positiveId(peer) ||
@@ -177,21 +186,21 @@ function scope(context: RankContext, messageId: number | string | undefined) {
 export function createArkCustomRankSessions(now = Date.now) {
   const sessions = new Map<string, { receipt: RankReceipt; expires: number }>();
   return {
-    remember(context: RankContext, messageId: number, receipt: RankReceipt) {
+    remember(context: RankContext, messageId: number | string, receipt: RankReceipt) {
       const key = scope(context, messageId);
       if (!key || !queryIdPattern.test(receipt.queryId) || !positiveId(receipt.count) || receipt.count > 50 ||
           receipt.uids.length !== Math.min(receipt.count, 20) || receipt.uids.some(uid => arkPublicUid(uid) !== uid) ||
-          (receipt.authorizedBy !== undefined && receipt.authorizedBy !== context.user_id)) return;
+          (receipt.authorizedBy !== undefined && receipt.authorizedBy !== (context.profileOwner?.owner ?? context.user_id))) return;
       sessions.delete(key);
       if (sessions.size >= 1024) sessions.delete(sessions.keys().next().value!);
       sessions.set(key, { receipt, expires: now() + lifetime });
     },
     find(context: RankContext) {
-      const key = scope(context, context.reply_id);
+      const key = scope(context, context.profileOwner !== undefined ? context.protocolMessage?.replyTo : context.reply_id);
       if (!key) return;
       const session = sessions.get(key);
       if (session && session.expires > now()) {
-        if (session.receipt.authorizedBy === undefined || session.receipt.authorizedBy === context.user_id) return session.receipt;
+        if (session.receipt.authorizedBy === undefined || session.receipt.authorizedBy === (context.profileOwner?.owner ?? context.user_id)) return session.receipt;
         return;
       }
       sessions.delete(key);

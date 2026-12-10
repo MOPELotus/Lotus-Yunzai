@@ -128,7 +128,7 @@ export function legacyWishReincarnationMinutes(...values: readonly unknown[]) {
 }
 
 export function validWishGroup(id: string) {
-  return /^[1-9]\d{0,15}$/u.test(id) && Number.isSafeInteger(Number(id));
+  return /^qqbot_[a-f0-9]{64}$/u.test(id) || /^[1-9]\d{0,15}$/u.test(id) && Number.isSafeInteger(Number(id));
 }
 
 function allowance(value: unknown) {

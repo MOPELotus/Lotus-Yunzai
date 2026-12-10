@@ -1,3 +1,5 @@
+import { isScopedBusinessIdentity } from "./scoped-business-identity.ts";
+import { protocolConversationKey } from "./adapters/optional-protocol.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -15,7 +17,7 @@ export type PanelTransferAccess = {
 type Game = PanelTransferOwner["game"];
 type Parsed = { readonly game: Game; readonly action: "export" | "import"; readonly profileId: number;
   readonly code?: string; readonly uid?: string; readonly invalid?: true };
-export type TransferContext = Partial<Pick<MessageEvent, "self_id" | "user_id" | "isDelegated" | "attachmentOnly" |
+export type TransferContext = Partial<Pick<MessageEvent, "profileOwner" | "protocolMessage" | "self_id" | "user_id" | "isDelegated" | "attachmentOnly" |
   "privateCredentialSignal">> & {
   readonly reply?: (message: string, quote?: boolean) => unknown;
   readonly message_type?: string;
@@ -68,58 +70,74 @@ export function createPanelTransferCommand(game: Game, signal: AbortSignal, bind
   const command = game === "gs" ? "#" : "*";
   return async (parsed: Parsed, context: TransferContext) => {
     if (parsed.game !== game || signal.aborted) return;
-    const { message_type: type, self_id: botId, user_id: userId, privateCredentialSignal, panelTransfer } = context;
-    if (type !== "private" || context.isDelegated || context.attachmentOnly || !botId || !userId || !privateCredentialSignal) {
+    const { message_type: type, self_id: botId, user_id: userId, privateCredentialSignal, panelTransfer, profileOwner } = context;
+    if (type !== "private" || context.isDelegated || context.attachmentOnly) {
+      return $t("lib.panel-transfer-command.text_3ecabfec81", { "name": name });
+    }
+    if (profileOwner !== undefined) {
+      if (!isScopedBusinessIdentity(profileOwner) || !profileOwner.current() ||
+          context.protocolMessage?.conversation.kind !== "private" ||
+          protocolConversationKey(context.protocolMessage) !== profileOwner.conversationKey) {
+        return $t("lib.panel-transfer-command.text_3ecabfec81", { "name": name });
+      }
+    } else if (!Number.isSafeInteger(botId) || !botId || botId < 1 || !Number.isSafeInteger(userId) || !userId || userId < 1 ||
+        !privateCredentialSignal || privateCredentialSignal.aborted) {
       return $t("lib.panel-transfer-command.text_3ecabfec81", { "name": name });
     }
     const level = parsed.action === "export" ? panelTransfer?.exportLevel : panelTransfer?.importLevel;
     if (!panelTransfer || level === undefined || level === 3) return $t("lib.panel-transfer-command.text_5f1ca02ce2", { "name": name, "value2": parsed.action === "export" ? $t("lib.panel-transfer-command.text_76420433f2") : $t("lib.panel-transfer-command.text_576d81bb06") });
-    if (level === 2 && !context.isBotMaster?.(userId)) return $t("lib.panel-transfer-command.text_03984b6185");
+    if (level === 2 && !(profileOwner ? profileOwner.allows("game-settings") : context.isBotMaster?.(userId!))) return $t("lib.panel-transfer-command.text_03984b6185");
     if (parsed.invalid) return $t("lib.panel-transfer-command.text_947ba67241", { "command": command, "value2": command });
     if (parsed.action === "import" && !parsed.code) return $t("lib.panel-transfer-command.text_9830be4d67", { "command": command });
     if (parsed.action === "export" && (!panelTransfer.source.enabled || !context.reply)) return $t("lib.panel-transfer-command.text_e8abf3fb15");
-    const active = AbortSignal.any([signal, privateCredentialSignal]);
-    const qq = String(userId);
+    const active = AbortSignal.any([signal, ...(profileOwner ? [profileOwner.signal] : [privateCredentialSignal!])]);
+    const qq = profileOwner?.owner ?? String(userId);
+    const verify = async () => { active.throwIfAborted(); await profileOwner?.verify(); active.throwIfAborted(); };
     try {
-      active.throwIfAborted();
+      await verify();
       const archive = await bind(qq, parsed.profileId, active);
+      await verify();
       if (parsed.uid && parsed.uid !== archive.uid) return $t("lib.panel-transfer-command.text_61d485c911", { "name": name });
-      const owner = { game, qq, uid: archive.uid };
+      const owner: PanelTransferOwner = { game, qq, uid: archive.uid, ...(profileOwner && { profileOwner }) };
       await archive.verify();
-      active.throwIfAborted();
+      await verify();
       if (parsed.action === "export") {
         const data = await archive.read();
+        await verify();
         if (!data?.byteLength) return $t("lib.panel-transfer-command.text_3f97a9d5c1", { "name": name, "command": command });
         if (data.byteLength > maxPanelTransferBytes) return $t("lib.panel-transfer-command.text_d8e2743aa2");
         await archive.verify();
-        active.throwIfAborted();
+        await verify();
         const code = panelTransfer.source.offer(owner, data);
         if (!code) return $t("lib.panel-transfer-command.text_22f5f8cd8b");
         let sent = false;
         try {
+          await verify();
           sent = await context.reply!($t("lib.panel-transfer-command.text_c0718f677b", { "name": name, "command": command, "code": code }), false) === true;
         } finally {
           if (!sent) panelTransfer.source.withdraw(code, owner);
         }
+        await verify();
         return sent ? [] as const : $t("lib.panel-transfer-command.text_cde127ab37");
       }
       const claim = await panelTransfer.receive(parsed.code!, owner, active);
-      active.throwIfAborted();
+      await verify();
       if (claim.state === "confirmed") return $t("lib.panel-transfer-command.text_63b58c460f");
       if (claim.state === "expired") return $t("lib.panel-transfer-command.text_7bebef59dd");
       if (claim.state === "invalid") return $t("lib.panel-transfer-command.text_a0d0f063f0");
       if (claim.state !== "ready") return $t("lib.panel-transfer-command.text_afe58f4c95");
       await archive.verify();
-      active.throwIfAborted();
+      await verify();
       const stored = await archive.write(claim.bytes);
+      await verify();
       if (stored.state === "invalid") return $t("lib.panel-transfer-command.text_eeac714b3f");
       if (stored.state === "discarded") return $t("lib.panel-transfer-command.text_26517e2d2c");
       const confirmed = await claim.acknowledge(active);
-      if (active.aborted) return;
+      if (active.aborted || profileOwner && !profileOwner.current()) return;
       const result = "added" in stored && stored.added ? $t("lib.panel-transfer-command.text_9bb08f319b", { "added": stored.added, "name": name }) : $t("lib.panel-transfer-command.text_7f01d4d96c");
       return confirmed ? result : $t("lib.panel-transfer-command.text_07bc656d47", { "result": result });
     } catch (error) {
-      if (active.aborted) return;
+      if (active.aborted || profileOwner && !profileOwner.current()) return;
       if (error instanceof ProfileError) {
         if (error.code === "login-required" || error.code === "missing") return $t("lib.panel-transfer-command.text_76720712c8", { "profileId": parsed.profileId });
         if (error.code === "role-missing" || error.code === "invalid") return $t("lib.panel-transfer-command.text_0037be9a0c", { "name": name });

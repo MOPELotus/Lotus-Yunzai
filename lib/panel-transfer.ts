@@ -1,3 +1,4 @@
+import { isScopedBusinessIdentity, type ScopedBusinessIdentity } from "./scoped-business-identity.ts";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const panelTransferPath = "/lotus/panel-transfer";
@@ -15,12 +16,15 @@ export type PanelTransferOwner = {
   readonly game: "gs" | "sr";
   readonly qq: string;
   readonly uid: string;
+  readonly profileOwner?: ScopedBusinessIdentity;
 };
 type TransferFetch = (url: URL, init: RequestInit) => Promise<Response>;
 type TransferRecord = {
   readonly proof: Buffer;
   readonly acknowledgement: Buffer;
   readonly expiresAt: number;
+  readonly current: () => boolean;
+  unsubscribe?: () => void;
   envelope?: Uint8Array;
 };
 
@@ -36,8 +40,14 @@ export function panelTransferOrigin(value: string) {
   if (url?.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash && url.pathname === "/") return url.origin;
 }
 
-function ownerIdentity({ game, qq, uid }: PanelTransferOwner) {
-  if ((game !== "gs" && game !== "sr") || !/^[1-9]\d{0,15}$/u.test(qq) || !/^[1-9]\d{8,9}$/u.test(uid)) return;
+function ownerIdentity({ game, qq, uid, profileOwner }: PanelTransferOwner) {
+  if ((game !== "gs" && game !== "sr") || !/^[1-9]\d{8,9}$/u.test(uid)) return;
+  if (profileOwner !== undefined) {
+    if (!isScopedBusinessIdentity(profileOwner) || !profileOwner.current() || profileOwner.owner !== qq ||
+        !/^qqbot_[a-f0-9]{64}$/u.test(qq)) return;
+    return JSON.stringify([game, "opaque", profileOwner.realmKey, profileOwner.conversationKey, qq, uid]);
+  }
+  if (!/^[1-9]\d{0,15}$/u.test(qq)) return;
   return `${game}:${qq}:${uid}`;
 }
 
@@ -69,13 +79,17 @@ export function createPanelTransferSource({ publicOrigin, signal, now = Date.now
     if (record.envelope) storedBytes -= record.envelope.byteLength;
     record.envelope = undefined;
   }
+  function drop(id: string, record: TransferRecord) {
+    record.unsubscribe?.();
+    clearEnvelope(record);
+    records.delete(id);
+  }
   function clean() {
     clearTimeout(expiry);
     let next = Infinity;
     for (const [id, record] of records) {
-      if (record.expiresAt <= now()) {
-        clearEnvelope(record);
-        records.delete(id);
+      if (record.expiresAt <= now() || !record.current()) {
+        drop(id, record);
       } else {
         next = Math.min(next, record.expiresAt);
       }
@@ -87,7 +101,7 @@ export function createPanelTransferSource({ publicOrigin, signal, now = Date.now
   }
   signal.addEventListener("abort", () => {
     clearTimeout(expiry);
-    records.clear();
+    for (const [id, record] of records) drop(id, record);
     storedBytes = 0;
   }, { once: true });
 
@@ -109,8 +123,18 @@ export function createPanelTransferSource({ publicOrigin, signal, now = Date.now
       cipher.setAAD(Buffer.from(payload));
       const encrypted = Buffer.concat([cipher.update(expiryBytes), cipher.update(data), cipher.final()]);
       const envelope = Buffer.concat([nonce, cipher.getAuthTag(), encrypted]);
-      records.set(id, { proof: derive(key, "claim", payload), acknowledgement: derive(key, "ack", payload), expiresAt, envelope });
+      const current = () => !signal.aborted && ownerIdentity(owner) === identity;
+      if (!current()) return;
+      const record: TransferRecord = { proof: derive(key, "claim", payload), acknowledgement: derive(key, "ack", payload),
+        expiresAt, envelope, current };
+      records.set(id, record);
       storedBytes += envelope.byteLength;
+      if (owner.profileOwner) {
+        const invalidate = () => { drop(id, record); clean(); };
+        owner.profileOwner.signal.addEventListener("abort", invalidate, { once: true });
+        record.unsubscribe = () => owner.profileOwner!.signal.removeEventListener("abort", invalidate);
+        if (!current()) { invalidate(); return; }
+      }
       clean();
       return [transferVersion, Buffer.from(origin).toString("base64url"), id, key.toString("base64url")].join(".");
     },
@@ -120,8 +144,7 @@ export function createPanelTransferSource({ publicOrigin, signal, now = Date.now
       if (!parsed || !identity || parsed.origin !== origin) return;
       const record = records.get(parsed.id);
       if (!record || !timingSafeEqual(record.proof, derive(parsed.key, "claim", capabilityPayload(parsed.id, identity)))) return;
-      clearEnvelope(record);
-      records.delete(parsed.id);
+      drop(parsed.id, record);
       clean();
     },
     serve(request: Request): Response | undefined {
@@ -136,6 +159,7 @@ export function createPanelTransferSource({ publicOrigin, signal, now = Date.now
       const proof = header && exactCode(header[1]!, 32);
       if (!proof || !exactCode(id, 18) || (operation !== "claim" && operation !== "ack")) return noCacheResponse(null, 400);
       const record = records.get(id);
+      if (record && !record.current()) { drop(id, record); clean(); return noCacheResponse(null, 404); }
       if (!record || record.expiresAt <= now() ||
           !timingSafeEqual(proof, operation === "claim" ? record.proof : record.acknowledgement)) return noCacheResponse(null, 404);
       if (operation === "ack") {
@@ -211,11 +235,14 @@ export function createPanelTransferReceiver({ peers, transport = fetch, now = Da
     const parsed = parseCapability(code);
     if (!identity || !parsed || !trusted.has(parsed.origin)) return { state: "invalid" };
     const { origin, id, key } = parsed;
+    const sessionSignal = owner.profileOwner ? AbortSignal.any([signal, owner.profileOwner.signal]) : signal;
+    const current = () => !sessionSignal.aborted && ownerIdentity(owner) === identity;
     const payload = capabilityPayload(id, identity);
     const url = new URL(panelTransferPath, origin);
 
     async function request(operation: "claim" | "ack", signal: AbortSignal) {
       signal.throwIfAborted();
+      if (!current()) throw new DOMException("panel-transfer-owner-revoked", "AbortError");
       return transport(url, {
         method: "POST", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", signal,
         headers: { "X-Lotus-Panel-Transfer": id, "X-Lotus-Panel-Operation": operation,
@@ -223,8 +250,9 @@ export function createPanelTransferReceiver({ peers, transport = fetch, now = Da
       });
     }
     try {
-      const active = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
+      const active = AbortSignal.any([sessionSignal, AbortSignal.timeout(12_000)]);
       const response = await request("claim", active);
+      if (!current()) { await response.body?.cancel().catch(() => undefined); return { state: "unavailable" }; }
       if (response.status !== 200 || response.redirected) {
         await response.body?.cancel().catch(() => undefined);
         if (response.redirected) return { state: "unavailable" };
@@ -232,17 +260,18 @@ export function createPanelTransferReceiver({ peers, transport = fetch, now = Da
         return { state: response.status === 404 ? "expired" : "unavailable" };
       }
       const envelope = await readEnvelope(response, active);
-      if (!envelope) {
+      if (!envelope || !current()) {
         await response.body?.cancel().catch(() => undefined);
         return { state: "invalid" };
       }
       const bytes = openEnvelope(envelope, key, payload, now());
-      if (!bytes) return { state: "invalid" };
+      if (!bytes || !current()) return { state: "invalid" };
       return { state: "ready", bytes, async acknowledge(signal: AbortSignal) {
         try {
-          const response = await request("ack", AbortSignal.any([signal, AbortSignal.timeout(12_000)]));
+          if (!current()) return false;
+          const response = await request("ack", AbortSignal.any([signal, sessionSignal, AbortSignal.timeout(12_000)]));
           await response.body?.cancel().catch(() => undefined);
-          return !response.redirected && response.status === 204;
+          return current() && !response.redirected && response.status === 204;
         } catch {
           return false;
         }

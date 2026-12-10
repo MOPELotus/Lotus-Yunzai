@@ -1,3 +1,4 @@
+import { mayManageGameSettings, gameSettingsContextCurrent, type GameSettingsAuthority } from "./scoped-game-settings.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -168,7 +169,7 @@ function unclaimedAliasRows(raw: Record<string, unknown>, preset: Preset, existi
   return [...unique].map(([role, labels]) => `${legacyPrefix}${role}：${labels.join("，")}`);
 }
 
-async function snapshot(root: string, game: Game) {
+async function snapshot(root: string, game: Game, resourceRoot = root) {
   const { target, sources } = files(root, game);
   const base = await firstAliasFile(root, [target, ...sources]);
   const content = base?.content ?? "";
@@ -182,7 +183,7 @@ async function snapshot(root: string, game: Game) {
   const independent = game !== "sr" || (managed && lines.includes(independentDone))
     ? undefined : await independentStarRailSetting(root, "alias.yaml").catch(() => undefined);
   if (!generic && !independent) return { base, legacy: legacy?.source, content };
-  const preset = await readPreset(game, root);
+  const preset = await readPreset(game, resourceRoot);
   if (generic) {
     const imported = firstGenshinAliases ? unclaimedAliasRows(generic, preset, lines)
       : yamlAliasRows(generic, preset).map(({ role, labels }) => `${legacyPrefix}${role}：${labels.join("，")}`);
@@ -195,10 +196,10 @@ async function snapshot(root: string, game: Game) {
   return { base, legacy: legacy?.source, content: [...lines, ""].join("\n") };
 }
 
-export async function readGameCharacterAliases(game: Game, root = rootDirectory, { includePreset = false }: { readonly includePreset?: boolean } = {}) {
+export async function readGameCharacterAliases(game: Game, root = rootDirectory, { includePreset = false, resourceRoot = root }: { readonly includePreset?: boolean; readonly resourceRoot?: string } = {}) {
   try {
-    const source = await snapshot(root, game);
-    const preset = await readPreset(game, root);
+    const source = await snapshot(root, game, resourceRoot);
+    const preset = await readPreset(game, resourceRoot);
     const custom = source.content ? parseGameCharacterAliases(preset, source.content) : new Map<string, string>();
     if (!includePreset) return custom;
     const resolved = new Map([...preset.matches].flatMap(([key, names]) => names.size === 1 ? [[key, [...names][0]!] as const] : []));
@@ -294,7 +295,7 @@ function readPreset(game: Game, root = rootDirectory): Promise<Preset> {
   return pending;
 }
 
-type AliasContext = {
+type AliasContext = GameSettingsAuthority & {
   readonly user_id?: number;
   readonly isBotMaster?: (user: number) => boolean;
   readonly isDelegated?: boolean;
@@ -311,11 +312,11 @@ function sameSource(left?: Awaited<ReturnType<typeof firstAliasFile>>, right?: A
     left?.stored.ino === right?.stored.ino && left?.content === right?.content;
 }
 
-export function createGameCharacterAliasManager(lockFile: AcquireRoleArchiveLock, signal: AbortSignal, root = rootDirectory) {
+export function createGameCharacterAliasManager(lockFile: AcquireRoleArchiveLock, signal: AbortSignal, root = rootDirectory, { resourceRoot = root }: { readonly resourceRoot?: string } = {}) {
   let atlas: Promise<typeof import("../plugins/atlas/catalog.ts") | undefined> | undefined;
   async function lookup(chosen: readonly Game[], withCatalog: boolean, withLegacy = false) {
-    const entries = new Map(await Promise.all(chosen.map(async game => [game, await snapshot(root, game)] as const)));
-    const presets = new Map(await Promise.all(chosen.map(async game => [game, await readPreset(game, root)] as const)));
+    const entries = new Map(await Promise.all(chosen.map(async game => [game, await snapshot(root, game, resourceRoot)] as const)));
+    const presets = new Map(await Promise.all(chosen.map(async game => [game, await readPreset(game, resourceRoot)] as const)));
     const legacyPresets = new Map(await Promise.all(withLegacy ? chosen.map(async game =>
       [game, await readLegacyPreset(root, game, presets.get(game)!).catch(() => undefined)] as const) : []));
     const lookups = new Map([...entries].map(([game, source]) => [game, parseGameCharacterAliases(presets.get(game)!, source.content)]));
@@ -351,20 +352,20 @@ export function createGameCharacterAliasManager(lockFile: AcquireRoleArchiveLock
   }
 
   async function run(command: AliasCommand | LegacyWrite, context: AliasContext, legacyAccess?: LegacyAccess) {
-    if (signal.aborted || context.isDelegated) return;
+    if (signal.aborted || context.isDelegated || !gameSettingsContextCurrent(context)) return;
     if (command.type === "help") {
       return $t("lib.game-character-aliases.text_3c7f616f45");
     }
     const chosen = command.game ? [command.game] : games;
-    const owner = () => !signal.aborted && !context.isDelegated &&
-      typeof context.user_id === "number" && context.isBotMaster?.(context.user_id) === true;
+    const owner = () => !signal.aborted && mayManageGameSettings(context);
     const legacy = command.type === "legacy-set" || command.type === "legacy-delete";
     const permitted = () => legacy ? legacyAccess?.permitted() : owner();
     const stillActive = () => legacy ? legacyAccess?.active() : owner();
     const denied = legacy ? $t("lib.game-character-aliases.text_0462c6f2f5") : $t("lib.game-character-aliases.text_8847b1453b");
     try {
       if (command.type === "list") {
-        const entries = await Promise.all(chosen.map(async game => [game, await snapshot(root, game)] as const));
+        const entries = await Promise.all(chosen.map(async game => [game, await snapshot(root, game, resourceRoot)] as const));
+        if (!gameSettingsContextCurrent(context) || signal.aborted) return;
         return entries.map(([game, source]) => {
           const lines = snapshotLines(source.content).flatMap(line => {
             const row = parseRow(line);
@@ -435,7 +436,7 @@ export function createGameCharacterAliasManager(lockFile: AcquireRoleArchiveLock
             await file.close();
           }
           if (!await permitted() || signal.aborted) return denied;
-          const latest = await snapshot(root, game);
+          const latest = await snapshot(root, game, resourceRoot);
           if (signal.aborted || !stillActive()) return denied;
           if (!sameSource(latest.base, source.base) || !sameSource(latest.legacy, source.legacy) || latest.content !== source.content) {
             return $t("lib.game-character-aliases.text_7588cbf536");
@@ -458,6 +459,6 @@ export function createGameCharacterAliasManager(lockFile: AcquireRoleArchiveLock
   return { run, find };
 }
 
-export function createGameCharacterAliasCommands(lockFile: AcquireRoleArchiveLock, signal: AbortSignal, root = rootDirectory) {
-  return createGameCharacterAliasManager(lockFile, signal, root).run;
+export function createGameCharacterAliasCommands(lockFile: AcquireRoleArchiveLock, signal: AbortSignal, root = rootDirectory, options: { readonly resourceRoot?: string } = {}) {
+  return createGameCharacterAliasManager(lockFile, signal, root, options).run;
 }
