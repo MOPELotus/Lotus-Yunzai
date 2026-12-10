@@ -1,3 +1,4 @@
+import type { ProtocolRichReplyPart } from "./adapters/optional-protocol.ts";
 import type { DelegatedPanelOriginalContext } from './delegated-panel-original.ts';
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
@@ -483,7 +484,7 @@ export interface ProtocolSegment {
   readonly data: Readonly<Record<string, SegmentValue | Uint8Array>>;
 }
 
-type ReplyPart = string | MessageSegment | ProtocolSegment;
+type ReplyPart = string | MessageSegment | ProtocolSegment | ProtocolRichReplyPart;
 export type MessageReply = ReplyPart | readonly ReplyPart[];
 
 let imagePreviews: readonly string[] = [];

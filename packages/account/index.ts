@@ -1086,6 +1086,22 @@ export function createProfileStore(directory: string | URL = new URL("../../data
           ...(overseas && { games: { ...games, os: { ...os, current_uid: { ...record(os.current_uid), [game]: uid } } } }) };
       }, signal, undefined, canCommit);
     },
+    async planetRoleCatalog(qq: string, id: number) {
+      const { document, revision } = await readDocument(qq, id);
+      const account = record(document.account);
+      return { revision, roles: planetRoles(normalizeGameRoles(record(account.game_roles).hyg)),
+        selected: accountId(record(account.current_uid).hyg) };
+    },
+    async selectPlanetRole(qq: string, id: number, uid: string, expected: string, signal: AbortSignal, canCommit: () => boolean) {
+      return updateCheckinProfile(qq, id, expected, document => {
+        if (!canCommit()) throw new DOMException($t("index.text_17a1fdaceb"), "AbortError");
+        const account = record(document.account);
+        if (!planetRoles(normalizeGameRoles(record(account.game_roles).hyg)).some(role => role.uid === uid)) {
+          throw new ProfileError("role-missing", $t("index.text_2e450055a3"));
+        }
+        return { ...document, account: { ...account, current_uid: { ...record(account.current_uid), hyg: uid } } };
+      }, signal, undefined, canCommit);
+    },
     async savedRole(qq: string, id: number, game: Game): Promise<GameRole> {
       if (!profileGames.includes(game)) throw new ProfileError("invalid", $t("index.text_eef3f07f3c"));
       const { document, state } = await readDocument(qq, id);

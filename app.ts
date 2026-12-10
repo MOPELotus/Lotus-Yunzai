@@ -1,3 +1,4 @@
+import { createQqBotProfileCommands } from "./lib/adapters/qqbot-profiles.ts";
 import { loadConfiguredOptionalProtocols, type ConfiguredOptionalProtocols } from "./lib/adapters/optional-protocol-config.ts";
 import { startOptionalProtocols } from "./lib/adapters/optional-protocol-runtime.ts";
 import { createOptionalProtocolDispatcher } from "./lib/adapters/optional-protocol-dispatch.ts";
@@ -535,6 +536,7 @@ if (import.meta.main) {
   let optionalConfiguration: ConfiguredOptionalProtocols = { gateways: [], icqq: [] };
   let optionalRuntime: ReturnType<typeof startOptionalProtocols> | undefined;
   const optionalTasks: Promise<unknown>[] = [];
+  let qqBotProfiles: ReturnType<typeof createQqBotProfileCommands> | undefined;
   const botConfig = withDefaultUpdateSchedule(await readLocalConfig(root, "bot"));
   configureOutboundProxy(botConfig.proxyAddress);
   const i18nSettings = await initializeI18n(root);
@@ -2751,7 +2753,12 @@ if (import.meta.main) {
       return;
     }
     const sendMedia = command.isDelegated ? undefined : command[sendSessionMedia];
-    const deliverMedia = sendMedia && ((file: MediaDelivery) => mediaDelivery.deliver(file, sendMedia));
+    const deliverMedia = sendMedia && ((file: MediaDelivery) => mediaDelivery.deliver(file, sendMedia,
+      command.self_id !== undefined && command[delegationSession]?.signal &&
+      (command.message_type === "group" ? command.group_id !== undefined : command.message_type === "private" && command.user_id !== undefined)
+        ? { account: command.self_id, kind: command.message_type as "group" | "private",
+            peer: command.message_type === "group" ? command.group_id! : command.user_id!, signal: command[delegationSession]!.signal }
+        : undefined));
     if (deliverMedia) Object.defineProperty(command, "deliverMedia", { value: deliverMedia });
     if (updateCheck) {
       if (allowed(updateFeatureNames)) await checkForUpdate(command);
@@ -3135,6 +3142,7 @@ if (import.meta.main) {
       : undefined;
     if (legacyPause) dispatchPower.restorePaused(legacyPause.pausedAt);
     const hoyoTransport = hoyoTransportForBot(botConfig.proxyAddress);
+    if (!probingUpdate) qqBotProfiles = createQqBotProfileCommands({ directory: fileURLToPath(new URL("data/qqbot-profiles", root)), transport: hoyoTransport });
     profileTransport = hoyoTransport;
     const accounts = accountCommands(Bun.env.LOTUS_PROFILE_DIR || undefined, canRefresh,
       profiles => createProfileHoyoClient(profiles, hoyoTransport), async (...args) => {
@@ -4548,7 +4556,8 @@ if (import.meta.main) {
       milkyTransport?.start();
       optionalRuntime = startOptionalProtocols(optionalConfiguration.gateways, {
         signal: lifecycle.signal,
-        dispatch: createOptionalProtocolDispatcher(commands, () => !stopping && handoff.accepting && !dispatchPower.paused),
+        dispatch: createOptionalProtocolDispatcher(commands, () => !stopping && handoff.accepting && !dispatchPower.paused,
+          { privateCommands: qqBotProfiles }),
         onReceipt(scope, receipt) {
           console.info($t("optional-protocol.receipt", { adapter: scope.adapter, instance: scope.instance, status: receipt.status }));
         },
@@ -4558,6 +4567,8 @@ if (import.meta.main) {
       for (const instance of optionalConfiguration.icqq) optionalTasks.push(runIcqqNativeInstance(instance, dispatch, {
         ...commonQqOptions(), signal: lifecycle.signal,
         messageIdDirectory: fileURLToPath(new URL("data/icqq/message-ids", root)),
+        fileOptions: { resolvePreparedFile: (request, signal) => request.account === Number(instance.account)
+          ? mediaDelivery.resolvePreparedFile(request, signal) : Promise.resolve(undefined) },
         onStopped(name, stage) { console.warn($t("optional-protocol.stopped", { adapter: "icqq", instance: name, stage })); },
       }).catch(() => console.warn($t("optional-protocol.stopped", { adapter: "icqq", instance: instance.instance, stage: "runtime" }))));
       checkinRuntime?.start();
@@ -4643,7 +4654,7 @@ if (import.meta.main) {
         legacyExitHooksRan = await legacy.exitHooks.run(legacyBot, exitReason);
       }
       await Promise.allSettled([...pending, stopPowerSchedule?.(), stopRestartSchedule?.(), stopUpdateSchedule?.(), updateNotices.stop(),
-        moduleTasks.stop(), stopMilky?.(), checkinRuntime?.stop(), dailyNoteReminders?.stop(), ...optionalTasks, icqqLogin.close()]);
+        moduleTasks.stop(), stopMilky?.(), checkinRuntime?.stop(), dailyNoteReminders?.stop(), ...optionalTasks, icqqLogin.close(), qqBotProfiles?.close()]);
       miyousheWeb?.close();
       hoyolabLoginWeb?.close();
       panelOwnerSession?.close();

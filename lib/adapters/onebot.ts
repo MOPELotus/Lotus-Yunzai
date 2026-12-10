@@ -54,9 +54,22 @@ function oneBotMessageId(value: unknown): number | undefined {
   if (typeof id === "number" && Number.isInteger(id) && id !== 0 && id >= -2_147_483_648 && id <= 2_147_483_647) return id;
 }
 
+type LocalMediaResolver = (target: {group_id:number}|{user_id:number}, type: "image"|"record"|"video", handle:string,
+  signal:AbortSignal) => Promise<string|undefined>;
+function bindLocalMedia(parts: readonly Record<string,unknown>[], target: {group_id:number}|{user_id:number},
+  signal?:AbortSignal, resolver?:LocalMediaResolver) {
+  if (!signal || signal.aborted || !resolver) return;
+  for (const part of parts) {
+    if ((part.type !== "image" && part.type !== "record" && part.type !== "video") ||
+        typeof part.file !== "string" || !/^icqqmedia_[a-f0-9]{32}$/u.test(part.file)) continue;
+    const type=part.type, handle=part.file;
+    part.getDownloadUrl=()=>signal.aborted ? Promise.resolve(undefined) : resolver(target,type,handle,signal);
+  }
+}
+
 async function readOneBotQuote(
   calls: OneBotCalls, send: Send, id: number, selfId: number, target: { group_id: number } | { user_id: number },
-  scopedRecall?: AbortSignal, includeAttachment = false,
+  scopedRecall?: AbortSignal, includeAttachment = false, resolveMedia?:LocalMediaResolver,
 ): Promise<QuotedMessage | undefined> {
   const quote = await calls.getMessage(send, id, scopedRecall);
   if (!quote || oneBotMessageId(quote.message_id) !== id || ("self_id" in quote && quote.self_id !== selfId)) return;
@@ -83,12 +96,20 @@ async function readOneBotQuote(
   }
   const message = decodeOneBotMessage(quote.message, selfId)?.message;
   if (!message) return;
+  bindLocalMedia(message,target,scopedRecall,resolveMedia);
   const rawFile = includeAttachment && scopedRecall && message[0]?.type === "file" ? structuredAttachment(quote.message) : undefined;
   const attachment = rawFile && scopedRecall && incomingAttachment(scopedRecall, calls, send, target, rawFile, "message");
   return { user_id: sender, message, ...(attachment ? { attachment } : {}) };
 }
 
+export interface LocalOneBotCapabilities {
+  readonly groupAvatar?: boolean;
+  readonly ownerAccount?: readonly import("./owner-account.ts").OwnerAccountOperation["kind"][];
+}
+
 interface ConnectionData {
+  readonly localCapabilities?: LocalOneBotCapabilities;
+  readonly resolveMedia?: LocalMediaResolver;
   readonly calls: OneBotCalls;
   readonly mutes: OneBotMutes;
   readonly attachmentSession?: AbortController;
@@ -751,6 +772,7 @@ async function dispatchMessage(
   const incoming = decodeOneBotMessage(event.message, selfId);
   if (incoming === undefined) return;
   const boundAccount = selfId !== undefined && selfId === connectedBotId;
+  if (boundAccount) bindLocalMedia(incoming.message,target,attachmentSession?.signal,connection?.resolveMedia);
   const rawFile = !noticeAttachment && boundAccount && attachmentSession ? structuredAttachment(event.message) : undefined;
   const attachment = noticeAttachment ?? (rawFile && attachmentSession
     ? incomingAttachment(attachmentSession.signal, calls, send, target, rawFile, "message") : undefined);
@@ -808,7 +830,7 @@ async function dispatchMessage(
   let quoted: Promise<QuotedMessage | undefined> | undefined;
   const lookupReply = quotedId !== undefined && selfId !== undefined && selfId === connectedBotId &&
     (messageType === "group" || event.sub_type === "friend")
-    ? () => quoted ??= readOneBotQuote(calls, send, quotedId, selfId, target) : undefined;
+    ? () => quoted ??= readOneBotQuote(calls, send, quotedId, selfId, target, attachmentSession?.signal, false, connection?.resolveMedia) : undefined;
   const joinReview = groupActions?.joinReview;
   const workflowSignal = likeSession ? groupActions?.groupWorkflowSignal?.() : undefined;
   const privateGroupSignal = owner && boundAccount && messageType === "private" && event.sub_type === "friend" && selfId !== undefined
@@ -937,12 +959,12 @@ async function dispatchMessage(
       ...groupSettings, write: (groupId, name, signal) => calls.setGroupName(send, groupId, name, signal),
     }) : undefined,
     [groupAvatarSession]: groupSettings ? bindGroupAvatar({
-      ...groupSettings, available: signal => calls.isNapCat(send, signal),
+      ...groupSettings, available: signal => connection?.localCapabilities?.groupAvatar ? Promise.resolve(!signal.aborted) : calls.isNapCat(send, signal),
       write: (groupId, file, signal) => calls.setGroupPortrait(send, groupId, file, signal),
     }) : undefined,
     [ownerAccountSession]: boundAccount && leaveSignal && selfId !== undefined ? bindOwnerAccount({
       signal: leaveSignal, actor: userId, privateChat: messageType === "private", isOwner: () => isMaster(selfId, userId),
-      supported: (_operation, active) => calls.isNapCat(send, active), friends: active => calls.readCurrentFriendIds(send, active),
+      supported: (operation, active) => connection?.localCapabilities?.ownerAccount?.includes(operation) ? Promise.resolve(!active.aborted) : calls.isNapCat(send, active), friends: active => calls.readCurrentFriendIds(send, active),
       write: (operation, active, current) => calls.updateOwnerAccount(send, selfId, operation, active, current),
     }) : undefined,
     [qzoneSession]: boundAccount && leaveSignal && messageType === "private" && selfId !== undefined ? {
@@ -1074,7 +1096,7 @@ async function dispatchMessage(
           if (quote?.self_id !== selfId || quote.user_id !== selfId || quote.message_type !== "private" || quote.sub_type !== "friend" ||
               !isRecord(quote.sender) || quote.sender.user_id !== selfId) return;
           const content = decodeOneBotMessage(quote.message, selfId)?.message;
-          if (content) return { user_id: selfId, message: content };
+          if (content) { bindLocalMedia(content,target,ownerSignal,connection?.resolveMedia); return { user_id: selfId, message: content }; }
         }, ownerFriendReply) : undefined,
     isFriend: () => messageType === "private" && event.sub_type === "friend"
       ? Promise.resolve(true) : calls.isFriend(send, userId),
@@ -1188,7 +1210,7 @@ async function dispatchMessage(
       : undefined,
     lookupReply,
     lookupMediaReply: lookupReply && quotedId !== undefined && selfId !== undefined && attachmentSession
-      ? active => readOneBotQuote(calls, send, quotedId, selfId, target, AbortSignal.any([attachmentSession.signal, active]), true)
+      ? active => readOneBotQuote(calls, send, quotedId, selfId, target, AbortSignal.any([attachmentSession.signal, active]), true, connection?.resolveMedia)
       : undefined,
     reply(reply, quote = false, options = {}) {
       const mention = options.at === true ? userId : options.at;
@@ -1224,7 +1246,7 @@ async function dispatchMessage(
     quotedRecallSessions.set(inbound, bindQuotedRecall({
       account: selfId, actor: userId, peer: "group_id" in target ? target.group_id : userId, group: "group_id" in target,
       command: temporaryMessageId, quoted: quotedId, signal: attachmentSession.signal,
-      readQuote: () => readOneBotQuote(calls, send, quotedId, selfId, target, attachmentSession.signal),
+      readQuote: () => readOneBotQuote(calls, send, quotedId, selfId, target, attachmentSession.signal, false, connection?.resolveMedia),
       readRole: () => "group_id" in target
         ? calls.getGroupRole(send, target.group_id, userId, true, attachmentSession.signal) : Promise.resolve(undefined),
       recall: id => calls.recallMessage(send, id, attachmentSession.signal),
@@ -1648,12 +1670,14 @@ export function startOneBot(dispatch: (event: BotEvent) => Promise<void>, option
 }
 
 export type LocalOneBotActionResult = { readonly status: "ok"; readonly data: unknown }
-  | { readonly status: "failed"; readonly retcode: number };
+  | { readonly status: "failed" | "unknown"; readonly retcode: number };
 
 /** Reuse QQ normalization for a trusted local SDK without opening a network endpoint. */
 export function createOneBotLocalSession(account: number, dispatch: (event: BotEvent) => Promise<void>,
   options: Omit<OneBotTransportOptions, "hostname" | "port" | "auth" | "tls" | "http"> & {
     readonly signal: AbortSignal;
+    readonly resolveMedia?: LocalMediaResolver;
+    readonly localCapabilities?: LocalOneBotCapabilities;
     readonly execute: (action: string, params: Readonly<Record<string, unknown>>, signal: AbortSignal) => Promise<LocalOneBotActionResult>;
   }) {
   if (!isId(account) || options.signal.aborted || options.groups.onlineBots().includes(account)) {
@@ -1662,6 +1686,8 @@ export function createOneBotLocalSession(account: number, dispatch: (event: BotE
   const session = new AbortController();
   const signal = AbortSignal.any([options.signal, session.signal]);
   const data: ConnectionData = { calls: new OneBotCalls(), mutes: new OneBotMutes(), botId: account,
+    localCapabilities: options.localCapabilities && Object.freeze({ groupAvatar: options.localCapabilities.groupAvatar,
+      ownerAccount: options.localCapabilities.ownerAccount && Object.freeze([...options.localCapabilities.ownerAccount]) }), resolveMedia: options.resolveMedia,
     attachmentSession: new AbortController() };
   const transport = createOneBotTransport(dispatch, { ...options, hostname: "127.0.0.1", port: 0, auth: new Headers() });
   let closed = false;
@@ -1679,7 +1705,7 @@ export function createOneBotLocalSession(account: number, dispatch: (event: BotE
         if (!live() || !result || echo === undefined) return;
         data.calls.receive({ ...result, echo, retcode: result.status === "ok" ? 0 : result.retcode });
       }, () => {
-        if (live() && echo !== undefined) data.calls.receive({ status: "failed", retcode: 1500, echo });
+        if (live() && echo !== undefined) data.calls.receive({ status: "unknown", retcode: 1500, echo });
       });
       return 1;
     },

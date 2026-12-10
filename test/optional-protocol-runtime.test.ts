@@ -8,6 +8,7 @@ import { CommandRegistry } from "../lib/commands.ts";
 import { parseOptionalProtocolSettings, loadConfiguredOptionalProtocols } from "../lib/adapters/optional-protocol-config.ts";
 import { startOptionalProtocols } from "../lib/adapters/optional-protocol-runtime.ts";
 import { createOptionalProtocolDispatcher, optionalProtocolReplyParts } from "../lib/adapters/optional-protocol-dispatch.ts";
+import type { RecallOwnReply } from "../lib/messages.ts";
 import type { ProtocolIncomingMessage } from "../lib/adapters/optional-protocol.ts";
 import { createQqBotGateway, parseQqBotConfig } from "../adapters/qqbot/index.ts";
 import { webhookKeys } from "../adapters/qqbot/webhook.ts";
@@ -79,4 +80,96 @@ test("real QQBot signed Webhook passes runtime, host command dispatch and synthe
     expect(apiCalls.some(url=>url.includes("/v2/groups/opaque-group/messages"))).toBe(true);
     expect((await runtime.handleWebhook(new Request("http://localhost/adapters/qqbot/other/webhook")))?.status).toBe(404);
   }finally{c.abort();await runtime.done;}
+});
+
+
+async function qqBotRuntimeFixture(postStatus=200, deleteStatus=204) {
+  const calls:{path:string;method:string;body?:Record<string,unknown>}[]=[];
+  const config=parseQqBotConfig({instance:"rich",appId:"321",appSecret:"synthetic-rich-secret",transport:"webhook"});
+  const request=(async(input:URL|RequestInfo,init?:RequestInit)=>{
+    const url=new URL(String(input));
+    if(url.pathname.includes("getAppAccessToken"))return Response.json({access_token:"synthetic-rich-access",expires_in:7200});
+    calls.push({path:url.pathname,method:init?.method??"GET",...(init?.body&&{body:JSON.parse(String(init.body))})});
+    return init?.method==="DELETE"?new Response(null,{status:deleteStatus}):Response.json({id:"opaque-provider-receipt"},{status:postStatus});
+  }) as typeof fetch;
+  const gateway=createQqBotGateway(config,{request});const controller=new AbortController();
+  const handles:RecallOwnReply[]=[];const receipts:string[]=[];const commands=new CommandRegistry();
+  commands.registerModule({name:"@lotus-yunzai/guides",commands:{"#rich":(_argument,context)=>{
+    expect(context.user_id).toBeUndefined();expect(context.message_id).toBeUndefined();
+    return {type:"quoted",message:[{type:"markdown",content:"**Host rich reply**"},{type:"keyboard",rows:[{buttons:[
+      {id:"next",label:"Next",action:{type:"command",data:"#next",permission:{type:"users",ids:["opaque-user"]}}}
+    ]}]}],options:{onOwnReply:recall=>{handles.push(recall);}}};
+  }}});
+  const runtime=startOptionalProtocols([{adapter:"qqbot",instance:"rich",gateway}],{signal:controller.signal,
+    dispatch:createOptionalProtocolDispatcher(commands,()=>true),onReceipt:(_scope,receipt)=>{receipts.push(receipt.status);}});
+  const deliver=async(id="incoming",group="opaque-group")=>{
+    const raw=JSON.stringify({op:0,t:"GROUP_AT_MESSAGE_CREATE",d:{id,timestamp:new Date().toISOString(),group_openid:group,author:{member_openid:"opaque-user"},content:"#rich"}});
+    const ts=String(Math.floor(Date.now()/1000));
+    return runtime.handleWebhook(new Request("http://localhost/adapters/qqbot/rich/webhook",{method:"POST",body:raw,headers:{"x-bot-appid":config.appId,
+      "x-signature-timestamp":ts,"x-signature-ed25519":sign(null,Buffer.from(ts+raw),webhookKeys(config.appSecret).privateKey).toString("hex")}}));
+  };
+  const settled=async()=>{for(let i=0;i<100&&!receipts.length;i++)await Bun.sleep(2);await Bun.sleep(2);};
+  return {calls,controller,gateway,handles,receipts,runtime,deliver,settled};
+}
+
+test("host Markdown/buttons reach real child REST and onOwnReply retains one-use opaque scoped recall",async()=>{
+  const fixture=await qqBotRuntimeFixture();
+  try{
+    expect((await fixture.deliver())?.status).toBe(200);await fixture.settled();
+    expect(fixture.receipts).toEqual(["accepted"]);expect(fixture.handles).toHaveLength(1);
+    expect(fixture.calls[0]).toMatchObject({path:"/v2/groups/opaque-group/messages",method:"POST",body:{msg_type:2,msg_id:"incoming",
+      markdown:{content:"**Host rich reply**"},keyboard:{content:{rows:[{buttons:[{id:"next",action:{type:2,data:"#next",permission:{type:0,specify_user_ids:["opaque-user"]}}}]}]}}}});
+    const route={scope:{adapter:"qqbot",platform:"qq",instance:"rich",account:"321"},conversation:{kind:"group",transportKind:"group",id:"other-group"}} as const;
+    expect(await fixture.gateway.recall(route,"opaque-provider-receipt",fixture.controller.signal)).toBe("unsupported");
+    expect(await fixture.gateway.recall({...route,scope:{...route.scope,account:"999"},conversation:{...route.conversation,id:"opaque-group"}},"opaque-provider-receipt",fixture.controller.signal)).toBe("unsupported");
+    expect(await Promise.all([fixture.handles[0]!(),fixture.handles[0]!()])).toEqual(["confirmed","confirmed"]);
+    expect(fixture.calls.filter(call=>call.method==="DELETE")).toEqual([{path:"/v2/groups/opaque-group/messages/opaque-provider-receipt",method:"DELETE"}]);
+  }finally{fixture.controller.abort();await fixture.runtime.done;}
+});
+
+test("host uncertain QQBot send never creates own-reply handle or retries, and uncertain recall is one-use",async()=>{
+  const failed=await qqBotRuntimeFixture(503);
+  try{
+    await failed.deliver();await failed.settled();
+    expect(failed.receipts).toEqual(["unknown"]);expect(failed.handles).toHaveLength(0);expect(failed.calls).toHaveLength(1);
+    await failed.deliver();await Bun.sleep(5);expect(failed.calls).toHaveLength(1);
+  }finally{failed.controller.abort();await failed.runtime.done;}
+  const uncertain=await qqBotRuntimeFixture(200,503);
+  try{
+    await uncertain.deliver();await uncertain.settled();
+    expect(await uncertain.handles[0]!()).toBe("unknown");expect(await uncertain.handles[0]!()).toBe("unknown");
+    expect(uncertain.calls.filter(call=>call.method==="DELETE")).toHaveLength(1);
+  }finally{uncertain.controller.abort();await uncertain.runtime.done;}
+});
+
+test("shutdown rejects captured QQBot own-reply handle before REST and removes Webhook route",async()=>{
+  const fixture=await qqBotRuntimeFixture();
+  try{
+    await fixture.deliver();await fixture.settled();expect(fixture.handles).toHaveLength(1);
+    fixture.controller.abort();await fixture.runtime.done;
+    expect(await fixture.handles[0]!()).toBe("rejected");expect(fixture.calls.filter(call=>call.method==="DELETE")).toHaveLength(0);
+    expect((await fixture.deliver("after-stop"))?.status).toBe(404);
+  }finally{fixture.controller.abort();await fixture.runtime.done;}
+});
+
+
+test("configured QQBot loader injects only explicit per-instance interaction handlers without executing button data", async()=>{
+  const root=await mkdtemp(join(tmpdir(),"lotus-qqbot-hooks-"));const instances:string[]=[];const events:string[]=[];
+  const dependencies:{instance:string;handler:unknown}[]=[];
+  const handler=async()=>{events.push("unexpected-call");return 4 as const;};
+  try{
+    await mkdir(join(root,"config/optional-protocols"),{recursive:true});
+    await writeFile(join(root,"config/optional-protocols/qqbot.yaml"),JSON.stringify({enable:true,instances:{enabled:{appId:"123",appSecret:"synthetic-hook",transport:"webhook",interactions:true},unhandled:{appId:"124",appSecret:"synthetic-other",transport:"webhook",interactions:true}}}));
+    const loaded=await loadConfiguredOptionalProtocols(pathToFileURL(root+"/"),{signal:new AbortController().signal,
+      onQqBotInteraction:instance=>{instances.push(instance);return instance==="enabled"?handler:undefined;},
+      loadModule:async adapter=>{
+        expect(String(adapter)).toBe("qqbot");
+        return {parseQqBotConfig,createQqBotGateway:(config:ReturnType<typeof parseQqBotConfig>,deps:Parameters<typeof createQqBotGateway>[1])=>{
+          dependencies.push({instance:config.instance,handler:deps?.onInteraction});
+          return createQqBotGateway(config,deps);
+        }} as never;
+      }});
+    expect(loaded.gateways).toHaveLength(2);expect(instances).toEqual(["enabled","unhandled"]);
+    expect(dependencies).toEqual([{instance:"enabled",handler},{instance:"unhandled",handler:undefined}]);expect(events).toEqual([]);
+  }finally{await rm(root,{recursive:true,force:true});}
 });

@@ -1,4 +1,6 @@
-import { createHash } from "node:crypto";
+import { createIcqqNativeActions, type IcqqNativeActionClient } from "./icqq-native-actions.ts";
+import { createIcqqFileTransfer, type IcqqFileTransferOptions, type IcqqFriendFiles, type IcqqGroupFiles } from "./icqq-file-transfer.ts";
+import { createIcqqMediaResolver, icqqMediaUrl, type IcqqMediaTarget } from "./icqq-media-resolver.ts";
 import { nextProcessIcqqMessageId } from "./icqq-native-message-ids.ts";
 import type { LocalOneBotActionResult } from "./onebot.ts";
 
@@ -6,7 +8,7 @@ type RecordValue = Record<string, unknown>;
 const object = (value: unknown): value is RecordValue => !!value && typeof value === "object" && !Array.isArray(value);
 const id = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 interface Target { sendMsg(parts: unknown[], quote?: unknown): Promise<unknown>; makeForwardMsg?(nodes: unknown[]): Promise<unknown> }
-export interface IcqqNativeBridgeClient {
+export interface IcqqNativeBridgeClient extends IcqqNativeActionClient {
   readonly uin: number;
   readonly nickname?: string;
   getFriendList(): Map<number, unknown>;
@@ -22,19 +24,10 @@ export interface IcqqNativeBridgeClient {
   setFriendAddRequest?(flag: string, approve: boolean, remark?: string, block?: boolean): Promise<boolean>;
   setGroupAddRequest?(flag: string, approve: boolean, reason?: string, block?: boolean): Promise<boolean>;
   setGroupBan?(group: number, user: number, duration: number): Promise<boolean>;
-  pickFriend(user: number, strict?: boolean): Target;
-  pickGroup(group: number, strict?: boolean): Target;
+  pickFriend(user: number, strict?: boolean): Target & IcqqFriendFiles & IcqqMediaTarget;
+  pickGroup(group: number, strict?: boolean): Target & IcqqGroupFiles & IcqqMediaTarget;
 }
 
-function safeRemoteMedia(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.length > 8192 || /[\\\s\u0000-\u001f]/u.test(value)) return;
-  const url = URL.parse(value);
-  return url?.protocol === "https:" && !url.username && !url.password && !url.port && !url.hash ? url.href : undefined;
-}
-function opaqueMediaId(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 && value.length <= 2048 &&
-    !/[\\/\r\n\0]/u.test(value) && !/^[a-z]:/iu.test(value) ? value : undefined;
-}
 function safeJson(value: unknown): string | undefined {
   if (typeof value === "string") return value.length <= 262144 ? value : undefined;
   const seen = new Set<object>(); let nodes = 0;
@@ -59,9 +52,29 @@ function safeJson(value: unknown): string | undefined {
 
 /** Local ICQQ APIs translated into the shared QQ normalization layer, never exposed over HTTP. */
 export function createIcqqNativeBridge(account: number, native: IcqqNativeBridgeClient, isOnline: () => boolean,
-  allocateMessageId: () => number = () => nextProcessIcqqMessageId(account)) {
+  allocateMessageId: () => number = () => nextProcessIcqqMessageId(account), fileOptions: IcqqFileTransferOptions = {}) {
+  const files = createIcqqFileTransfer(account, native, isOnline, fileOptions);
+  const mediaResolver = createIcqqMediaResolver(account, native, isOnline, fileOptions.clock);
   const identifiers = new Map<string, number>();
   const messages = new Map<number, RecordValue>();
+  const sentPrivatePeers = new Map<number, number>();
+  const nativeActions = createIcqqNativeActions(account, native, isOnline, {
+    resolvePrivateHistoryMessage(local, peer) {
+      const frame = messages.get(local);
+      if (!(frame?.message_type === "private" && frame.user_id === peer) && sentPrivatePeers.get(local) !== peer) return;
+      return [...identifiers.entries()].find(([, value]) => value === local)?.[0];
+    },
+    normalizeHistoryMessage(raw) {
+      if (!object(raw) || !id(raw.from_id) || !id(raw.to_id)) return;
+      return incoming({ ...raw, self_id: account, user_id: raw.from_id, target_id: raw.to_id,
+        sender: { ...(object(raw.sender) ? raw.sender : {}), user_id: raw.from_id } });
+    },
+    resolveEssenceMessage(local) {
+      const frame = messages.get(local);
+      return frame?.message_type === "group" && id(frame.group_id) && typeof frame.seq === "number" && typeof frame.rand === "number"
+        ? { group: frame.group_id, seq: frame.seq, rand: frame.rand } : undefined;
+    },
+  });
   const requests = new Map<string, {kind: string; subType: string; expires: number; settled: boolean}>();
   const active = (signal: AbortSignal) => !signal.aborted && native.uin === account && isOnline();
   function remember(provider: string, frame?: RecordValue) {
@@ -72,7 +85,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       identifiers.set(provider, value);
       if (identifiers.size > 2048) {
         const [key, obsolete] = identifiers.entries().next().value!;
-        identifiers.delete(key); messages.delete(obsolete);
+        identifiers.delete(key); messages.delete(obsolete); sentPrivatePeers.delete(obsolete);
       }
     }
     if (frame) messages.set(value, { ...frame, message_id: value });
@@ -136,12 +149,12 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       if (type === "text" && typeof data.text === "string" && data.text.length <= 65536) parts.push({ type, data: { text: data.text } });
       else if (type === "at" && (id(Number(data.qq)) || data.qq === "all")) parts.push({ type, data: { qq: String(data.qq) } });
       else if (["image","record","video","flash"].includes(type)) {
-        const url = safeRemoteMedia(data.url) ?? safeRemoteMedia(data.file);
-        const fid = opaqueMediaId(data.fid);
-        const nativeRef = typeof data.file === "string" && data.file.length<=65536 && /^protobuf:\/\/[A-Za-z0-9+/=]+$/u.test(data.file) ?
-          createHash("sha256").update(data.file).digest("hex") : undefined;
-        if (!url && !fid && !nativeRef) continue;
-        const media: RecordValue = {...(url ? {url,file:url} : {file:"icqq-media:"+encodeURIComponent(fid ?? nativeRef!)}),...(fid?{file_id:fid}:{})};
+        const mediaType = type === "flash" ? "image" : type as "image" | "record" | "video";
+        const handle = mediaResolver.observe(mediaType, value.message_type === "group" ? "group" : "private",
+          value.message_type === "group" ? Number(value.group_id) : Number(value.user_id), data);
+        if (!handle) continue;
+        const url = icqqMediaUrl(data.url);
+        const media: RecordValue = { file: handle, ...(url ? {url} : {}) };
         for (const key of ["name","md5","sha1"]) if (typeof data[key] === "string" && (data[key] as string).length<=512) media[key]=data[key];
         for (const key of ["size","width","height","seconds"]) if (typeof data[key] === "number" && Number.isSafeInteger(data[key]) && (data[key] as number)>=0) media[key]=data[key];
         parts.push({type:type === "flash"?"image":type,data:media});
@@ -152,11 +165,11 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       } else if (type === "xml" && typeof segment.data === "string" && segment.data.length<=262144) {
         parts.push({type,data:{data:segment.data,...(Number.isInteger(segment.id)?{id:segment.id}:{})}});
       } else if (type === "file") {
-        const fid=opaqueMediaId(data.fid ?? data.file_id);
+        const fid=data.fid ?? data.file_id;
         const name=typeof data.name === "string"?data.name:typeof data.file === "string"?data.file:undefined;
-        if (fid && name && name.length<=255 && !/[\\/\r\n\0]/u.test(name) && name!=="." && name!==".." &&
-            typeof data.size === "number" && Number.isSafeInteger(data.size) && data.size>=0)
-          parts.push({type,data:{file:name,file_id:fid,file_size:data.size}});
+        const handle = files.observe(value.message_type === "group" ? "group" : "private",
+          value.message_type === "group" ? Number(value.group_id) : Number(value.user_id), fid, name, data.size);
+        if (handle) parts.push({type,data:{file:name,file_id:handle,file_size:data.size}});
       } else if (type === "reply" && typeof data.id === "string") {
         const source=identifiers.get(data.id);
         const cached=source===undefined?undefined:messages.get(source);
@@ -179,7 +192,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     }
     const frame: RecordValue = { message: parts, post_type: "message", self_id: account,
       user_id: value.user_id, message_type: value.message_type, sender };
-    for (const key of ["sub_type", "group_id", "raw_message", "time", "seq", "rand"]) {
+    for (const key of ["sub_type", "group_id", "target_id", "raw_message", "time", "seq", "rand"]) {
       if (typeof value[key] === "string" || typeof value[key] === "number") frame[key] = value[key];
     }
     return { ...frame, message_id: remember(value.message_id, frame) };
@@ -189,6 +202,12 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     const ok = (data: unknown): LocalOneBotActionResult => active(signal)
       ? { status: "ok", data } : { status: "failed", retcode: 1500 };
     const unsupported: LocalOneBotActionResult = { status: "failed", retcode: 1404 };
+    const fileResult = await files.execute(action, params, signal);
+    if (fileResult) return fileResult;
+    const mediaResult = await mediaResolver.execute(action, params, signal);
+    if (mediaResult) return mediaResult;
+    const actionResult = await nativeActions(action, params, signal);
+    if (actionResult) return actionResult;
     if (action === "set_friend_add_request" || action === "set_group_add_request") {
       const kind = action === "set_friend_add_request" ? "friend" : "group";
       if (typeof params.flag !== "string" || typeof params.approve !== "boolean") return unsupported;
@@ -234,12 +253,20 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     }
     if (action === "get_msg" && id(params.message_id)) {
       const value = messages.get(params.message_id);
-      return value ? ok(value) : unsupported;
+      if (value) return ok(value);
+      const peer = sentPrivatePeers.get(params.message_id);
+      if (peer === undefined) return unsupported;
+      const history = await nativeActions("get_friend_msg_history", { user_id: peer, message_seq: params.message_id, count: 1 }, signal);
+      if (history?.status !== "ok" || !object(history.data) || !Array.isArray(history.data.messages)) return history ?? unsupported;
+      const message = history.data.messages.find(item => object(item) && item.message_id === params.message_id);
+      return message ? ok(message) : unsupported;
     }
     if (action === "send_group_forward_msg" || action === "send_private_forward_msg") {
       const group = action === "send_group_forward_msg";
       const peer = group ? params.group_id : params.user_id;
       if (!id(peer) || !Array.isArray(params.messages) || !params.messages.length || params.messages.length > 100) return unsupported;
+      const prepared: { release(): Promise<void> }[] = [];
+      try {
       const nodes: unknown[] = [];
       for (const node of params.messages) {
         if (!object(node) || node.type !== "node" || !object(node.data)) return unsupported;
@@ -253,6 +280,11 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
           else if ((part.type === "image" || part.type === "record" || part.type === "video") && typeof part.data.file === "string" &&
             part.data.file.length <= 44_739_256 && part.data.file.startsWith("base64://"))
             message.push({type: part.type, file: Buffer.from(part.data.file.slice(9), "base64")});
+          else if ((part.type === "image" || part.type === "record" || part.type === "video") && typeof part.data.file === "string") {
+            const lease = await files.prepared(group ? "group" : "private", peer, part.data.file, part.data.name, part.type, signal);
+            if (!lease) return unsupported;
+            prepared.push(lease); message.push({ type: part.type, file: lease.path });
+          }
           else if (part.type === "face" && typeof part.data.id === "string" && /^\d{1,6}$/u.test(part.data.id))
             message.push({type: "face", id: Number(part.data.id)});
           else return unsupported;
@@ -264,14 +296,19 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       const target = group ? native.pickGroup(peer, true) : native.pickFriend(peer, true);
       if (!target.makeForwardMsg || !active(signal)) return unsupported;
       const forward = await target.makeForwardMsg(nodes);
-      if (!active(signal)) return {status: "failed", retcode: 1500};
+      if (!active(signal)) return {status: "unknown", retcode: 1500};
       const result = await target.sendMsg([forward]);
-      if (!object(result) || typeof result.message_id !== "string" || !result.message_id) return {status: "failed", retcode: 1500};
-      return ok({message_id: remember(result.message_id)});
+      if (!object(result) || typeof result.message_id !== "string" || !result.message_id || !active(signal)) return {status: "unknown", retcode: 1500};
+      const local = remember(result.message_id);
+      if (!group) sentPrivatePeers.set(local, peer);
+      return ok({message_id: local});
+      } finally { await Promise.allSettled(prepared.map(lease => lease.release())); }
     }
     if (action !== "send_msg" || (!Array.isArray(params.message) && typeof params.message !== "string")) return unsupported;
     const targetId = params.message_type === "group" ? params.group_id : params.message_type === "private" ? params.user_id : undefined;
     if (!id(targetId)) return unsupported;
+    const prepared: { release(): Promise<void> }[] = [];
+    try {
     const parts: unknown[] = [];
     let quote: unknown;
     for (const segment of typeof params.message === "string" ? [{type: "text", data: {text: params.message}}] : params.message as unknown[]) {
@@ -282,6 +319,10 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
         parts.push({ type: "at", qq: data.qq === "all" ? "all" : Number(data.qq) });
       } else if ((type === "image" || type === "record" || type === "video") && typeof data.file === "string" && data.file.length <= 44_739_256 && data.file.startsWith("base64://")) {
         parts.push({ type, file: Buffer.from(data.file.slice(9), "base64") });
+      } else if ((type === "image" || type === "record" || type === "video") && typeof data.file === "string") {
+        const lease = await files.prepared(params.message_type === "group" ? "group" : "private", targetId, data.file, data.name, type, signal);
+        if (!lease) return unsupported;
+        prepared.push(lease); parts.push({ type, file: lease.path });
       } else if (type === "json" && typeof data.data === "string" && data.data.length<=262144) {
         let parsed: unknown;
         try { parsed=JSON.parse(data.data); } catch { return unsupported; }
@@ -301,8 +342,11 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     const target = params.message_type === "group" ? native.pickGroup(targetId, true) : native.pickFriend(targetId, true);
     // A failed/uncertain write is never retried here.
     const receipt = await target.sendMsg(parts, quote);
-    if (!object(receipt) || typeof receipt.message_id !== "string" || !receipt.message_id) return { status: "failed", retcode: 1500 };
-    return ok({ message_id: remember(receipt.message_id) });
+    if (!object(receipt) || typeof receipt.message_id !== "string" || !receipt.message_id || !active(signal)) return { status: "unknown", retcode: 1500 };
+    const local = remember(receipt.message_id);
+    if (params.message_type === "private") sentPrivatePeers.set(local, targetId);
+    return ok({ message_id: local });
+    } finally { await Promise.allSettled(prepared.map(lease => lease.release())); }
   }
-  return { incoming, execute };
+  return { incoming, execute, resolveMedia: mediaResolver.resolve };
 }

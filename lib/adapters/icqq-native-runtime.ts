@@ -1,3 +1,4 @@
+import type { IcqqFileTransferOptions } from "./icqq-file-transfer.ts";
 import { createIcqqMessageIdAllocator } from "./icqq-native-message-ids.ts";
 import type { BotEvent } from "../messages.ts";
 import { createOneBotLocalSession } from "./onebot.ts";
@@ -9,6 +10,7 @@ export interface IcqqNativeRuntimeOptions extends Omit<LocalOptions, "execute"> 
   readonly onStopped?: (instance: string, stage: "login" | "receive" | "disconnected") => void;
   readonly reconnectMs?: number;
   readonly messageIdDirectory: string;
+  readonly fileOptions?: IcqqFileTransferOptions;
 }
 function delay(ms: number, signal: AbortSignal) {
   return new Promise<void>(resolve => {
@@ -37,8 +39,16 @@ export async function runIcqqNativeInstance(config: ConfiguredIcqqInstance,
       const candidate: unknown = lease.native;
       if (!candidate || typeof candidate !== "object" || !["getFriendList", "getGroupList", "getGroupInfo", "getGroupMemberInfo", "pickFriend", "pickGroup"]
         .every(name => typeof (candidate as Record<string, unknown>)[name] === "function")) throw new Error("icqq-native-api");
-      const bridge = createIcqqNativeBridge(account, candidate as IcqqNativeBridgeClient, () => lease.client.isOnline(), allocateMessageId);
-      local = createOneBotLocalSession(account, dispatch, { ...options, signal: active, execute: bridge.execute });
+      const bridge = createIcqqNativeBridge(account, candidate as IcqqNativeBridgeClient, () => lease.client.isOnline(), allocateMessageId, options.fileOptions);
+      const native = candidate as IcqqNativeBridgeClient;
+      const ownerMethods = { nickname: "setNickname", signature: "setSignature", status: "setOnlineStatus",
+        gender: "setGender", avatar: "setAvatar", deleteFriend: "deleteFriend" } as const;
+      local = createOneBotLocalSession(account, dispatch, { ...options, signal: active, execute: bridge.execute,
+        localCapabilities: { groupAvatar: typeof native.setGroupPortrait === "function",
+          ownerAccount: (Object.keys(ownerMethods) as (keyof typeof ownerMethods)[]).filter(kind =>
+            typeof native[ownerMethods[kind]] === "function" && (kind !== "gender" || typeof native.getStrangerInfo === "function")) },
+        resolveMedia: (target, _type, handle, signal) => bridge.resolveMedia("group_id" in target ? "group" : "private",
+          "group_id" in target ? target.group_id : target.user_id, handle, AbortSignal.any([active,signal]),_type) });
       const session = local;
       const receive = (raw: unknown) => {
         try {

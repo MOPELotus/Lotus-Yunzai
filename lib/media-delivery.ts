@@ -1,11 +1,13 @@
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
-import { link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promises";
+import { constants, type BigIntStats } from "node:fs";
+import { createHash } from "node:crypto";
+import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isChatFileName, type ChatFileResult } from "./chat-files.ts";
 
-type MediaKind = "image" | "video" | "record" | "file";
+export type MediaKind = "image" | "video" | "record" | "file";
 export interface MediaDelivery {
   readonly path: string;
   readonly name: string;
@@ -15,10 +17,39 @@ export interface MediaDelivery {
 export const sendSessionMedia = Symbol("sendSessionMedia");
 export type SendSessionMedia = (url: string, name: string, type: MediaKind) => Promise<ChatFileResult>;
 
+export interface PreparedMediaScope {
+  readonly account: number;
+  readonly kind: "group" | "private";
+  readonly peer: number;
+  readonly signal: AbortSignal;
+}
+export interface PreparedMediaRequest {
+  readonly account: number;
+  readonly kind: "group" | "private";
+  readonly peer: number;
+  readonly uri: string;
+  readonly name: string;
+  readonly type?: MediaKind;
+}
+export interface PreparedMediaFile {
+  readonly path: string;
+  readonly size: number;
+  release(): Promise<void>;
+}
+function validScope(scope: PreparedMediaScope) {
+  return Number.isSafeInteger(scope.account) && scope.account > 0 && Number.isSafeInteger(scope.peer) && scope.peer > 0 &&
+    (scope.kind === "group" || scope.kind === "private") && scope.signal instanceof AbortSignal && !scope.signal.aborted;
+}
+function sameFingerprint(expected: BigIntStats, actual: BigIntStats) {
+  return actual.isFile() && actual.dev === expected.dev && actual.ino === expected.ino && actual.size === expected.size &&
+    actual.mtimeNs === expected.mtimeNs && actual.ctimeNs === expected.ctimeNs;
+}
+
 const route = /^\/Media\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u;
 const spoolName = /^\.media-delivery-([1-9]\d{0,8})-[A-Za-z0-9]{6}$/u;
 const duration = 180_000;
-const maxSize = 1024 ** 3;
+export const maxPreparedMediaBytes = 1024 ** 3;
+const maxSize = maxPreparedMediaBytes;
 const mediaTaskPlatforms = ["bilibili", "douyin", "music", "miyoushe", "acfun", "pipixia", "kuaishou", "public-share"] as const;
 const contentTypes: Readonly<Record<string, string>> = {
   ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
@@ -33,6 +64,14 @@ interface Entry {
   readonly size: number;
   readonly expiry: number;
   readonly timer: ReturnType<typeof setTimeout>;
+  readonly url: string;
+  readonly type: MediaKind;
+  readonly name: string;
+  readonly fingerprint: BigIntStats;
+  readonly digest?: string;
+  readonly scope?: PreparedMediaScope;
+  readonly seals: Set<string>;
+  readonly abort?: () => void;
 }
 
 export function createMediaDelivery(dataDirectory: string, baseUrl: () => URL | undefined, ttl = duration) {
@@ -83,14 +122,15 @@ export function createMediaDelivery(dataDirectory: string, baseUrl: () => URL | 
     if (!entry) return;
     entries.delete(token);
     clearTimeout(entry.timer);
+    if (entry.abort) entry.scope?.signal.removeEventListener("abort", entry.abort);
     count--;
     occupied -= entry.size;
-    await rm(entry.path, { force: true }).catch(() => undefined);
+    await Promise.all([entry.path, ...entry.seals].map(path => rm(path, { force: true }).catch(() => undefined)));
   }
 
-  async function deliver({ path, type, name }: MediaDelivery, send: SendSessionMedia): Promise<ChatFileResult> {
+  async function deliver({ path, type, name }: MediaDelivery, send: SendSessionMedia, scope?: PreparedMediaScope): Promise<ChatFileResult> {
     const base = baseUrl();
-    if (closed || !base || !isChatFileName(name) || typeof path !== "string" ||
+    if (closed || !base || (scope !== undefined && !validScope(scope)) || !isChatFileName(name) || typeof path !== "string" ||
         (type !== "image" && type !== "video" && type !== "record" && type !== "file")) return "rejected";
     const source = await sourceFile(path).catch(() => undefined);
     if (!source || closed || occupied + source.stat.size > maxSize || count >= 32) return "rejected";
@@ -109,11 +149,34 @@ export function createMediaDelivery(dataDirectory: string, baseUrl: () => URL | 
       if (closed || !linked.isFile() || linked.ino !== source.stat.ino || linked.dev !== source.stat.dev || linked.size !== source.stat.size) {
         throw new Error($t("lib.media-delivery.text_1579d5bb83"));
       }
+      const registered = scope && Object.freeze({ account: scope.account, kind: scope.kind, peer: scope.peer, signal: scope.signal });
+      const abort = registered && (() => { void expire(token); });
+      const fingerprint = await lstat(target, { bigint: true });
+      let digest: string | undefined;
+      if (registered) {
+        const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+        try {
+          if (!sameFingerprint(fingerprint, await file.stat({ bigint: true }))) throw new Error("media-source-changed");
+          const hash = createHash("sha256"), buffer = Buffer.allocUnsafe(Math.min(1024 * 1024, linked.size));
+          let offset = 0;
+          while (offset < linked.size) {
+            if (closed || registered.signal.aborted) throw new Error("media-source-cancelled");
+            const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, linked.size - offset), offset);
+            if (!bytesRead) throw new Error("media-source-short-read");
+            hash.update(buffer.subarray(0, bytesRead)); offset += bytesRead;
+          }
+          if (!sameFingerprint(fingerprint, await file.stat({ bigint: true }))) throw new Error("media-source-changed");
+          digest = hash.digest("hex");
+        } finally { await file.close(); }
+      }
       entries.set(token, {
         path: target, size: linked.size, expiry: performance.now() + ttl,
+        url: new URL(`Media/${token}`, base).href, name, type, fingerprint, digest, scope: registered, seals: new Set(), abort,
         timer: setTimeout(() => void expire(token), ttl).unref(),
         headers: new Headers({ ...privateHeaders, "Content-Type": mime, "Content-Length": String(linked.size) }),
       });
+      if (abort) registered!.signal.addEventListener("abort", abort, { once: true });
+      if (registered?.signal.aborted) { await expire(token); return "rejected"; }
     } catch {
       if (target) await rm(target, { force: true }).catch(() => undefined);
       occupied -= source.stat.size;
@@ -126,6 +189,64 @@ export function createMediaDelivery(dataDirectory: string, baseUrl: () => URL | 
       return result;
     } catch {
       return "unknown";
+    }
+  }
+
+  /** Resolve only this service's active recipient-bound file, never an arbitrary URL or local path. */
+  async function resolvePreparedFile(request: PreparedMediaRequest, signal: AbortSignal): Promise<PreparedMediaFile | undefined> {
+    const pair = [...entries.entries()].find(([, candidate]) => candidate.url === request.uri);
+    if (!pair) return;
+    const [token, entry] = pair;
+    const active = () => !closed && !signal.aborted && entries.get(token) === entry && entry.expiry > performance.now() &&
+      entry.type === (request.type ?? "file") && entry.name === request.name && entry.scope?.account === request.account &&
+      entry.scope.kind === request.kind && entry.scope.peer === request.peer && !entry.scope.signal.aborted;
+    if (!active() || !entry.digest) return;
+    let sealed: string | undefined;
+    let source: Awaited<ReturnType<typeof open>> | undefined;
+    let output: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      const spool = dirname(entry.path);
+      const spoolStat = await lstat(spool);
+      if (!spoolStat.isDirectory() || spoolStat.isSymbolicLink() || (spoolStat.mode & 0o077) || await realpath(spool) !== spool) return;
+      source = await open(entry.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const before = await source.stat({ bigint: true });
+      const size = Number(before.size);
+      if (!active() || !sameFingerprint(entry.fingerprint, before) || !size || size > maxSize) return;
+      sealed = join(dirname(entry.path), crypto.randomUUID());
+      output = await open(sealed, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      const buffer = Buffer.allocUnsafe(Math.min(1024 * 1024, size));
+      const hash = createHash("sha256");
+      let copied = 0;
+      while (copied < size) {
+        if (!active()) return;
+        const { bytesRead } = await source.read(buffer, 0, Math.min(buffer.length, size - copied), copied);
+        if (!bytesRead) return;
+        hash.update(buffer.subarray(0, bytesRead));
+        let written = 0;
+        while (written < bytesRead) {
+          const result = await output.write(buffer, written, bytesRead - written, copied + written);
+          if (!result.bytesWritten) return;
+          written += result.bytesWritten;
+        }
+        copied += bytesRead;
+      }
+      if (!active() || !sameFingerprint(before, await source.stat({ bigint: true })) || hash.digest("hex") !== entry.digest) return;
+      await output.chmod(0o400); await output.sync();
+      const complete = await output.stat();
+      if (!active() || !complete.isFile() || complete.size !== entry.size) return;
+      await output.close(); output = undefined;
+      if (!active()) return;
+      const leasePath = sealed; sealed = undefined;
+      entry.seals.add(leasePath);
+      let released = false;
+      return { path: leasePath, size: entry.size, async release() {
+        if (released) return; released = true; entry.seals.delete(leasePath);
+        await rm(leasePath, { force: true }).catch(() => undefined);
+      } };
+    } catch { return; }
+    finally {
+      await Promise.allSettled([source?.close(), output?.close()]);
+      if (sealed) await rm(sealed, { force: true }).catch(() => undefined);
     }
   }
 
@@ -143,6 +264,7 @@ export function createMediaDelivery(dataDirectory: string, baseUrl: () => URL | 
 
   return {
     deliver,
+    resolvePreparedFile,
     handle,
     async close() {
       closed = true;

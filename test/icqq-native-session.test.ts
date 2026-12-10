@@ -162,10 +162,10 @@ test("native fundamental inbound formats preserve typed payloads and discard loc
   const parts=frame!.message as {type:string;data:Record<string,unknown>}[];
   expect(parts.map(part=>part.type)).toEqual(["record","video","json","xml","file","reply"]);
   expect(parts[0]!.data.url).toBe("https://grouptalk.c2c.qq.com/voice");
-  expect(parts[1]!.data.file).toMatch(/^icqq-media:/u);
+  expect(parts[1]!.data.file).toMatch(/^icqqmedia_[a-f0-9]{32}$/u);
   expect(parts[2]!.data.data).toBe('{"app":"fixture","meta":{"detail":{"url":"https://example.com"}}}');
   expect(parts[3]!.data.data).toBe("<msg><title>fixture</title></msg>");
-  expect(parts[4]!.data).toEqual({file:"sample.txt",file_id:"valid-file-id",file_size:10});
+  expect(parts[4]!.data).toEqual({file:"sample.txt",file_id:expect.stringMatching(/^icqqfile_[a-f0-9]{32}$/u),file_size:10});
   expect(parts[5]!.data.id).toBe(String(source!.message_id));
   expect(JSON.stringify(frame)).not.toContain("credential");
   const cross=bridge.incoming({...base,group_id:13,message_id:"other-group",message:[{type:"reply",id:"format-source"}]});

@@ -27,7 +27,32 @@ export interface ProtocolIncomingMessage {
   readonly replyTo?: string;
 }
 
+export interface ProtocolButton {
+  readonly id: string;
+  readonly label: string;
+  readonly visitedLabel?: string;
+  readonly style?: 0 | 1;
+  readonly action: {
+    readonly type: "url" | "callback" | "command";
+    readonly data: string;
+    readonly permission?: { readonly type: "all" | "admin" | "users" | "roles"; readonly ids?: readonly string[] };
+    readonly enter?: boolean;
+    readonly reply?: boolean;
+  };
+}
+export type ProtocolRichReplyPart =
+  | { readonly type: "markdown"; readonly content: string }
+  | { readonly type: "markdown"; readonly templateId: string; readonly params: readonly { readonly key: string; readonly values: readonly string[] }[] }
+  | { readonly type: "keyboard"; readonly id: string }
+  | { readonly type: "keyboard"; readonly rows: readonly { readonly buttons: readonly ProtocolButton[] }[] };
+export type ProtocolRecallResult = "confirmed" | "rejected" | "unknown" | "unsupported";
+export interface ProtocolSend {
+  (parts: readonly ProtocolReplyPart[]): Promise<ProtocolReceipt>;
+  recall?(messageId: string): Promise<ProtocolRecallResult>;
+}
+
 export type ProtocolReplyPart =
+  | ProtocolRichReplyPart
   | Extract<ProtocolMessagePart, { type: "text" | "mention" }>
   | { readonly type: "image" | "audio" | "video" | "file"; readonly bytes: Uint8Array; readonly name: string };
 
@@ -36,6 +61,7 @@ export type ProtocolReceipt =
   | { readonly status: "rejected" | "unknown" | "unsupported" };
 
 export interface ProtocolGateway {
+  recall?(route: Pick<ProtocolIncomingMessage, "scope" | "conversation" | "replyTo">, messageId: string, signal: AbortSignal): Promise<ProtocolRecallResult>;
   handleWebhook?(request: Request): Promise<Response>;
   send(message: Pick<ProtocolIncomingMessage, "scope" | "conversation" | "replyTo">,
     parts: readonly ProtocolReplyPart[], signal: AbortSignal): Promise<ProtocolReceipt>;

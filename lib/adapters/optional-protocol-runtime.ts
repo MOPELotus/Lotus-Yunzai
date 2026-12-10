@@ -1,5 +1,6 @@
 import type { ProtocolGateway, ProtocolIncomingMessage, ProtocolPeer, ProtocolReceipt, ProtocolReplyPart, ProtocolScope,
   ReverseProtocolGateway } from "./optional-protocol.ts";
+import type { ProtocolSend } from "./optional-protocol.ts";
 import { protocolConversationKey } from "./optional-protocol.ts";
 
 export interface OptionalProtocolRegistration {
@@ -11,7 +12,7 @@ export interface OptionalProtocolRegistration {
 interface ProtocolRuntimeOptions {
   readonly signal: AbortSignal;
   readonly dispatch: (message: ProtocolIncomingMessage, signal: AbortSignal,
-    send: (parts: readonly ProtocolReplyPart[]) => Promise<ProtocolReceipt>) => Promise<readonly ProtocolReplyPart[] | undefined>;
+    send: ProtocolSend) => Promise<readonly ProtocolReplyPart[] | undefined>;
   readonly onReceipt?: (scope: ProtocolScope, receipt: ProtocolReceipt) => void;
   readonly onStopped?: (registration: Pick<OptionalProtocolRegistration, "adapter" | "instance">, reason: "ended" | "failed") => void;
 }
@@ -24,6 +25,13 @@ const rememberLimit = 2_048;
 function providerId(value: unknown) {
   return typeof value === "string" && value.length > 0 && value.length <= 512 &&
     value.trim() === value && !/[\p{Cc}\p{Cf}]/u.test(value);
+}
+
+function mediaReference(value: unknown): boolean {
+  if (providerId(value)) return true;
+  if (typeof value !== "string" || value.length > 8192 || value.trim() !== value || /[\p{Cc}\p{Cf}]/u.test(value)) return false;
+  const url = URL.parse(value);
+  return !!url && url.protocol === "https:" && !url.username && !url.password;
 }
 
 function optionalProviderId(value: string | undefined) {
@@ -40,7 +48,7 @@ function validMessage(message: ProtocolIncomingMessage, registration: OptionalPr
     Array.isArray(parts) && parts.length <= 128 && parts.every(part => {
       if (!part || typeof part !== "object") return false;
       if (part.type === "text") return typeof part.text === "string" && part.text.length <= 65_536;
-      return providerId(part.id) && (part.type === "mention" || mediaKinds.has(part.type) && optionalProviderId(part.name));
+      return part.type === "mention" ? providerId(part.id) : mediaKinds.has(part.type) && mediaReference(part.id) && optionalProviderId(part.name);
     });
 }
 
@@ -82,12 +90,16 @@ export function startOptionalProtocols(registrations: readonly OptionalProtocolR
           if (recent.has(key)) return;
           recent.add(key);
           if (recent.size > rememberLimit) recent.delete(recent.values().next().value!);
-          const send = async (parts: readonly ProtocolReplyPart[]): Promise<ProtocolReceipt> => {
+          const send: ProtocolSend = async (parts: readonly ProtocolReplyPart[]): Promise<ProtocolReceipt> => {
             if (active.aborted || !live.has(registration)) return { status: "rejected" };
             const receipt = await gateway.send({ scope, conversation, replyTo: messageId }, parts, active)
               .catch(() => ({ status: "unknown" } as const));
             if (!active.aborted) { try { onReceipt?.(scope, receipt); } catch {} }
             return receipt;
+          };
+          if (gateway.recall) send.recall = async messageId => {
+            if (active.aborted || !live.has(registration)) return "rejected";
+            return gateway.recall!({ scope, conversation, replyTo: message.messageId }, messageId, active).catch(() => "unknown");
           };
           const parts = await dispatch(message, active, send).catch(() => undefined);
           if (!parts?.length || active.aborted) return;

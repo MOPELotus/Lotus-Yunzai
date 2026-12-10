@@ -3,6 +3,7 @@ import { isAbsolute, join } from "node:path";
 import { readOptionalConfigFile } from "../config.ts";
 import type { ProtocolGateway } from "./optional-protocol.ts";
 import type { OptionalProtocolRegistration } from "./optional-protocol-runtime.ts";
+import type { QqBotDependencies } from "../../adapters/qqbot/index.ts";
 import type { IcqqNativeSdkFactory, IcqqSdkOptions } from "../../adapters/icqq/src/sdk.ts";
 
 export type OptionalProtocolId = "qqbot" | "icqq";
@@ -17,7 +18,7 @@ export interface ConfiguredOptionalProtocols {
 }
 const instancePattern = /^[a-z][a-z0-9-]{0,47}$/u;
 const properties = {
-  qqbot: new Set(["appId", "appSecret", "sandbox", "groupAndPrivate", "guild", "guildDirect", "transport"]),
+  qqbot: new Set(["appId", "appSecret", "sandbox", "groupAndPrivate", "guild", "guildDirect", "transport", "interactions"]),
   icqq: new Set(["account", "password", "platform", "version", "signEndpoint", "dataDirectory", "loginTimeoutMs"]),
 };
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -46,6 +47,7 @@ interface Modules {
 export interface OptionalProtocolLoadOptions {
   readonly signal: AbortSignal;
   readonly loadModule?: <T extends OptionalProtocolId>(adapter: T) => Promise<Modules[T]>;
+  readonly onQqBotInteraction?: (instance: string) => QqBotDependencies["onInteraction"];
   readonly onIcqqChallenge?: (instance: string) => IcqqSdkOptions["onLoginChallenge"];
 }
 /** Only explicitly enabled adapters are imported. Package credentials stay in the package manager. */
@@ -63,7 +65,7 @@ export async function loadConfiguredOptionalProtocols(root: URL, options: Option
       if (adapter === "qqbot") {
         const mod = await load("qqbot") as Modules["qqbot"];
         for (const { instance, options: settings } of instances) {
-          const gateway: ProtocolGateway = mod.createQqBotGateway(mod.parseQqBotConfig({ ...settings, instance }));
+          const gateway: ProtocolGateway = mod.createQqBotGateway(mod.parseQqBotConfig({ ...settings, instance }), {onInteraction: options.onQqBotInteraction?.(instance)});
           gateways.push({ adapter, instance, gateway });
         }
       } else {
