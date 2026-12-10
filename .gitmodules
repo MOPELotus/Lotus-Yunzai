@@ -37,3 +37,9 @@
 [submodule "plugins/planet"]
 	path = plugins/planet
 	url = https://github.com/MOPELotus/Lotus-Yunzai-Planet.git
+[submodule "adapters/qqbot"]
+	path = adapters/qqbot
+	url = https://github.com/MOPELotus/Lotus-Yunzai-QQBot.git
+[submodule "adapters/icqq"]
+	path = adapters/icqq
+	url = https://github.com/MOPELotus/Lotus-Yunzai-ICQQ.git
