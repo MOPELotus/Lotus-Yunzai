@@ -1,3 +1,4 @@
+import { createIcqqGroupFiles, type IcqqGroupFileSystem } from "./icqq-group-files.ts";
 import { isAbsolute } from "node:path";
 import { maxPreparedMediaBytes, type PreparedMediaFile, type PreparedMediaRequest, type MediaKind } from "../media-delivery.ts";
 import { randomUUID } from "node:crypto";
@@ -10,6 +11,7 @@ export interface IcqqFriendFiles {
   getFileUrl?(fid: string): Promise<string>;
 }
 export interface IcqqGroupFiles {
+  readonly fs?: IcqqGroupFileSystem;
   sendFile?(bytes: Buffer | string, folder?: string, name?: string): Promise<unknown>;
   getFileUrl?(fid: string): Promise<string>;
 }
@@ -59,17 +61,39 @@ async function untilAbort<T>(pending: Promise<T>, signal: AbortSignal): Promise<
 export function createIcqqFileTransfer(account: number, native: IcqqFileClient, isOnline: () => boolean,
   options: IcqqFileTransferOptions = {}) {
   const observed = new Map<string, ObservedFile>();
+  const references = new Map<string, string>();
+  const reference = (kind: ObservedFile["kind"], peer: number, fid: string) => JSON.stringify([kind, peer, fid]);
+  function forget(handle: string) {
+    const entry = observed.get(handle);
+    if (entry) {
+      const key = reference(entry.kind, entry.peer, entry.fid);
+      if (references.get(key) === handle) references.delete(key);
+      observed.delete(handle);
+    }
+  }
   const now = options.clock ?? Date.now;
   const request = options.request ?? fetch;
   const active = (signal: AbortSignal) => !signal.aborted && native.uin === account && isOnline();
   function observe(kind: ObservedFile["kind"], peer: number, fid: unknown, name: unknown, size?: unknown): string | undefined {
     if (!numeric(peer) || !fileId(fid) || !isChatFileName(name) || (size !== undefined &&
       (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0))) return;
+    const key = reference(kind, peer, fid);
+    const existing = references.get(key);
+    const entry = existing === undefined ? undefined : observed.get(existing);
+    if (existing && entry && entry.expires <= now()) forget(existing);
+    else if (existing && entry) {
+      if (entry.name !== name || entry.size !== undefined && size !== undefined && entry.size !== size) return;
+      observed.delete(existing);
+      observed.set(existing, entry.size === undefined && size !== undefined ? { ...entry, size: size as number } : entry);
+      return existing;
+    }
     const handle = "icqqfile_" + randomUUID().replaceAll("-", "");
     observed.set(handle, { kind, peer, fid, name, size: size as number | undefined, expires: now() + 60 * 60_000 });
-    if (observed.size > 2048) observed.delete(observed.keys().next().value!);
+    references.set(key, handle);
+    if (observed.size > 12000) forget(observed.keys().next().value!);
     return handle;
   }
+  const groupFiles = createIcqqGroupFiles(account, native, isOnline, (group, fid, name, size) => observe("group", group, fid, name, size), now);
   async function info(entry: ObservedFile, signal: AbortSignal) {
     if (!active(signal)) return;
     const target = entry.kind === "group" ? native.pickGroup(entry.peer, true) : native.pickFriend(entry.peer, true);
@@ -109,6 +133,7 @@ export function createIcqqFileTransfer(account: number, native: IcqqFileClient, 
     await lease?.release().catch(() => {});
   }
   async function execute(action: string, params: Row, signal: AbortSignal): Promise<LocalOneBotActionResult | undefined> {
+    if (["get_group_root_files", "get_group_files_by_folder", "delete_group_file"].includes(action)) return groupFiles(action, params, signal);
     if (!["upload_private_file", "upload_group_file", "get_file", "get_private_file_url", "get_group_file_url"].includes(action)) return;
     if (!active(signal)) return unsupported();
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(action.startsWith("upload_") ? 120_000 : 30_000)]);
@@ -144,6 +169,7 @@ export function createIcqqFileTransfer(account: number, native: IcqqFileClient, 
     }
     const handle = action === "get_file" ? params.file : params.file_id;
     const entry = typeof handle === "string" ? observed.get(handle) : undefined;
+    if (entry && entry.expires <= now()) forget(String(handle));
     if (!entry || entry.expires <= now() || action === "get_group_file_url" &&
         (entry.kind !== "group" || params.group_id !== entry.peer) || action === "get_private_file_url" &&
         (entry.kind !== "private" || (params.user_id !== undefined && params.user_id !== entry.peer))) return unsupported();

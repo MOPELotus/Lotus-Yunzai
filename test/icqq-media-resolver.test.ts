@@ -62,11 +62,11 @@ test("native local session lazily resolves media through bounded shared reader a
   }finally{session.close();signal.abort();fake.mockRestore();}
 });
 
-test("installed 1.13.8 contact objects delegate media URL methods without login or network",async()=>{
+test.skipIf(process.env.ICQQ_OFFLINE_SDK_TEST !== "1")("installed 1.13.8 contact objects delegate media URL methods without login or network",async()=>{
   const {createRequire}=await import("node:module"),{mkdtemp,rm}=await import("node:fs/promises");
   const {tmpdir}=await import("node:os"),{join}=await import("node:path");
   const localRequire=createRequire(import.meta.url);
-  let sdk:any;try{sdk=localRequire("../adapters/icqq/node_modules/@icqqjs/icqq");}catch{return;}
+  const sdk=localRequire("../adapters/icqq/node_modules/@icqqjs/icqq");
   const directory=await mkdtemp(join(tmpdir(),"lotus-icqq-media-sdk-"));
   const client=sdk.createClient({log_level:"off",data_dir:directory});
   try{
