@@ -1,3 +1,4 @@
+import type { IcqqNativeRichPart } from "./adapters/icqq-native-rich.ts";
 import type { ProtocolBusinessDelivery } from "./protocol-business-tasks.ts";
 import type { ScopedBusinessIdentity } from "./scoped-business-identity.ts";
 import type { ProtocolIncomingMessage } from "./adapters/optional-protocol.ts";
@@ -296,6 +297,8 @@ export interface FriendRequest {
 }
 
 export interface FriendPoke {
+  readonly action?: string;
+  readonly suffix?: string;
   readonly post_type: "notice";
   readonly notice_type: "friend";
   readonly sub_type: "poke";
@@ -315,6 +318,8 @@ export interface FriendPoke {
 }
 
 export interface GroupPoke {
+  readonly action?: string;
+  readonly suffix?: string;
   readonly post_type: "notice";
   readonly notice_type: "group";
   readonly sub_type: "poke";
@@ -499,7 +504,7 @@ export interface ProtocolSegment {
   readonly data: Readonly<Record<string, SegmentValue | Uint8Array>>;
 }
 
-type ReplyPart = string | MessageSegment | ProtocolSegment | ProtocolRichReplyPart;
+type ReplyPart = string | MessageSegment | ProtocolSegment | ProtocolRichReplyPart | IcqqNativeRichPart;
 export type MessageReply = ReplyPart | readonly ReplyPart[];
 
 let imagePreviews: readonly string[] = [];

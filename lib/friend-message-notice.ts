@@ -20,7 +20,7 @@ export interface NativeFriendRelationshipNotice extends FriendMessageNoticeSessi
   readonly botId: number;
   readonly userId: number;
   readonly time: number;
-  readonly kind: "increase";
+  readonly kind: "increase" | "decrease";
   readNickname(signal: AbortSignal): Promise<string | undefined>;
 }
 

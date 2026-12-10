@@ -1,3 +1,4 @@
+import { encodeIcqqNativeForward, hasIcqqNativeRich, type IcqqLocalRichSender } from "./icqq-native-rich.ts";
 import { createTranslator as createTextTranslator } from "../../packages/i18n/index.ts";
 import messageCatalog from "../../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -28,7 +29,7 @@ import { confirmJoinReview } from "../group-join-review.ts";
 import { bindMentionLike, mentionedProfileId } from "./mention-like.ts";
 import { isRequestFlag, OneBotCalls, OneBotNotSentError, type OneBotAction, type Send } from "./onebot-calls.ts";
 import type { OneBotGroups } from "./onebot-groups.ts";
-import { legacyGroupMemberRoster, OneBotMemberDisplay } from "./onebot-member-display.ts";
+import { legacyGroupMemberRoster, memberDisplayName, OneBotMemberDisplay } from "./onebot-member-display.ts";
 import { decodeOneBotMessage, encodeOneBotForward, encodeOneBotMusicCard, encodeOneBotReply } from "./onebot-message.ts";
 import { OneBotMutes } from "./onebot-mutes.ts";
 import { bindOwnGroupCard, ownGroupCardSession, type OwnGroupCardAccount } from "./own-group-card.ts";
@@ -115,6 +116,7 @@ export interface LocalOneBotCapabilities {
 
 interface ConnectionData {
   readonly sendMusicCard?: LocalMusicSender;
+  readonly sendRich?: IcqqLocalRichSender;
   readonly localCapabilities?: LocalOneBotCapabilities;
   readonly resolveMedia?: LocalMediaResolver;
   readonly calls: OneBotCalls;
@@ -514,6 +516,8 @@ async function dispatchFriendPoke(
   await dispatch({
     post_type: "notice", notice_type: "friend", sub_type: "poke",
     self_id, user_id, operator_id: user_id, target_id,
+    ...(typeof event.action==="string" && event.action.length<=256?{action:event.action}:{}),
+    ...(typeof event.suffix==="string" && event.suffix.length<=256?{suffix:event.suffix}:{}),
     time: isId(time) ? time : undefined,
     [friendMessageNoticeSession]: signal ? {
       signal,
@@ -543,6 +547,8 @@ async function dispatchGroupPoke(
   await dispatch({
     post_type: "notice", notice_type: "group", sub_type: "poke",
     self_id, group_id, user_id, operator_id: user_id, target_id,
+    ...(typeof event.action==="string" && event.action.length<=256?{action:event.action}:{}),
+    ...(typeof event.suffix==="string" && event.suffix.length<=256?{suffix:event.suffix}:{}),
     time: isId(time) ? time : undefined,
     isGroup: true, isPrivate: false, isMaster: isMaster(self_id, user_id),
     reply(reply) {
@@ -1161,7 +1167,7 @@ async function dispatchMessage(
     [ownGroupCardSession]: boundAccount && owner && !noticeAttachment && (messageType === "group" || event.sub_type === "friend")
       ? () => connection?.ownGroupCardAccount?.(() => isMaster(selfId, userId)) : undefined,
     forward: selfId === undefined ? undefined : async (nodes, senderName, options) => {
-      const messages = encodeOneBotForward(nodes, selfId, senderName);
+      const messages = connection?.sendRich ? encodeIcqqNativeForward(nodes, selfId, senderName) : encodeOneBotForward(nodes, selfId, senderName);
       if (!messages) return false;
       const recall = replyRecallSeconds(options?.recallMsg);
       if (senderName === undefined && recall === undefined) return calls.sendForward(send, target, messages);
@@ -1181,7 +1187,7 @@ async function dispatchMessage(
       memberRole: (groupId, id) => calls.getGroupRole(send, groupId, id, true),
       botMute: async (groupId) => mutes?.forMessage(groupId, selfId, () => calls.getGroupRole(send, groupId, selfId, true)),
       async forward({ groupId, userId }, nodes) {
-        const messages = encodeOneBotForward(nodes, selfId!);
+        const messages = connection?.sendRich ? encodeIcqqNativeForward(nodes, selfId!) : encodeOneBotForward(nodes, selfId!);
         if (display.closed || attachmentSession.signal.aborted || !messages) return "rejected";
         return calls.sendForwardConfirmed(send, groupId === undefined ? { user_id: userId } : { group_id: groupId }, messages, attachmentSession.signal);
       },
@@ -1245,9 +1251,21 @@ async function dispatchMessage(
       const mention = options.at === true ? userId : options.at;
       const body = messageType === "group" && (isId(mention) || typeof mention === "string" && /^([1-9]\d*|all)$/u.test(mention))
         ? [segment.at(mention), "\n", ...(Array.isArray(reply) ? reply : [reply])] : reply;
-      const message = encodeOneBotReply(body, quote ? messageId : undefined);
+      const rich = hasIcqqNativeRich(body);
+      if(rich && (!connection?.sendRich || !boundAccount || !attachmentSession || attachmentSession.signal.aborted || display?.closed))return false;
+      const message = rich ? body : encodeOneBotReply(body, quote ? messageId : undefined);
       if (message === undefined) return false;
-
+      const replySend: Send = rich ? frame => {
+        if(frame.action!=="send_msg")return send(frame);
+        if(attachmentSession!.signal.aborted || display?.closed || !frame.echo)return false;
+        const settings={quoteId:quote?messageId:undefined,requireReceipt:!!(options.onDelivered || options.onOwnReply || options.recallMsg)};
+        void connection!.sendRich!(temporary && "user_id" in target?{...target,...temporary}:target,body,settings,attachmentSession!.signal).then(result=>{
+          if(attachmentSession!.signal.aborted)return;
+          calls.receive({echo:frame.echo,status:result.status==="accepted"?"ok":result.status==="unknown"?"unknown":"failed",retcode:result.status==="accepted"?0:1404,
+            data:result.status==="accepted"?{message_id:result.messageId}:undefined});
+        },()=>{if(!attachmentSession!.signal.aborted)calls.receive({echo:frame.echo,status:"unknown",retcode:1500});});
+        return true;
+      } : send;
       const params = { message_type: messageType, ...target, message, auto_escape: true };
       const recall = replyRecallSeconds(options.recallMsg);
       const onDelivered = options.onDelivered;
@@ -1263,9 +1281,9 @@ async function dispatchMessage(
         }
         : undefined;
       if (recall !== undefined || report) {
-        return calls.replyWithReceipt(send, params, recall, options.recallOriginal === false ? undefined : messageId, report);
+        return calls.replyWithReceipt(replySend, params, recall, options.recallOriginal === false ? undefined : messageId, report);
       }
-      return send({ action: "send_msg", params });
+      return rich ? calls.replyWithConfirmation(replySend, params) : send({ action: "send_msg", params });
     },
   };
   if (lookupReply && attachmentSession && boundAccount && selfId !== undefined && temporaryMessageId !== undefined &&
@@ -1543,12 +1561,13 @@ export function createOneBotTransport(
                   scope => selectNoticeOwners(options, self_id, scope, options.isMaster), reply, AbortSignal.any([signal, workflow]),
                   { source: followup === undefined ? undefined : user_id, followup, allowFollowup: id => options.isMaster(self_id, id) }),
               });
-            } else if (message.notice_type === "friend_add") {
+            } else if (message.notice_type === "friend_add" || message.notice_type === "friend_decrease") {
+              const increase = message.notice_type === "friend_add";
               const { self_id, user_id, time, group_id } = message;
               if (!isId(self_id) || !isId(user_id) || self_id === user_id) return;
               const signal = groupActionSignal(socket.data, self_id);
               if (!signal) return;
-              if (group_id === undefined || group_id === 0) {
+              if (increase && (group_id === undefined || group_id === 0)) {
                 void dispatch({
                   post_type: "notice", notice_type: "friend", sub_type: "add", adapter: "onebot", self_id, user_id,
                   time: isId(time) ? time : undefined, isGroup: false, isPrivate: true, isMaster: options.isMaster(self_id, user_id),
@@ -1565,10 +1584,10 @@ export function createOneBotTransport(
               let profiles: ReturnType<OneBotCalls["listFriendProfiles"]> | undefined;
               const readProfiles = (workflow: AbortSignal) =>
                 profiles ??= calls.listFriendProfiles(send, AbortSignal.any([signal, workflow])).catch(() => []);
-              options.onFriendRelationship({ botId: self_id, userId: user_id, time, kind: "increase", signal,
+              options.onFriendRelationship({ botId: self_id, userId: user_id, time, kind: increase ? "increase" : "decrease", signal,
                 async readNickname(workflow) {
                   const entry = (await readProfiles(workflow)).find(profile => String(profile.user_id) === String(user_id));
-                  return stringField(entry?.nickname);
+                  return stringField(entry?.nickname) ?? (!increase ? memberDisplayName(message.nickname) : undefined);
                 },
                 async notifyOwners(reply, workflow) {
                   const active = AbortSignal.any([signal, workflow]);
@@ -1707,6 +1726,7 @@ export function createOneBotLocalSession(account: number, dispatch: (event: BotE
     readonly signal: AbortSignal;
     readonly resolveMedia?: LocalMediaResolver;
     readonly sendMusicCard?: LocalMusicSender;
+  readonly sendRich?: IcqqLocalRichSender;
     readonly localCapabilities?: LocalOneBotCapabilities;
     readonly execute: (action: string, params: Readonly<Record<string, unknown>>, signal: AbortSignal) => Promise<LocalOneBotActionResult>;
   }) {
@@ -1717,7 +1737,7 @@ export function createOneBotLocalSession(account: number, dispatch: (event: BotE
   const signal = AbortSignal.any([options.signal, session.signal]);
   const data: ConnectionData = { calls: new OneBotCalls(options.localCapabilities), mutes: new OneBotMutes(), botId: account,
     localCapabilities: options.localCapabilities && Object.freeze({ qzone: options.localCapabilities.qzone, temporaryMessages: options.localCapabilities.temporaryMessages, groupRequests: options.localCapabilities.groupRequests, groupAnnouncements: options.localCapabilities.groupAnnouncements, groupAvatar: options.localCapabilities.groupAvatar,
-      ownerAccount: options.localCapabilities.ownerAccount && Object.freeze([...options.localCapabilities.ownerAccount]) }), resolveMedia: options.resolveMedia, sendMusicCard: options.sendMusicCard,
+      ownerAccount: options.localCapabilities.ownerAccount && Object.freeze([...options.localCapabilities.ownerAccount]) }), resolveMedia: options.resolveMedia, sendMusicCard: options.sendMusicCard, sendRich: options.sendRich,
     attachmentSession: new AbortController() };
   const transport = createOneBotTransport(dispatch, { ...options, hostname: "127.0.0.1", port: 0, auth: new Headers() });
   let closed = false;

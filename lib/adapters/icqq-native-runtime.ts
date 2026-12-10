@@ -49,14 +49,16 @@ export async function runIcqqNativeInstance(config: ConfiguredIcqqInstance,
         localCapabilities: { qzone: !!native.cookies && typeof native.webTickets?.getPSkey === "function", temporaryMessages: typeof native.pickMember === "function", groupRequests: typeof native.getSystemMsg === "function", groupAnnouncements: typeof native.pickGroup === "function", groupAvatar: typeof native.setGroupPortrait === "function",
           ownerAccount: (Object.keys(ownerMethods) as (keyof typeof ownerMethods)[]).filter(kind =>
             typeof native[ownerMethods[kind]] === "function" && (kind !== "gender" || typeof native.getStrangerInfo === "function")) },
+        sendRich: (target, reply, settings, signal) => bridge.sendRich(target, reply, settings, AbortSignal.any([active, signal])),
         sendMusicCard: (target, card, signal) => bridge.sendMusicCard(target, card, AbortSignal.any([active, signal])),
         resolveMedia: (target, _type, handle, signal) => bridge.resolveMedia("group_id" in target ? "group" : "private",
           "group_id" in target ? target.group_id : target.user_id, handle, AbortSignal.any([active,signal]),_type) });
       const session = local;
       const receive = (raw: unknown) => {
         try {
-          const message = bridge.incoming(raw);
-          if (message && !active.aborted) void session.receive(message).catch(() => report("receive"));
+          void bridge.normalizeIncoming(raw, active).then(message => {
+            if (message && !active.aborted) return session.receive(message);
+          }).catch(() => report("receive"));
         } catch { report("receive"); session.close(); }
       };
       subscriptions.push(lease.client.on("message", receive));

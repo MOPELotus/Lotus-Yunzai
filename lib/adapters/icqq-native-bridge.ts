@@ -1,3 +1,4 @@
+import { decodeIcqqNativeRichPart, encodeIcqqNativeRichReply, type IcqqLocalRichSender } from "./icqq-native-rich.ts";
 import { createIcqqNativeQzone } from "./icqq-native-qzone.ts";
 import { createIcqqNativeAnnouncementImage } from "./icqq-native-announcement-image.ts";
 import type { IcqqWebClient, IcqqWebOptions } from "./icqq-web-session.ts";
@@ -13,7 +14,7 @@ import type { LocalOneBotActionResult } from "./onebot.ts";
 type RecordValue = Record<string, unknown>;
 const object = (value: unknown): value is RecordValue => !!value && typeof value === "object" && !Array.isArray(value);
 const id = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-interface Target extends IcqqMusicTarget { sendMsg(parts: unknown[], quote?: unknown): Promise<unknown>; makeForwardMsg?(nodes: unknown[]): Promise<unknown> }
+interface Target extends IcqqMusicTarget { getChatHistory?(sequence: number, count?: number): Promise<unknown[]>; sendMsg(parts: unknown[], quote?: unknown): Promise<unknown>; makeForwardMsg?(nodes: unknown[]): Promise<unknown> }
 export interface IcqqNativeBridgeClient extends IcqqNativeActionClient, IcqqNativeRequestClient, IcqqNativeAnnouncementClient, IcqqWebClient {
   readonly uin: number;
   readonly nickname?: string;
@@ -122,14 +123,29 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       return {...fields,post_type:"notice",notice_type:group?"group_recall":"friend_recall",message_id:local ?? remember(value.message_id)};
     }
     if (sub === "increase" && id(value.user_id)) return {...fields,post_type:"notice",notice_type:group?"group_increase":"friend_add",...(group?{sub_type:"approve"}: {})};
+    if (sub === "decrease" && !group && id(value.user_id))
+      return {...fields,post_type:"notice",notice_type:"friend_decrease",...(typeof value.nickname === "string" && value.nickname.length<=256 ? {nickname:value.nickname}: {})};
     if (sub === "decrease" && group && id(value.user_id) && id(value.operator_id))
-      return {...fields,post_type:"notice",notice_type:"group_decrease",sub_type:value.operator_id===value.user_id?"leave":value.user_id===account?"kick_me":"kick"};
+      return {...fields,post_type:"notice",notice_type:"group_decrease",dismiss:value.dismiss===true,
+        sub_type:value.dismiss===true?"disband":value.operator_id===value.user_id?"leave":value.user_id===account?"kick_me":"kick"};
     if (sub === "admin" && group && id(value.user_id) && typeof value.set === "boolean")
       return {...fields,post_type:"notice",notice_type:"group_admin",sub_type:value.set?"set":"unset"};
     if (sub === "ban" && group && id(value.operator_id) && typeof value.duration === "number" && Number.isInteger(value.duration) && value.duration >= 0 && value.duration<=2592000)
       return {...fields,post_type:"notice",notice_type:"group_ban",sub_type:value.duration?"ban":"lift_ban",duration:value.duration};
+    if (sub === "like" && !group && id(value.operator_id) && value.operator_id===value.user_id && typeof value.nickname === "string" && value.nickname.length<=256 &&
+        typeof value.times === "number" && Number.isSafeInteger(value.times) && value.times>=0)
+      return {...fields,post_type:"notice",notice_type:"notify",sub_type:"profile_like",operator_nick:value.nickname,times:value.times};
+    if (sub === "reaction" && group && id(value.user_id) && typeof value.id === "string" && /^[0-9]{1,20}$/u.test(value.id) &&
+        typeof value.seq === "number" && Number.isSafeInteger(value.seq) && value.seq>=0 && typeof value.set === "boolean") {
+      const matching=[...messages.entries()].filter(([,message])=>message.message_type==="group" && message.group_id===value.group_id && message.seq===value.seq);
+      if(matching.length!==1)return;
+      return {...fields,post_type:"notice",notice_type:"group_msg_emoji_like",message_id:matching[0]![0],message_seq:value.seq,
+        is_add:value.set,likes:[{emoji_id:value.id,count:value.set?1:0}]};
+    }
     if (sub === "poke" && id(value.operator_id) && id(value.target_id))
-      return {...fields,post_type:"notice",notice_type:"notify",sub_type:"poke",user_id:value.operator_id};
+      return {...fields,post_type:"notice",notice_type:"notify",sub_type:"poke",user_id:value.operator_id,
+        ...(typeof value.action==="string" && value.action.length<=256?{action:value.action}:{}),
+        ...(typeof value.suffix==="string" && value.suffix.length<=256?{suffix:value.suffix}:{})};
     return;
   }
   function incoming(value: unknown): RecordValue | undefined {
@@ -167,6 +183,10 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
         if (json !== undefined) parts.push({type,data:{data:json}});
       } else if (type === "xml" && typeof segment.data === "string" && segment.data.length<=262144) {
         parts.push({type,data:{data:segment.data,...(Number.isInteger(segment.id)?{id:segment.id}:{})}});
+      } else if (["markdown", "button", "dice", "rps", "sface", "bface", "poke", "mirai", "location", "share"].includes(type)) {
+        // Incoming signing tokens are not needed by business handlers and are not exposed.
+        const rich = decodeIcqqNativeRichPart(type === "markdown" ? { type, content: segment.content } : segment);
+        if (rich) { const { type: normalizedType, ...payload } = rich; parts.push({ type: String(normalizedType), data: payload }); }
       } else if (type === "file") {
         const fid=data.fid ?? data.file_id;
         const name=typeof data.name === "string"?data.name:typeof data.file === "string"?data.file:undefined;
@@ -290,7 +310,8 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
         const message: unknown[] = [];
         for (const part of content) {
           if (!object(part) || !object(part.data)) return unsupported;
-          if (part.type === "text" && typeof part.data.text === "string") message.push({type: "text", text: part.data.text});
+          if (part.type === "icqq_native_rich") { const rich=decodeIcqqNativeRichPart(part.data.payload); if(!rich || rich.type==="share")return unsupported; message.push(rich); }
+          else if (part.type === "text" && typeof part.data.text === "string") message.push({type: "text", text: part.data.text});
           else if (part.type === "at" && (part.data.qq === "all" || id(Number(part.data.qq))))
             message.push({type: "at", qq: part.data.qq === "all" ? "all" : Number(part.data.qq)});
           else if (part.type === "json" && typeof part.data.data === "string" && part.data.data.length <= 262144) {
@@ -337,7 +358,8 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     for (const segment of typeof params.message === "string" ? [{type: "text", data: {text: params.message}}] : params.message as unknown[]) {
       if (!object(segment) || !object(segment.data)) return unsupported;
       const { data, type } = segment;
-      if (type === "text" && typeof data.text === "string") parts.push({ type: "text", text: data.text });
+      if (type === "icqq_native_rich") { const rich=decodeIcqqNativeRichPart(data.payload); if(!rich || rich.type==="share")return unsupported; parts.push(rich); }
+      else if (type === "text" && typeof data.text === "string") parts.push({ type: "text", text: data.text });
       else if (type === "at" && (data.qq === "all" || id(Number(data.qq)))) {
         parts.push({ type: "at", qq: data.qq === "all" ? "all" : Number(data.qq) });
       } else if ((type === "image" || type === "record" || type === "video") && typeof data.file === "string" && data.file.length <= 44_739_256 && data.file.startsWith("base64://")) {
@@ -371,5 +393,65 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     return ok({ message_id: local });
     } finally { await Promise.allSettled(prepared.map(lease => lease.release())); }
   }
-  return { incoming, execute, sendMusicCard: nativeMusic.send, resolveMedia: mediaResolver.resolve };
+  const historyLookups = new Map<string, Promise<void>>();
+  async function normalizeIncoming(value: unknown, signal: AbortSignal): Promise<RecordValue | undefined> {
+    if (!active(signal)) return;
+    if (object(value) && value.post_type==="notice" && value.notice_type==="group" && value.sub_type==="reaction" &&
+        (value.self_id===undefined || value.self_id===account) && id(value.group_id) && id(value.user_id) && typeof value.id==="string" && /^[0-9]{1,20}$/u.test(value.id) && typeof value.set==="boolean" && typeof value.seq==="number" && Number.isSafeInteger(value.seq) && value.seq>=0 &&
+        ![...messages.values()].some(message=>message.message_type==="group" && message.group_id===value.group_id && message.seq===value.seq)) {
+      const key=JSON.stringify([value.group_id,value.seq]);
+      let pending=historyLookups.get(key);
+      if(!pending && historyLookups.size<16){
+        const group=value.group_id, sequence=value.seq;
+        pending=(async()=>{
+          try{
+            const target=native.pickGroup(group,true); if(!target.getChatHistory || !active(signal))return;
+            const deadline=AbortSignal.any([signal,AbortSignal.timeout(10_000)]);
+            const rows=await new Promise<unknown[]>((resolve,reject)=>{
+              const abort=()=>reject(new Error("icqq-notice-cancelled")); deadline.addEventListener("abort",abort,{once:true});
+              void Promise.resolve().then(()=>deadline.aborted?[]:target.getChatHistory!(sequence,1)).then(resolve,reject).finally(()=>deadline.removeEventListener("abort",abort));
+              if(deadline.aborted)abort();
+            });
+            if(!active(deadline) || !Array.isArray(rows) || rows.length!==1)return;
+            const message=rows[0];
+            if(object(message) && message.message_type==="group" && message.group_id===group && message.seq===sequence)incoming(message);
+          }catch{ /* A reaction without a verified message receipt cannot select another message. */ }
+        })().finally(()=>historyLookups.delete(key));
+        historyLookups.set(key,pending);
+      }
+      await pending;
+    }
+    return active(signal)?incoming(value):undefined;
+  }
+  const sendRich: IcqqLocalRichSender = async (recipient, reply, options, signal) => {
+    if(!active(signal) || !recipient || typeof recipient!=="object")return {status:"rejected"};
+    const group="group_id" in recipient, privateChat="user_id" in recipient;
+    if(group===privateChat)return {status:"unsupported"};
+    const peer=group?recipient.group_id:recipient.user_id;
+    if(!id(peer))return {status:"unsupported"};
+    const encoded=encodeIcqqNativeRichReply(reply); if(!encoded)return {status:"unsupported"};
+    const share=encoded.length===1 && encoded[0]!.type==="icqq_native_rich" && object(encoded[0]!.data.payload) && encoded[0]!.data.payload.type==="share" ? encoded[0]!.data.payload : undefined;
+    const deadline=AbortSignal.any([signal,AbortSignal.timeout(15_000)]);
+    try{
+      if(share){
+        if(options.requireReceipt || options.quoteId!==undefined || "temp_group_id" in recipient || "temp_source_message_id" in recipient)return {status:"unsupported"};
+        const target=group?native.pickGroup(peer,true):native.pickFriend(peer,true);
+        const shareMethod=target.share;
+        if(typeof shareMethod!=="function" || !active(deadline))return {status:"unsupported"};
+        await new Promise<void>((resolve,reject)=>{
+          const abort=()=>reject(new Error("icqq-share-cancelled")); deadline.addEventListener("abort",abort,{once:true});
+          void Promise.resolve(Reflect.apply(shareMethod as (...args: unknown[]) => unknown,target,[share])).then(()=>resolve(),reject).finally(()=>deadline.removeEventListener("abort",abort));
+          if(deadline.aborted)abort();
+        });
+        return active(deadline)?{status:"accepted"}:{status:"unknown"};
+      }
+      const message=options.quoteId===undefined?encoded:[{type:"reply",data:{id:String(options.quoteId)}},...encoded];
+      const result=await execute("send_msg",{message_type:group?"group":"private",...recipient,message},deadline);
+      if(result.status==="ok")return object(result.data)&&id(result.data.message_id)?{status:"accepted",messageId:result.data.message_id}:{status:"unknown"};
+      return {status:result.status==="unknown"?"unknown":result.retcode===1404?"unsupported":"rejected"};
+    }catch(error){
+      return {status:active(deadline) && error && typeof error==="object" && error.constructor?.name==="ApiRejection" && "code" in error && typeof error.code==="number" && error.code>0?"rejected":"unknown"};
+    }
+  };
+  return { incoming, normalizeIncoming, execute, sendRich, sendMusicCard: nativeMusic.send, resolveMedia: mediaResolver.resolve };
 }
