@@ -30,6 +30,7 @@ interface PreparedMigration {
     readonly gameData: Staged["gameData"];
     readonly sharedGameHistory: Staged["sharedGameHistory"];
     readonly coreConfig: Staged["coreConfig"];
+    readonly optionalAdapters?: Staged["optionalAdapters"];
     readonly groupConfig: Staged["groupConfig"];
     readonly panelRank?: Staged["panelRank"];
     readonly gachaDisplay?: Staged["gachaDisplay"];
@@ -113,6 +114,7 @@ async function prepare(source: string, target: string, directory: string, inputs
         gameData: staged.gameData,
         sharedGameHistory: staged.sharedGameHistory,
         coreConfig: staged.coreConfig,
+        optionalAdapters: staged.optionalAdapters,
         groupConfig: staged.groupConfig,
         panelRank: staged.panelRank,
         gachaDisplay: staged.gachaDisplay,
@@ -159,6 +161,11 @@ export async function migrateInstallation(sourcePath: string, targetPath: string
     const prepared = await exists(directory)
       ? await loadPrepared(directory, source, target)
       : await prepare(source, target, directory, inputs, signal);
+    const requestedAdapters = [...new Set(inputs.adapters ?? [])].sort();
+    const preparedAdapters = (prepared.report.optionalAdapters ?? []).map(item => item.adapter).sort();
+    if (JSON.stringify(requestedAdapters) !== JSON.stringify(preparedAdapters)) {
+      throw new Error("optional-adapter-migration-selection-changed");
+    }
     if (inputs.trssWishSnapshot && !prepared.report.trssWish) {
       throw new Error($t("scripts.migrate.text_ae1b21dded"));
     }

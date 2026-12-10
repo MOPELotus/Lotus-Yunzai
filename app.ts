@@ -1,3 +1,8 @@
+import { loadConfiguredOptionalProtocols, type ConfiguredOptionalProtocols } from "./lib/adapters/optional-protocol-config.ts";
+import { startOptionalProtocols } from "./lib/adapters/optional-protocol-runtime.ts";
+import { createOptionalProtocolDispatcher } from "./lib/adapters/optional-protocol-dispatch.ts";
+import { runIcqqNativeInstance } from "./lib/adapters/icqq-native-runtime.ts";
+import { createIcqqLoginController } from "./lib/adapters/icqq-login-control.ts";
 import { panelOriginalModules } from './lib/panel-original-routing.ts';
 import { appliedUpdateLogNodes, describeAppliedUpdates } from "./lib/update-report.ts";
 import { withCaptchaInteraction } from "./packages/hoyo-client/captcha.ts";
@@ -235,7 +240,7 @@ import { readRuntimeLogs, sanitizeRuntimeLog } from "./lib/runtime-logs.ts";
 import { readRuntimeVersion } from "./lib/runtime-version.ts";
 import { createRuntimeStatus, readRuntimeStatusRedisClients } from "./lib/runtime-status.ts";
 import { createServerRedirect } from "./lib/server-redirect.ts";
-import { httpStatus, readServerSettings } from "./lib/server.ts";
+import { authorized as requestAuthorized, httpStatus, readServerSettings } from "./lib/server.ts";
 import { createTerminalInput } from "./lib/terminal-input.ts";
 import { createTerminalReply } from "./lib/terminal-reply.ts";
 import { previousUpdateDirectory } from "./lib/update-activation.ts";
@@ -526,6 +531,10 @@ if (import.meta.main) {
   let consoleInput: ReturnType<typeof createTerminalInput> | undefined;
   const servers: Pick<ReturnType<typeof startOneBot>, "stop">[] = [];
   const root = new URL("./", import.meta.url);
+  const icqqLogin = createIcqqLoginController(root);
+  let optionalConfiguration: ConfiguredOptionalProtocols = { gateways: [], icqq: [] };
+  let optionalRuntime: ReturnType<typeof startOptionalProtocols> | undefined;
+  const optionalTasks: Promise<unknown>[] = [];
   const botConfig = withDefaultUpdateSchedule(await readLocalConfig(root, "bot"));
   configureOutboundProxy(botConfig.proxyAddress);
   const i18nSettings = await initializeI18n(root);
@@ -3808,6 +3817,12 @@ if (import.meta.main) {
     const milkyWebhook = milky?.connection === "webhook" ? createMilkyWebhook(milky, milkyOptions) : undefined;
     const milkyWs = milky?.connection === "ws" ? createMilkyWs(milky, milkyOptions) : undefined;
     const milkyTransport = milkyWebhook ?? milkyWs;
+    if (!probingUpdate) optionalConfiguration = await loadConfiguredOptionalProtocols(root, {
+      signal: lifecycle.signal, onIcqqChallenge: instance => {
+        const callback = icqqLogin.onChallenge(instance);
+        return async (...args) => { await callback(...args); console.info($t("optional-protocol.login-required")); };
+      },
+    });
     if (milkyWebhookPath) legacy.httpRoutes.reserve(milkyWebhookPath);
     if (miyousheWeb) legacy.httpRoutes.reserveMount(miyousheWeb.mount);
     if (hoyolabLoginWeb) legacy.httpRoutes.reserveMount(hoyolabLoginWeb.mount);
@@ -3829,25 +3844,29 @@ if (import.meta.main) {
       }
     }
     // Plugins may create file links during initialization. Keep the bound listeners guarded until routes are ready.
-    let publicRoutes: ((request: Request, auth: Headers, server?: { timeout?(request: Request, seconds: number): void }) => Promise<Response | undefined>) | undefined;
+    let publicRoutes: ((request: Request, auth: Headers, server?: { timeout?(request: Request, seconds: number): void; requestIP?(request: Request): { address: string } | null }) => Promise<Response | undefined>) | undefined;
     const acceptingPublic = () => !stopping && handoff.accepting && publicRoutes !== undefined;
     const listenerMessages: string[] = [];
     let updateProbePort: number | undefined;
     function httpHandler(auth: Headers) {
       const statusRoute = httpStatus(auth, runtimeVersion);
       return async (request: Request, server?: { requestIP(request: Request): { address: string } | null; timeout?(request: Request, seconds: number): void }) => {
+        if (!stopping && handoff.accepting) {
+          const webhook = await optionalRuntime?.handleWebhook(request);
+          if (webhook) return webhook;
+        }
         const publicConfigured = [...auth.keys()].length > 0 || network.publicUrl || network.panelPublicUrl || network.manualCaptchaUrl || network.https?.publicUrl;
         if (!publicConfigured && !isDirectInternalRequest(request, server?.requestIP(request)?.address)) return new Response(null, { status: 403 });
         if (stopping || !handoff.accepting || !publicRoutes) return new Response(null, { status: 503 });
         return await publicRoutes(request, auth, server) ?? statusRoute(request);
       };
     }
-    function listenOneBot(port: number, auth: Headers, fetch?: ReturnType<typeof httpHandler>, tls?: Bun.TLSOptions) {
-      const server = startOneBot(dispatch, {
+    function commonQqOptions(): Omit<Parameters<typeof startOneBot>[1], "hostname" | "port" | "auth" | "http" | "tls"> {
+      return {
         ...groupActions,
         friendRequestReviewClaim: probingUpdate ? undefined : friendReview,
         invitationReviewClaim: probingUpdate ? undefined : invitationReview,
-        hostname, port, auth, groups, isMaster: permissions.isMaster, masterIds: permissions.masterIds,
+        groups, isMaster: permissions.isMaster, masterIds: permissions.masterIds,
         onFriendRelationship(notice) {
           const handling = forwardFriendRelationship(notice).catch(() => {});
           pending.add(handling);
@@ -3868,9 +3887,10 @@ if (import.meta.main) {
           legacy.exitHooks.emit(legacyBot, event, active);
         },
         onSent: valkey === undefined ? undefined : (identity, message) => recordCount("send", identity, message),
-        http: fetch,
-        tls,
-      });
+      };
+    }
+    function listenOneBot(port: number, auth: Headers, fetch?: ReturnType<typeof httpHandler>, tls?: Bun.TLSOptions) {
+      const server = startOneBot(dispatch, { ...commonQqOptions(), hostname, port, auth, http: fetch, tls });
       servers.push(server);
       for (const origin of listenerOrigins(hostname, server.port, tls ? "wss" : "ws"))
         listenerMessages.push($t("app.text_773cdeec59", { "origin": origin }));
@@ -4492,6 +4512,10 @@ if (import.meta.main) {
         if (new URL(request.url).pathname === panelTransferPath) {
           return panelTransfer?.source.serve(request) ?? new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
         }
+        const login = await icqqLogin.handle(request, () => !stopping && handoff.accepting && (
+          [...auth.keys()].length > 0 && requestAuthorized(request, auth) ||
+          isDirectInternalRequest(request, server?.requestIP?.(request)?.address) && icqqLogin.authorizeLocal(request)));
+        if (login) return login;
         return await manualCaptcha?.handlePublic(request) ?? publicFiles.handle(request) ?? mediaDelivery.handle(request) ??
           await hoyolabLoginWeb?.handle(request, server) ?? await miyousheWeb?.handle(request) ?? await panel?.(request) ?? await extensions?.assets(request) ?? await assets?.(request) ??
           await milkyWebhook?.handle(request, auth) ?? await legacy.httpRoutes.handle(request, auth, acceptingPublic) ?? fallback?.(request);
@@ -4522,6 +4546,20 @@ if (import.meta.main) {
       for (const start of pendingModuleTasks) start();
       pendingModuleTasks.clear();
       milkyTransport?.start();
+      optionalRuntime = startOptionalProtocols(optionalConfiguration.gateways, {
+        signal: lifecycle.signal,
+        dispatch: createOptionalProtocolDispatcher(commands, () => !stopping && handoff.accepting && !dispatchPower.paused),
+        onReceipt(scope, receipt) {
+          console.info($t("optional-protocol.receipt", { adapter: scope.adapter, instance: scope.instance, status: receipt.status }));
+        },
+        onStopped(scope, stage) { console.warn($t("optional-protocol.stopped", { ...scope, stage })); },
+      });
+      optionalTasks.push(optionalRuntime.done);
+      for (const instance of optionalConfiguration.icqq) optionalTasks.push(runIcqqNativeInstance(instance, dispatch, {
+        ...commonQqOptions(), signal: lifecycle.signal,
+        messageIdDirectory: fileURLToPath(new URL("data/icqq/message-ids", root)),
+        onStopped(name, stage) { console.warn($t("optional-protocol.stopped", { adapter: "icqq", instance: name, stage })); },
+      }).catch(() => console.warn($t("optional-protocol.stopped", { adapter: "icqq", instance: instance.instance, stage: "runtime" }))));
       checkinRuntime?.start();
       dailyNoteReminders?.start();
       shopPlans?.start(lifecycle.signal, () => console.warn($t("app.text_3ffac62e40")));
@@ -4586,7 +4624,7 @@ if (import.meta.main) {
         await Promise.race([handling, waiting.promise]);
         if (!stopping && process.stdin.isTTY) consoleInput.prompt(true);
       }
-      if (servers.length || milkyTransport) await shutdown.promise;
+      if (servers.length || milkyTransport || optionalConfiguration.gateways.length || optionalConfiguration.icqq.length) await shutdown.promise;
     }
   } catch (error) {
     if (!stopping) throw error;
@@ -4605,7 +4643,7 @@ if (import.meta.main) {
         legacyExitHooksRan = await legacy.exitHooks.run(legacyBot, exitReason);
       }
       await Promise.allSettled([...pending, stopPowerSchedule?.(), stopRestartSchedule?.(), stopUpdateSchedule?.(), updateNotices.stop(),
-        moduleTasks.stop(), stopMilky?.(), checkinRuntime?.stop(), dailyNoteReminders?.stop()]);
+        moduleTasks.stop(), stopMilky?.(), checkinRuntime?.stop(), dailyNoteReminders?.stop(), ...optionalTasks, icqqLogin.close()]);
       miyousheWeb?.close();
       hoyolabLoginWeb?.close();
       panelOwnerSession?.close();

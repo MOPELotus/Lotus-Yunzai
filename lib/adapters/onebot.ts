@@ -173,7 +173,7 @@ function structuredAttachment(message: unknown): Record<string, unknown> | undef
   return isRecord(data) ? data : undefined;
 }
 
-function sendFrame(socket: Bun.ServerWebSocket<ConnectionData>, output: string): boolean {
+function sendFrame(socket: OneBotWire, output: string): boolean {
   return socket.readyState === WebSocket.OPEN && socket.send(output) !== 0;
 }
 
@@ -1271,9 +1271,7 @@ async function dispatchMessage(
   } : inbound);
 }
 
-export function startOneBot(
-  dispatch: (event: BotEvent) => Promise<void>,
-  options: GroupActionPolicy & OwnerNoticeOptions & {
+export type OneBotTransportOptions = GroupActionPolicy & OwnerNoticeOptions & {
     hostname: string;
     port: number;
     tls?: Bun.TLSOptions;
@@ -1287,10 +1285,20 @@ export function startOneBot(
     onLegacySignal?: (event: OneBotLegacySignal, signal: AbortSignal) => void;
     onSent?: (identity: MessageIdentity, message?: unknown) => void;
     http?: (request: Request, server?: { requestIP(request: Request): { address: string } | null }) => Response | Promise<Response>;
-  },
+  };
+
+export interface OneBotWire {
+  readonly data: ConnectionData;
+  readonly readyState: number;
+  send(frame: string): number;
+}
+
+export function createOneBotTransport(
+  dispatch: (event: BotEvent) => Promise<void>,
+  options: OneBotTransportOptions,
 ) {
 
-  function sender(socket: Bun.ServerWebSocket<ConnectionData>, source: MessageIdentity): Send {
+  function sender(socket: OneBotWire, source: MessageIdentity): Send {
     return (frame) => {
       const sent = sendFrame(socket, JSON.stringify(frame));
       if (sent && options.onSent) sentMessage(frame, source, options.onSent);
@@ -1333,7 +1341,7 @@ export function startOneBot(
     }
   }
 
-  function bind(socket: Bun.ServerWebSocket<ConnectionData>, botId: number) {
+  function bind(socket: OneBotWire, botId: number) {
     socket.data.receivedOffline = false;
     socket.data.botId = botId;
     const send = sender(socket, { self_id: botId });
@@ -1380,37 +1388,12 @@ export function startOneBot(
     }
   }
 
-  return Bun.serve<ConnectionData>({
-    hostname: options.hostname,
-    port: options.port,
-    tls: options.tls,
-    fetch(request, server) {
-      const path = new URL(request.url).pathname;
-      // TRSS routed reverse WebSockets by the first path segment.
-      const legacyUpgrade = path.startsWith("/OneBotv11/") && request.headers.get("Upgrade")?.toLowerCase() === "websocket";
-      if (path !== "/OneBotv11" && path !== "/OneBotv11/" && !legacyUpgrade) {
-        return options.http?.(request, server) ?? new Response(null, { status: 404 });
-      }
-      if (options.accepting?.() === false) return new Response(null, { status: 503 });
-      if (!authorizedProtocolRequest(request, options.auth, server.requestIP(request)?.address)) {
-        return new Response(null, { status: 401 });
-      }
-      if (request.headers.get("X-Client-Role")?.toLowerCase() !== "universal") {
-        return new Response($t("lib.adapters.onebot.text_d503d53eed"), { status: 400 });
-      }
-      const header = request.headers.get("X-Self-ID");
-      const id = header !== null && /^[1-9]\d*$/u.test(header) ? Number(header) : undefined;
-      const data = { calls: new OneBotCalls(), mutes: new OneBotMutes(), botId: isId(id) ? id : undefined,
-        attachmentSession: new AbortController() };
-      if (!server.upgrade(request, { data })) {
-        return new Response(null, { status: 426 });
-      }
-    },
-    websocket: {
-      open(socket) {
+  return {
+
+      open(socket: OneBotWire) {
         if (socket.data.botId !== undefined) bind(socket, socket.data.botId);
       },
-      async message(socket, input) {
+      async message(socket: OneBotWire, input: string | Buffer) {
         if (typeof input !== "string") return;
         let message: unknown;
         try {
@@ -1623,12 +1606,99 @@ export function startOneBot(
           console.error($t("lib.adapters.onebot.text_5249b2e3d1"));
         }
       },
-      close(socket) {
+      close(socket: OneBotWire) {
         socket.data.detach?.();
         socket.data.display?.close();
         socket.data.attachmentSession?.abort();
         socket.data.calls.close();
       },
+  };
+}
+
+export function startOneBot(dispatch: (event: BotEvent) => Promise<void>, options: OneBotTransportOptions) {
+  const transport = createOneBotTransport(dispatch, options);
+  return Bun.serve<ConnectionData>({
+    hostname: options.hostname,
+    port: options.port,
+    tls: options.tls,
+    fetch(request, server) {
+      const path = new URL(request.url).pathname;
+      // TRSS routed reverse WebSockets by the first path segment.
+      const legacyUpgrade = path.startsWith("/OneBotv11/") && request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+      if (path !== "/OneBotv11" && path !== "/OneBotv11/" && !legacyUpgrade) {
+        return options.http?.(request, server) ?? new Response(null, { status: 404 });
+      }
+      if (options.accepting?.() === false) return new Response(null, { status: 503 });
+      if (!authorizedProtocolRequest(request, options.auth, server.requestIP(request)?.address)) {
+        return new Response(null, { status: 401 });
+      }
+      if (request.headers.get("X-Client-Role")?.toLowerCase() !== "universal") {
+        return new Response($t("lib.adapters.onebot.text_d503d53eed"), { status: 400 });
+      }
+      const header = request.headers.get("X-Self-ID");
+      const id = header !== null && /^[1-9]\d*$/u.test(header) ? Number(header) : undefined;
+      const data = { calls: new OneBotCalls(), mutes: new OneBotMutes(), botId: isId(id) ? id : undefined,
+        attachmentSession: new AbortController() };
+      if (!server.upgrade(request, { data })) {
+        return new Response(null, { status: 426 });
+      }
     },
+    websocket: transport,
   });
+}
+
+export type LocalOneBotActionResult = { readonly status: "ok"; readonly data: unknown }
+  | { readonly status: "failed"; readonly retcode: number };
+
+/** Reuse QQ normalization for a trusted local SDK without opening a network endpoint. */
+export function createOneBotLocalSession(account: number, dispatch: (event: BotEvent) => Promise<void>,
+  options: Omit<OneBotTransportOptions, "hostname" | "port" | "auth" | "tls" | "http"> & {
+    readonly signal: AbortSignal;
+    readonly execute: (action: string, params: Readonly<Record<string, unknown>>, signal: AbortSignal) => Promise<LocalOneBotActionResult>;
+  }) {
+  if (!isId(account) || options.signal.aborted || options.groups.onlineBots().includes(account)) {
+    throw new Error("local-qq-account-unavailable");
+  }
+  const session = new AbortController();
+  const signal = AbortSignal.any([options.signal, session.signal]);
+  const data: ConnectionData = { calls: new OneBotCalls(), mutes: new OneBotMutes(), botId: account,
+    attachmentSession: new AbortController() };
+  const transport = createOneBotTransport(dispatch, { ...options, hostname: "127.0.0.1", port: 0, auth: new Headers() });
+  let closed = false;
+  const live = () => !closed && !signal.aborted && !data.attachmentSession!.signal.aborted;
+  const wire: OneBotWire = {
+    data,
+    get readyState() { return live() ? WebSocket.OPEN : WebSocket.CLOSED; },
+    send(frame) {
+      if (!live()) return 0;
+      let request: unknown;
+      try { request = JSON.parse(frame); } catch { return 0; }
+      if (!isRecord(request) || typeof request.action !== "string" || !isRecord(request.params)) return 0;
+      const { action, params, echo } = request;
+      void Promise.resolve().then(() => live() ? options.execute(action, params, signal) : undefined).then(result => {
+        if (!live() || !result || echo === undefined) return;
+        data.calls.receive({ ...result, echo, retcode: result.status === "ok" ? 0 : result.retcode });
+      }, () => {
+        if (live() && echo !== undefined) data.calls.receive({ status: "failed", retcode: 1500, echo });
+      });
+      return 1;
+    },
+  };
+  function close() {
+    if (closed) return;
+    closed = true;
+    session.abort();
+    options.signal.removeEventListener("abort", close);
+    transport.close(wire);
+  }
+  options.signal.addEventListener("abort", close, { once: true });
+  transport.open(wire);
+  return {
+    signal: data.attachmentSession!.signal,
+    async receive(value: unknown) {
+      if (!live() || !isRecord(value) || value.self_id !== account) return;
+      await transport.message(wire, JSON.stringify(value));
+    },
+    close,
+  };
 }

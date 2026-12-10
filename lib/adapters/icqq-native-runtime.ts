@@ -1,0 +1,71 @@
+import { createIcqqMessageIdAllocator } from "./icqq-native-message-ids.ts";
+import type { BotEvent } from "../messages.ts";
+import { createOneBotLocalSession } from "./onebot.ts";
+import { createIcqqNativeBridge, type IcqqNativeBridgeClient } from "./icqq-native-bridge.ts";
+import type { ConfiguredIcqqInstance } from "./optional-protocol-config.ts";
+
+type LocalOptions = Parameters<typeof createOneBotLocalSession>[2];
+export interface IcqqNativeRuntimeOptions extends Omit<LocalOptions, "execute"> {
+  readonly onStopped?: (instance: string, stage: "login" | "receive" | "disconnected") => void;
+  readonly reconnectMs?: number;
+  readonly messageIdDirectory: string;
+}
+function delay(ms: number, signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    if (signal.aborted) return resolve();
+    const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+/** Native SDK and network OneBot connections share normalization, never a listening loopback bridge. */
+export async function runIcqqNativeInstance(config: ConfiguredIcqqInstance,
+  dispatch: (event: BotEvent) => Promise<void>, options: IcqqNativeRuntimeOptions): Promise<void> {
+  const account = Number(config.account);
+  const allocateMessageId = createIcqqMessageIdAllocator(options.messageIdDirectory, account);
+  const report = (stage: "login" | "receive" | "disconnected") => { try { options.onStopped?.(config.instance, stage); } catch {} };
+  while (!options.signal.aborted) {
+    if (options.groups.onlineBots().includes(account)) { report("login"); return; }
+    let lease: Awaited<ReturnType<typeof config.factory>>;
+    try { lease = await config.factory({ adapter: "icqq", instance: config.instance, account: config.account }, options.signal); }
+    catch { if (!options.signal.aborted) report("login"); return; }
+    let local: ReturnType<typeof createOneBotLocalSession> | undefined;
+    const subscriptions: (() => unknown)[] = [];
+    const active = AbortSignal.any([options.signal, lease.offlineSignal]);
+    try {
+      if (active.aborted) return;
+      const candidate: unknown = lease.native;
+      if (!candidate || typeof candidate !== "object" || !["getFriendList", "getGroupList", "getGroupInfo", "getGroupMemberInfo", "pickFriend", "pickGroup"]
+        .every(name => typeof (candidate as Record<string, unknown>)[name] === "function")) throw new Error("icqq-native-api");
+      const bridge = createIcqqNativeBridge(account, candidate as IcqqNativeBridgeClient, () => lease.client.isOnline(), allocateMessageId);
+      local = createOneBotLocalSession(account, dispatch, { ...options, signal: active, execute: bridge.execute });
+      const session = local;
+      const receive = (raw: unknown) => {
+        try {
+          const message = bridge.incoming(raw);
+          if (message && !active.aborted) void session.receive(message).catch(() => report("receive"));
+        } catch { report("receive"); session.close(); }
+      };
+      subscriptions.push(lease.client.on("message", receive));
+      for (const category of ["notice", "request"]) {
+        const handler = (raw: unknown) => {
+          if (raw && typeof raw === "object" && !Array.isArray(raw)) receive({ ...raw, post_type: category });
+        };
+        const subscription = lease.native.on(category, handler);
+        if (typeof subscription === "function") subscriptions.push(() => subscription());
+        else if (lease.native.removeListener) subscriptions.push(() => lease.native.removeListener!(category, handler));
+        else throw new Error("icqq-native-subscription");
+      }
+      if (!lease.client.isOnline()) return;
+      await delay(2_147_483_647, AbortSignal.any([active, session.signal]));
+    } catch { if (!options.signal.aborted) report("receive"); return; }
+    finally {
+      for (const dispose of subscriptions) { try { dispose(); } catch {} }
+      local?.close();
+      try { await lease.close(); } catch {}
+    }
+    if (options.signal.aborted) return;
+    report("disconnected");
+    await delay(options.reconnectMs ?? 5_000, options.signal);
+  }
+}

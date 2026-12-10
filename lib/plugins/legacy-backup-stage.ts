@@ -165,7 +165,7 @@ async function checkedPath(root: string, path: string, createParents = false) {
 }
 
 /** The caller owns the disposable staging checkout. This never changes the legacy snapshot or the target checkout. */
-export async function stageLegacyPluginBackup(plan: LegacyMigrationPlan, stagingPath: string, signal?: AbortSignal) {
+export async function stageLegacyPluginBackup(plan: LegacyMigrationPlan, stagingPath: string, signal?: AbortSignal, selectedProtocols: readonly string[] = []) {
   signal?.throwIfAborted();
   const staging = await realpath(stagingPath);
   const staged = await lstat(staging);
@@ -179,7 +179,13 @@ export async function stageLegacyPluginBackup(plan: LegacyMigrationPlan, staging
   const confirmPlan = async () => {
     if (!isDeepStrictEqual(plan, await planMigration(plan.source, plan.target))) throw sourceChanged();
   };
-  const archive = plan.plugins.filter(entry => entry.status === "archive");
+  const archive: { path: string; kind: "directory" | "script" }[] = plan.plugins.flatMap(entry => {
+    if (entry.status === "archive") return [{ path: entry.path, kind: entry.kind }];
+    if (entry.status === "protocol-candidate" && selectedProtocols.includes(entry.protocol)) {
+      return [{ path: entry.path, kind: "directory" as const }];
+    }
+    return [];
+  });
   const lock = await lockFile(join(dirname(staging), `.${basename(staging)}.lotus-plugin-backup.sqlite`), $t("lib.plugins.legacy-backup-stage.text_53b93b8e61"));
   let temporary: string | undefined;
   try {

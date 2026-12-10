@@ -1,3 +1,4 @@
+import { optionalAdapterArguments, type OptionalAdapter } from "./optional-adapter-install.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -9,15 +10,19 @@ import { planGenshinWishSettings } from "./migration-genshin-wish.ts";
 import type { LegacyMigrationPlan } from "./plugins/migration-plan.ts";
 
 export interface MigrationInputs {
+  readonly adapters?: readonly OptionalAdapter[];
   readonly trssWishSnapshot?: { readonly sourceUrl?: string; readonly authorizationFile: string };
 }
 
 export function migrationArguments(args: readonly string[], snapshotUrl?: string) {
-  const [source, option, authorizationFile, ...extra] = args;
+  let selection;
+  try { selection = optionalAdapterArguments(args); } catch { return; }
+  const [source, option, authorizationFile, ...extra] = selection.remaining;
+  const adapters = selection.selected.length ? { adapters: selection.selected } : {};
   if (!source || source.startsWith("-")) return;
-  if (option === undefined) return { source, inputs: {} };
+  if (option === undefined) return { source, inputs: adapters };
   if (option !== "--trss-wish-authorization" || !authorizationFile || authorizationFile.startsWith("-") || extra.length) return;
-  return { source, inputs: { trssWishSnapshot: { sourceUrl: snapshotUrl?.trim(), authorizationFile } } };
+  return { source, inputs: { ...adapters, trssWishSnapshot: { sourceUrl: snapshotUrl?.trim(), authorizationFile } } };
 }
 
 export async function migrateTrssWishSnapshot(plan: LegacyMigrationPlan, inputs: MigrationInputs, stage?: string,

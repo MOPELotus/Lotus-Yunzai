@@ -1,3 +1,5 @@
+import { installOptionalAdapterDependencies } from "../lib/optional-adapter-install.ts";
+import { stageLegacyOptionalAdapters } from "../lib/migration-optional-adapters.ts";
 import "../lib/i18n-preload.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
@@ -51,7 +53,7 @@ export async function stageMigration(source: string, target: string, signal?: Ab
   try {
     const archiveRoot = join(directory, "plugin-archive");
     await mkdir(archiveRoot, { mode: 0o700 });
-    const backup = await stageLegacyPluginBackup(plan, archiveRoot, signal);
+    const backup = await stageLegacyPluginBackup(plan, archiveRoot, signal, inputs.adapters);
     const retained = await stageRetainedLegacyPlugins(plan, archiveRoot, signal);
     const state = await stageLegacyState(plan.source, directory, signal);
     const profiles = await stageLegacyProfiles(plan.source, state.directory, signal);
@@ -64,6 +66,8 @@ export async function stageMigration(source: string, target: string, signal?: Ab
     const sharedGameHistory = await stageLegacySharedGameHistory(plan.source, state.directory, signal);
     const updateNotice = await readLegacyZzzUpdateNotice(backup.status === "empty" ? undefined : backup.directory,
       plan.plugins, signal);
+    const optionalAdapters = await stageLegacyOptionalAdapters(plan.source, state.directory, inputs.adapters ?? [], signal);
+    await installOptionalAdapterDependencies(plan.target, inputs.adapters ?? [], signal);
     const coreConfig = await stageLegacyCoreConfig(plan.source, state.directory, signal, updateNotice.settings);
     const groupConfig = await stageLegacyGroupConfig(plan.source, state.directory, signal, plan.plugins);
     const panelRank = await stageLegacyPanelRankConfig(backup.status === "empty" ? undefined : backup.directory,
@@ -114,9 +118,9 @@ export async function stageMigration(source: string, target: string, signal?: Ab
     const sourceSnapshot = await stageMigrationSourceSnapshot(plan.source, state.directory, signal);
     const schedulePolicy = await applyMigrationDefaultSchedule(state.directory, signal, { atlasInitialized: atlas.dataset.status === "staged" });
     const deferredPlugins = plan.plugins.filter(entry =>
-      entry.status === "review" || entry.status === "scan-error" || entry.status === "protocol-candidate");
+      entry.status === "review" || entry.status === "scan-error" || entry.status === "protocol-candidate" && !inputs.adapters?.includes(entry.protocol as "qqbot" | "icqq"));
     return { version: 1, mode: "staged", directory, backup, retained, state, profiles, schedules, schedulePolicy, sourceSnapshot, gameData,
-      sharedGameHistory, coreConfig, groupConfig, panelRank, gachaDisplay, genshinWish, trssWish, starRailWarp, starRailIndependentWarp, starRailPersonalPools,
+      sharedGameHistory, optionalAdapters, coreConfig, groupConfig, panelRank, gachaDisplay, genshinWish, trssWish, starRailWarp, starRailIndependentWarp, starRailPersonalPools,
       zzzRecall, zzzChallengeReminder, updateNotice, lolomi, keywords, networkConfig, globalConfig, mediaState, memeState, atlas,
       starRailTheme, starRailReincarnationTheme,
       shopAudit, redeem, officialBindings, dailyNoteReminders: stagedReminders.counts, deferredPlugins } as const;

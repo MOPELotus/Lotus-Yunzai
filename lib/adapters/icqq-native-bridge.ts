@@ -1,0 +1,308 @@
+import { createHash } from "node:crypto";
+import { nextProcessIcqqMessageId } from "./icqq-native-message-ids.ts";
+import type { LocalOneBotActionResult } from "./onebot.ts";
+
+type RecordValue = Record<string, unknown>;
+const object = (value: unknown): value is RecordValue => !!value && typeof value === "object" && !Array.isArray(value);
+const id = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+interface Target { sendMsg(parts: unknown[], quote?: unknown): Promise<unknown>; makeForwardMsg?(nodes: unknown[]): Promise<unknown> }
+export interface IcqqNativeBridgeClient {
+  readonly uin: number;
+  readonly nickname?: string;
+  getFriendList(): Map<number, unknown>;
+  getGroupList(): Map<number, unknown>;
+  getGroupInfo(group: number, noCache?: boolean): Promise<unknown>;
+  getGroupMemberInfo(group: number, user: number, noCache?: boolean): Promise<unknown>;
+  getGroupMemberList?(group: number, noCache?: boolean): Promise<Map<number, unknown>>;
+  deleteMsg?(message: string): Promise<boolean>;
+  setGroupWholeBan?(group: number, enable: boolean): Promise<boolean>;
+  setGroupAdmin?(group: number, user: number, enable: boolean): Promise<boolean>;
+  setGroupCard?(group: number, user: number, card: string): Promise<boolean>;
+  setGroupKick?(group: number, user: number, reject: boolean): Promise<boolean>;
+  setFriendAddRequest?(flag: string, approve: boolean, remark?: string, block?: boolean): Promise<boolean>;
+  setGroupAddRequest?(flag: string, approve: boolean, reason?: string, block?: boolean): Promise<boolean>;
+  setGroupBan?(group: number, user: number, duration: number): Promise<boolean>;
+  pickFriend(user: number, strict?: boolean): Target;
+  pickGroup(group: number, strict?: boolean): Target;
+}
+
+function safeRemoteMedia(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 8192 || /[\\\s\u0000-\u001f]/u.test(value)) return;
+  const url = URL.parse(value);
+  return url?.protocol === "https:" && !url.username && !url.password && !url.port && !url.hash ? url.href : undefined;
+}
+function opaqueMediaId(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 && value.length <= 2048 &&
+    !/[\\/\r\n\0]/u.test(value) && !/^[a-z]:/iu.test(value) ? value : undefined;
+}
+function safeJson(value: unknown): string | undefined {
+  if (typeof value === "string") return value.length <= 262144 ? value : undefined;
+  const seen = new Set<object>(); let nodes = 0;
+  function plain(item: unknown, depth: number): unknown {
+    if (++nodes > 2048 || depth > 16) throw new Error("json-limit");
+    if (item === null || typeof item === "boolean" || typeof item === "number" && Number.isFinite(item)) return item;
+    if (typeof item === "string" && item.length <= 262144) return item;
+    if (!item || typeof item !== "object" || seen.has(item)) throw new Error("json-shape");
+    if (!Array.isArray(item) && ![Object.prototype,null].includes(Object.getPrototypeOf(item))) throw new Error("json-shape");
+    seen.add(item);
+    const output: unknown[] | Record<string,unknown> = Array.isArray(item) ? [] : Object.create(null);
+    for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(item))) {
+      if (Array.isArray(item) && key === "length") continue;
+      if (!descriptor.enumerable) continue;
+      if (!("value" in descriptor)) throw new Error("json-accessor");
+      (output as Record<string,unknown>)[key] = plain(descriptor.value,depth+1);
+    }
+    seen.delete(item); return output;
+  }
+  try { const encoded = JSON.stringify(plain(value,0)); return encoded.length <= 262144 ? encoded : undefined; } catch { return; }
+}
+
+/** Local ICQQ APIs translated into the shared QQ normalization layer, never exposed over HTTP. */
+export function createIcqqNativeBridge(account: number, native: IcqqNativeBridgeClient, isOnline: () => boolean,
+  allocateMessageId: () => number = () => nextProcessIcqqMessageId(account)) {
+  const identifiers = new Map<string, number>();
+  const messages = new Map<number, RecordValue>();
+  const requests = new Map<string, {kind: string; subType: string; expires: number; settled: boolean}>();
+  const active = (signal: AbortSignal) => !signal.aborted && native.uin === account && isOnline();
+  function remember(provider: string, frame?: RecordValue) {
+    let value = identifiers.get(provider);
+    if (value === undefined) {
+      value = allocateMessageId();
+      if (!Number.isInteger(value) || value < 1 || value > 2_147_483_647) throw new Error("icqq-local-message-id-exhausted");
+      identifiers.set(provider, value);
+      if (identifiers.size > 2048) {
+        const [key, obsolete] = identifiers.entries().next().value!;
+        identifiers.delete(key); messages.delete(obsolete);
+      }
+    }
+    if (frame) messages.set(value, { ...frame, message_id: value });
+    return value;
+  }
+  function noticeOrRequest(value: RecordValue): RecordValue | undefined {
+    if (native.uin !== account || !isOnline() || (value.self_id !== undefined && value.self_id !== account)) return;
+    const fields: RecordValue = {self_id: account, time: typeof value.time === "number" ? value.time : Math.floor(Date.now()/1000)};
+    for (const key of ["user_id", "group_id", "operator_id", "target_id"]) {
+      if (value[key] !== undefined && !id(value[key]) && !(key === "user_id" && value[key] === 0 && value.sub_type === "ban")) return;
+      if (value[key] !== undefined) fields[key] = value[key];
+    }
+    if (value.post_type === "request") {
+      const {request_type: kind, sub_type: subType, flag} = value;
+      if (!id(value.user_id) || typeof flag !== "string" || !flag || flag.length > 1024 || /[\r\n\0]/u.test(flag) ||
+          (kind !== "friend" && kind !== "group") || (kind === "friend" && subType !== "add") ||
+          (kind === "group" && (!id(value.group_id) || (subType !== "add" && subType !== "invite")))) return;
+      const key = JSON.stringify([kind,flag]);
+      if (requests.has(key)) return;
+      requests.set(key,{kind,subType:String(subType),expires:Date.now()+30*60*1000,settled:false});
+      if (requests.size > 512) requests.delete(requests.keys().next().value!);
+      return {...fields,post_type:"request",request_type:kind,sub_type:subType,flag,
+        comment: typeof value.comment === "string" ? value.comment.slice(0,2048) : ""};
+    }
+    if (value.notice_type !== "friend" && value.notice_type !== "group") return;
+    const group = value.notice_type === "group";
+    if (group && !id(value.group_id)) return;
+    if (!group && !id(value.user_id)) return;
+    const sub = value.sub_type;
+    if (sub === "recall") {
+      if (typeof value.message_id !== "string" || !value.message_id || !id(value.operator_id)) return;
+      const local = identifiers.get(value.message_id);
+      // Unknown history may be acknowledged as a recall, but never exposes cached unrelated content.
+      return {...fields,post_type:"notice",notice_type:group?"group_recall":"friend_recall",message_id:local ?? remember(value.message_id)};
+    }
+    if (sub === "increase" && id(value.user_id)) return {...fields,post_type:"notice",notice_type:group?"group_increase":"friend_add",...(group?{sub_type:"approve"}: {})};
+    if (sub === "decrease" && group && id(value.user_id) && id(value.operator_id))
+      return {...fields,post_type:"notice",notice_type:"group_decrease",sub_type:value.operator_id===value.user_id?"leave":value.user_id===account?"kick_me":"kick"};
+    if (sub === "admin" && group && id(value.user_id) && typeof value.set === "boolean")
+      return {...fields,post_type:"notice",notice_type:"group_admin",sub_type:value.set?"set":"unset"};
+    if (sub === "ban" && group && id(value.operator_id) && typeof value.duration === "number" && Number.isInteger(value.duration) && value.duration >= 0 && value.duration<=2592000)
+      return {...fields,post_type:"notice",notice_type:"group_ban",sub_type:value.duration?"ban":"lift_ban",duration:value.duration};
+    if (sub === "poke" && id(value.operator_id) && id(value.target_id))
+      return {...fields,post_type:"notice",notice_type:"notify",sub_type:"poke",user_id:value.operator_id};
+    return;
+  }
+  function incoming(value: unknown): RecordValue | undefined {
+    if (object(value) && (value.post_type === "notice" || value.post_type === "request")) return noticeOrRequest(value);
+    if (!object(value) || native.uin !== account || !isOnline() ||
+      (value.self_id !== undefined && value.self_id !== account) || !id(value.user_id) ||
+      typeof value.message_id !== "string" || !value.message_id || !Array.isArray(value.message) ||
+      (value.message_type !== "private" && value.message_type !== "group") ||
+      (value.message_type === "group" && !id(value.group_id))) return;
+    const parts: unknown[] = [];
+    if (value.message.length > 128) return;
+    for (const segment of value.message) {
+      if (!object(segment) || typeof segment.type !== "string") continue;
+      const type = segment.type;
+      // ICQQ JSON/XML carry their payload in `data`; other SDK elements use top-level fields.
+      const data = object(segment.data) && !["json","xml"].includes(type) ? segment.data : segment;
+      if (type === "text" && typeof data.text === "string" && data.text.length <= 65536) parts.push({ type, data: { text: data.text } });
+      else if (type === "at" && (id(Number(data.qq)) || data.qq === "all")) parts.push({ type, data: { qq: String(data.qq) } });
+      else if (["image","record","video","flash"].includes(type)) {
+        const url = safeRemoteMedia(data.url) ?? safeRemoteMedia(data.file);
+        const fid = opaqueMediaId(data.fid);
+        const nativeRef = typeof data.file === "string" && data.file.length<=65536 && /^protobuf:\/\/[A-Za-z0-9+/=]+$/u.test(data.file) ?
+          createHash("sha256").update(data.file).digest("hex") : undefined;
+        if (!url && !fid && !nativeRef) continue;
+        const media: RecordValue = {...(url ? {url,file:url} : {file:"icqq-media:"+encodeURIComponent(fid ?? nativeRef!)}),...(fid?{file_id:fid}:{})};
+        for (const key of ["name","md5","sha1"]) if (typeof data[key] === "string" && (data[key] as string).length<=512) media[key]=data[key];
+        for (const key of ["size","width","height","seconds"]) if (typeof data[key] === "number" && Number.isSafeInteger(data[key]) && (data[key] as number)>=0) media[key]=data[key];
+        parts.push({type:type === "flash"?"image":type,data:media});
+      } else if (type === "face" && Number.isInteger(Number(data.id)) && Number(data.id)>=0 && Number(data.id)<=999999) parts.push({ type, data: { id: String(data.id) } });
+      else if (type === "json") {
+        const json = safeJson(segment.data);
+        if (json !== undefined) parts.push({type,data:{data:json}});
+      } else if (type === "xml" && typeof segment.data === "string" && segment.data.length<=262144) {
+        parts.push({type,data:{data:segment.data,...(Number.isInteger(segment.id)?{id:segment.id}:{})}});
+      } else if (type === "file") {
+        const fid=opaqueMediaId(data.fid ?? data.file_id);
+        const name=typeof data.name === "string"?data.name:typeof data.file === "string"?data.file:undefined;
+        if (fid && name && name.length<=255 && !/[\\/\r\n\0]/u.test(name) && name!=="." && name!==".." &&
+            typeof data.size === "number" && Number.isSafeInteger(data.size) && data.size>=0)
+          parts.push({type,data:{file:name,file_id:fid,file_size:data.size}});
+      } else if (type === "reply" && typeof data.id === "string") {
+        const source=identifiers.get(data.id);
+        const cached=source===undefined?undefined:messages.get(source);
+        if (cached && cached.message_type===value.message_type && cached.group_id===value.group_id &&
+            (value.message_type === "group" || cached.user_id===value.user_id)) parts.push({type,data:{id:String(source)}});
+      }
+    }
+    if (!parts.length) return;
+    const source = object(value.source) ? value.source : undefined;
+    if (source) {
+      const entry = [...messages.entries()].find(([, frame]) => frame.message_type === value.message_type &&
+        frame.group_id === value.group_id && frame.user_id === source.user_id && frame.seq === source.seq &&
+        frame.rand === source.rand && frame.time === source.time);
+      if (entry) parts.unshift({type: "reply", data: {id: String(entry[0])}});
+    }
+    const sender: RecordValue = {user_id: value.user_id};
+    if (object(value.sender)) for (const key of ["nickname", "card", "role", "sex", "age", "area", "level"]) {
+      const item = value.sender[key];
+      if (typeof item === "string" || typeof item === "number") sender[key] = item;
+    }
+    const frame: RecordValue = { message: parts, post_type: "message", self_id: account,
+      user_id: value.user_id, message_type: value.message_type, sender };
+    for (const key of ["sub_type", "group_id", "raw_message", "time", "seq", "rand"]) {
+      if (typeof value[key] === "string" || typeof value[key] === "number") frame[key] = value[key];
+    }
+    return { ...frame, message_id: remember(value.message_id, frame) };
+  }
+  async function execute(action: string, params: Readonly<RecordValue>, signal: AbortSignal): Promise<LocalOneBotActionResult> {
+    if (!active(signal)) return { status: "failed", retcode: 1500 };
+    const ok = (data: unknown): LocalOneBotActionResult => active(signal)
+      ? { status: "ok", data } : { status: "failed", retcode: 1500 };
+    const unsupported: LocalOneBotActionResult = { status: "failed", retcode: 1404 };
+    if (action === "set_friend_add_request" || action === "set_group_add_request") {
+      const kind = action === "set_friend_add_request" ? "friend" : "group";
+      if (typeof params.flag !== "string" || typeof params.approve !== "boolean") return unsupported;
+      const request = requests.get(JSON.stringify([kind,params.flag]));
+      if (!request || request.settled || request.expires <= Date.now() || (kind === "group" && params.sub_type !== request.subType)) return unsupported;
+      const detail = kind === "friend" ? params.remark ?? "" : params.reason ?? "";
+      const method = kind === "friend" ? native.setFriendAddRequest : native.setGroupAddRequest;
+      if (typeof method !== "function" || typeof detail !== "string" || detail.length > 512) return unsupported;
+      request.settled = true; // An uncertain approval is never replayed against the remote account.
+      const applied = await method.call(native,params.flag,params.approve,detail,false);
+      return applied ? ok(null) : {status:"failed",retcode:1500};
+    }
+    if (action === "get_login_info") return ok({ user_id: account, nickname: native.nickname ?? String(account) });
+    if (action === "get_friend_list") return ok([...native.getFriendList().values()]);
+    if (action === "get_group_list") return ok([...native.getGroupList().values()]);
+    if (action === "get_group_info" && id(params.group_id)) return ok(await native.getGroupInfo(params.group_id, params.no_cache === true));
+    if (action === "get_group_member_info" && id(params.group_id) && id(params.user_id)) {
+      return ok(await native.getGroupMemberInfo(params.group_id, params.user_id, params.no_cache === true));
+    }
+    if (action === "get_group_member_list" && id(params.group_id) && native.getGroupMemberList) {
+      return ok([...(await native.getGroupMemberList(params.group_id, params.no_cache === true)).values()]);
+    }
+    const applied = (result: boolean): LocalOneBotActionResult => result ? ok(null) : {status: "failed", retcode: 1500};
+    if (action === "delete_msg" && id(params.message_id) && native.deleteMsg) {
+      const provider = [...identifiers.entries()].find(([, local]) => local === params.message_id)?.[0];
+      return provider ? applied(await native.deleteMsg(provider)) : unsupported;
+    }
+    if (id(params.group_id)) {
+      const group = params.group_id;
+      if (action === "set_group_whole_ban" && typeof params.enable === "boolean" && native.setGroupWholeBan)
+        return applied(await native.setGroupWholeBan(group, params.enable));
+      if (id(params.user_id)) {
+        const user = params.user_id;
+        if (action === "set_group_admin" && typeof params.enable === "boolean" && native.setGroupAdmin)
+          return applied(await native.setGroupAdmin(group, user, params.enable));
+        if (action === "set_group_card" && typeof params.card === "string" && params.card.length <= 256 && native.setGroupCard)
+          return applied(await native.setGroupCard(group, user, params.card));
+        if (action === "set_group_kick" && (params.reject_add_request === undefined || typeof params.reject_add_request === "boolean") && native.setGroupKick)
+          return applied(await native.setGroupKick(group, user, params.reject_add_request === true));
+        if (action === "set_group_ban" && typeof params.duration === "number" && Number.isInteger(params.duration) && params.duration >= 0 && params.duration <= 2592000 && native.setGroupBan)
+          return applied(await native.setGroupBan(group, user, params.duration));
+      }
+    }
+    if (action === "get_msg" && id(params.message_id)) {
+      const value = messages.get(params.message_id);
+      return value ? ok(value) : unsupported;
+    }
+    if (action === "send_group_forward_msg" || action === "send_private_forward_msg") {
+      const group = action === "send_group_forward_msg";
+      const peer = group ? params.group_id : params.user_id;
+      if (!id(peer) || !Array.isArray(params.messages) || !params.messages.length || params.messages.length > 100) return unsupported;
+      const nodes: unknown[] = [];
+      for (const node of params.messages) {
+        if (!object(node) || node.type !== "node" || !object(node.data)) return unsupported;
+        const data = node.data;
+        const content = typeof data.content === "string" ? [{type: "text", data: {text: data.content}}] : data.content;
+        if (!Array.isArray(content) || content.length > 128) return unsupported;
+        const message: unknown[] = [];
+        for (const part of content) {
+          if (!object(part) || !object(part.data)) return unsupported;
+          if (part.type === "text" && typeof part.data.text === "string") message.push({type: "text", text: part.data.text});
+          else if ((part.type === "image" || part.type === "record" || part.type === "video") && typeof part.data.file === "string" &&
+            part.data.file.length <= 44_739_256 && part.data.file.startsWith("base64://"))
+            message.push({type: part.type, file: Buffer.from(part.data.file.slice(9), "base64")});
+          else if (part.type === "face" && typeof part.data.id === "string" && /^\d{1,6}$/u.test(part.data.id))
+            message.push({type: "face", id: Number(part.data.id)});
+          else return unsupported;
+        }
+        if (!message.length) return unsupported;
+        const user = Number(data.user_id ?? data.uin);
+        nodes.push({user_id: id(user) ? user : account, nickname: typeof data.nickname === "string" ? data.nickname.slice(0,256) : String(user), message});
+      }
+      const target = group ? native.pickGroup(peer, true) : native.pickFriend(peer, true);
+      if (!target.makeForwardMsg || !active(signal)) return unsupported;
+      const forward = await target.makeForwardMsg(nodes);
+      if (!active(signal)) return {status: "failed", retcode: 1500};
+      const result = await target.sendMsg([forward]);
+      if (!object(result) || typeof result.message_id !== "string" || !result.message_id) return {status: "failed", retcode: 1500};
+      return ok({message_id: remember(result.message_id)});
+    }
+    if (action !== "send_msg" || (!Array.isArray(params.message) && typeof params.message !== "string")) return unsupported;
+    const targetId = params.message_type === "group" ? params.group_id : params.message_type === "private" ? params.user_id : undefined;
+    if (!id(targetId)) return unsupported;
+    const parts: unknown[] = [];
+    let quote: unknown;
+    for (const segment of typeof params.message === "string" ? [{type: "text", data: {text: params.message}}] : params.message as unknown[]) {
+      if (!object(segment) || !object(segment.data)) return unsupported;
+      const { data, type } = segment;
+      if (type === "text" && typeof data.text === "string") parts.push({ type: "text", text: data.text });
+      else if (type === "at" && (data.qq === "all" || id(Number(data.qq)))) {
+        parts.push({ type: "at", qq: data.qq === "all" ? "all" : Number(data.qq) });
+      } else if ((type === "image" || type === "record" || type === "video") && typeof data.file === "string" && data.file.length <= 44_739_256 && data.file.startsWith("base64://")) {
+        parts.push({ type, file: Buffer.from(data.file.slice(9), "base64") });
+      } else if (type === "json" && typeof data.data === "string" && data.data.length<=262144) {
+        let parsed: unknown;
+        try { parsed=JSON.parse(data.data); } catch { return unsupported; }
+        if (safeJson(parsed)===undefined) return unsupported;
+        parts.push({type:"json",data:parsed});
+      } else if (type === "xml" && typeof data.data === "string" && data.data.length<=262144) {
+        parts.push({type:"xml",data:data.data,...(Number.isInteger(Number(data.id))?{id:Number(data.id)}:{})});
+      } else if (type === "face" && typeof data.id === "string" && /^\d{1,6}$/u.test(data.id)) {
+        parts.push({type: "face", id: Number(data.id)});
+      } else if (type === "reply" && id(Number(data.id))) {
+        const source = messages.get(Number(data.id));
+        if (!source || (params.message_type === "group" ? source.message_type !== "group" || source.group_id !== targetId : source.user_id !== targetId || source.message_type !== "private")) return unsupported;
+        quote = {user_id: source.user_id, seq: source.seq, rand: source.rand, time: source.time, message: typeof source.raw_message === "string" ? source.raw_message : ""};
+      } else return unsupported;
+    }
+    if (!parts.length || !active(signal)) return unsupported;
+    const target = params.message_type === "group" ? native.pickGroup(targetId, true) : native.pickFriend(targetId, true);
+    // A failed/uncertain write is never retried here.
+    const receipt = await target.sendMsg(parts, quote);
+    if (!object(receipt) || typeof receipt.message_id !== "string" || !receipt.message_id) return { status: "failed", retcode: 1500 };
+    return ok({ message_id: remember(receipt.message_id) });
+  }
+  return { incoming, execute };
+}

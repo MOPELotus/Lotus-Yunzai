@@ -4,6 +4,7 @@
   "namespace": "core",
   "description": "机器人核心、账号命令、启动初始化与日志",
   "sections": {
+    "optional-protocol": {"description": "可选 QQBot 和 ICQQ 协议接入、隔离身份与阶段诊断", "source": "lib/adapters/optional-protocol-dispatch.ts"},
     "lib.native-build": {"description": "原生依赖自动兼容构建提示文案：仅在 CPU 不兼容时于私有目录准备工具链并执行本机构建，不修改全局环境，现代机器沿用预构建包。", "source": "lib/native-toolchain.ts"},
     "app": {
       "description": "机器人核心运行入口，负责存储与协议服务监听、账号及签到计划调度、命令分发、群管权限控制与进程生命周期管理",
@@ -1167,6 +1168,12 @@
     }
   },
   "messages": {
+    "optional-protocol.unsupported-identity": "QQ 官方 Bot 使用独立 OpenID，当前尚未接入游戏档案绑定，不能读取现有 QQ 档案。可使用帮助、公开资料、天气和期望计算。",
+    "optional-protocol.unsupported-media": "当前平台暂不支持这类消息，未发送。",
+    "optional-protocol.dispatch-failed": "本次请求处理失败，请稍后再试。",
+    "optional-protocol.stopped": "[协议] {adapter}/{instance} 已停止，阶段：{stage}。",
+    "optional-protocol.receipt": "[协议] {adapter}/{instance} 发送结果：{status}。",
+    "optional-protocol.login-required": "[协议] ICQQ 需要完成登录验证，请通过本机登录工具处理。",
     "lib.panel-status-settings.hideIdleDiskIo.label": "隐藏空闲磁盘详情",
     "lib.panel-status-settings.hideIdleDiskIo.hint": "开启后，状态图片中读写速率均为 0 的磁盘将被隐藏。采样失败或未知状态的磁盘仍会显示。",
     "lib.redeem-code-manual.domestic-result": "{label}兑换 · 档案 {id}\n{value3}",

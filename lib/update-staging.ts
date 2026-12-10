@@ -1,3 +1,4 @@
+import { prepareUpdateOptionalAdapters } from "./update-optional-adapters.ts";
 import { seedUpdateSubmodules } from "./update-submodules.ts";
 import type { ManagedUpdateProgress } from "./managed-update-protocol.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
@@ -306,6 +307,7 @@ export async function stageUpdate(
     phase = $t("lib.update-staging.text_bc8377b3ac");
     report?.("phase:build");
     await buildUpdateCheckout(directory, cache, signal, async () => {
+      await prepareUpdateOptionalAdapters(host, directory, signal);
       for (const { source, destination } of copies) {
         await buildExternalPluginCheckout(destination, cache, source === installation?.plugin.source, signal);
       }

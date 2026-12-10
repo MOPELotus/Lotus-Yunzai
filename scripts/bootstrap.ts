@@ -1,3 +1,5 @@
+import { recordOptionalAdapterSelection } from "../lib/update-optional-adapters.ts";
+import { optionalAdapterArguments, optionalAdapterInstallPlan } from "../lib/optional-adapter-install.ts";
 import { configureOutboundProxy } from "../packages/http/outbound-proxy.ts";
 import { readLocalConfig } from "../lib/config.ts";
 import "../lib/i18n-preload.ts";
@@ -18,7 +20,7 @@ if (Bun.version !== requiredVersion) {
   process.exit(1);
 }
 
-const args = Bun.argv.slice(2);
+const { selected: selectedAdapters, remaining: args } = optionalAdapterArguments(Bun.argv.slice(2));
 const buildOnly = args.includes("--build-only");
 const channels = args.filter(arg => arg !== "--verify-v3-renderer" && arg !== "--build-only");
 if (channels.length > 1 || (channels[0] !== undefined && channels[0] !== "latest" && channels[0] !== "live") ||
@@ -33,13 +35,13 @@ configureOutboundProxy((await readLocalConfig(root, "bot")).proxyAddress);
 const options = { cwd: fileURLToPath(root), stdout: "inherit", stderr: "inherit" } as const;
 const initializationRun = buildOnly ? undefined : await beginInitialization(root);
 
-async function command(message: string, argv: string[], stdin: "inherit" | "ignore" = "ignore", nested = false) {
+async function command(message: string, argv: string[], stdin: "inherit" | "ignore" = "ignore", nested = false, cwd = options.cwd) {
   // Subprocesses retain their own terminal progress; parent stages use full log lines.
   const progress = createInitializationProgress($t("scripts.bootstrap.text_65622e8ee9"), { isTTY: false,
     ...(nested && { heartbeatMs: Number.MAX_SAFE_INTEGER }) });
   progress.update({ stage: message, message });
   try {
-    const code = await Bun.spawn(argv, { ...options, stdin }).exited;
+    const code = await Bun.spawn(argv, { ...options, cwd, stdin }).exited;
     if (code === 0) progress.complete($t("scripts.bootstrap.text_3991f69bdf", { "message": message }));
     else progress.fail($t("scripts.bootstrap.text_51fd5ff84a", { "message": message, "code": code }));
     return code;
@@ -85,6 +87,13 @@ if (await Bun.file(new URL(".gitmodules", root)).exists()) {
     process.exit(1);
   }
 }
+
+for (const plan of await optionalAdapterInstallPlan(fileURLToPath(root), selectedAdapters)) {
+  const code = await command(plan.adapter, plan.argv, "ignore", false, plan.cwd);
+  if (code !== 0) process.exit(code);
+}
+
+await recordOptionalAdapterSelection(fileURLToPath(root), selectedAdapters);
 
 const installArgs = [process.execPath, "install", "--frozen-lockfile"];
 let installCode = await command($t("scripts.bootstrap.text_efb49f60da"), installArgs);
