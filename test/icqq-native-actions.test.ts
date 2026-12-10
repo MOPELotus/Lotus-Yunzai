@@ -1,3 +1,4 @@
+import { ownerAccountSession } from "../lib/adapters/owner-account.ts";
 import { expect, test } from "bun:test";
 import { createIcqqNativeActions, type IcqqNativeActionClient } from "../lib/adapters/icqq-native-actions.ts";
 const signal = () => new AbortController().signal;
@@ -182,7 +183,6 @@ test("local capabilities enable owner account flow without pretending to be NapC
   const { createIcqqNativeBridge } = await import("../lib/adapters/icqq-native-bridge.ts");
   const { createOneBotLocalSession } = await import("../lib/adapters/onebot.ts");
   const { OneBotGroups } = await import("../lib/adapters/onebot-groups.ts");
-  const { ownerAccountSession } = await import("../lib/adapters/owner-account.ts");
   const statuses: number[] = []; const outcomes: unknown[] = [];
   const native = { uin: 123, nickname: "fixture", getFriendList: () => new Map([[456, { user_id: 456 }]]), getGroupList: () => new Map(),
     getGroupInfo: async () => ({}), getGroupMemberInfo: async () => ({}),
