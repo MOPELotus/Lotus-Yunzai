@@ -89,3 +89,21 @@ test("type-absent channel deletion persists a guild/channel projection and leave
   expect(await h.revokeProtocolChannel(a.scope,"guild","one",{eventId:"channel-delete-without-type"})).toBe(false);expect(restored.current()).toBe(true);expect(second.current()).toBe(true);
  }finally{await h.close();await rm(root,{recursive:true,force:true});}
 });
+
+test("failed epoch writes abort live scopes immediately, retain a private retry journal and recover before restart authorization",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"lotus-qqbot-revoke-failure-"));let h=createQqBotProfileCommands({directory:root});const a=message("a"),b=message("b");let lock:Database|undefined;
+ try{
+  const cap=(await h.resolveProfileScope(a,signal))!,other=(await h.resolveProfileScope(b,signal))!;
+  lock=new Database(join(root,"links.sqlite"));lock.exec("BEGIN IMMEDIATE");
+  const pending=h.revokeProtocolScope(a.scope,a.conversation,a.actor,{eventId:"write-failure"});
+  await expect(pending).rejects.toThrow();expect(cap.signal.aborted).toBe(true);expect(other.current()).toBe(true);
+  const journal=await import('node:fs/promises').then(fs=>fs.readdir(join(root,'.revocations')));expect(journal.filter(name=>name.endsWith('.json'))).toHaveLength(1);
+  expect(await h.resolveProfileScope(a,signal)).toBeUndefined();
+  await h.close();h=createQqBotProfileCommands({directory:root});
+  let restoredWhileLocked=false;try{restoredWhileLocked=!!await h.resolveProfileScope(a,signal);}catch{}expect(restoredWhileLocked).toBe(false);
+  await h.close();lock.exec("ROLLBACK");lock.close();lock=undefined;
+  h=createQqBotProfileCommands({directory:root});const restored=(await h.resolveProfileScope(a,signal))!;expect(restored).toBeDefined();expect(restored.authRevision).not.toBe(cap.authRevision);
+  expect(await h.revokeProtocolScope(a.scope,a.conversation,a.actor,{eventId:"write-failure"})).toBe(false);expect(restored.current()).toBe(true);
+  expect(await import('node:fs/promises').then(fs=>fs.readdir(join(root,'.revocations')))).toEqual([]);
+ }finally{if(lock){lock.exec("ROLLBACK");lock.close();}await h.close();await rm(root,{recursive:true,force:true});}
+},20_000);

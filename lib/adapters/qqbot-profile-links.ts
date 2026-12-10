@@ -46,6 +46,7 @@ export async function createQqBotProfileLinks(directory:string,clock=Date.now){
  const transaction=<T>(fn:()=>T):T=>{db.exec("BEGIN IMMEDIATE");try{db.query("DELETE FROM pending WHERE expires<=?").run(clock());const result=fn();db.exec("COMMIT");return result;}catch(e){db.exec("ROLLBACK");throw e;}};
  return {
   close(){db.close();},
+  wasRevoked(scope:ProtocolScope,eventId?:string){return !!eventId&&!!db.query("SELECT event FROM revoked_events WHERE realm=? AND event=?").get(realm({scope}),eventId);},
   generation(m:ProtocolIncomingMessage,principal:string){const base=resolveLink(m,principal)?.generation??"unlinked",revision=epoch(m),identity=principalEpoch(realm(m),principal);return revision||identity?createHash("sha256").update(JSON.stringify([base,revision,identity])).digest("hex"):base;},
   resolve(m:ProtocolIncomingMessage,principal:string){
    return resolveLink(m,principal)?.owner??principal;

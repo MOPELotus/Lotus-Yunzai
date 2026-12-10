@@ -5,7 +5,7 @@ import { lockFile } from "../file-lock.ts";
 import { issueScopedBusinessIdentity, type ScopedBusinessIdentity, type ScopedBusinessPermission } from "../scoped-business-identity.ts";
 import { createQqBotProfileLinks } from "./qqbot-profile-links.ts";
 import { createHash } from "node:crypto";
-import { mkdir, lstat, realpath, readdir, readFile, writeFile, link, rm } from "node:fs/promises";
+import { mkdir, lstat, realpath, readdir, readFile, writeFile, rename, link, rm } from "node:fs/promises";
 import { join, resolve, parse, relative, sep } from "node:path";
 import { createProfileStore, MAX_PROFILE_ID, type ProfileLoginResult, type ProfileLoginSlot, type ProfileAccountContext, type Game } from "../../packages/account/index.ts";
 import { createPassportQr, createCredentialExchange, createHoyoClient, createProfileHoyoClient } from "../../packages/hoyo-client/index.ts";
@@ -85,6 +85,13 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
   const running=new Map<string,AbortController>();
   const scopes=new Set<ScopedBusinessIdentity>();
   const scopePolicies=new WeakMap<ScopedBusinessIdentity,string>();
+  const scopeOrigins=new WeakMap<ScopedBusinessIdentity,ProtocolIncomingMessage>();
+  type Revocation=Parameters<Awaited<ReturnType<typeof createQqBotProfileLinks>>["revoke"]>[0];
+  const pendingRevocations=new Map<string,Revocation>(),persistingRevocations=new Map<string,Promise<boolean>>();
+  let recovery:Promise<void>|undefined,lifecycleBroken=false;
+  const sameRealm=(a:ProtocolScope,b:ProtocolScope)=>JSON.stringify([a.adapter,a.instance,a.platform??null,a.account])===JSON.stringify([b.adapter,b.instance,b.platform??null,b.account]);
+  const matchesRevocation=(target:Revocation,m:ProtocolIncomingMessage,principal?:string)=>sameRealm(target.scope,m.scope)&&(target.privateOwner===principal&&!!principal||(target.actor===undefined||m.actor===target.actor)&&(target.channelId?m.conversation.kind==="channel"&&m.conversation.parentId===target.guildId&&m.conversation.id===target.channelId:target.guildId?m.conversation.parentId===target.guildId:protocolConversationKey(m)===protocolConversationKey({scope:target.scope,conversation:target.conversation!})));
+  const blocked=(m:ProtocolIncomingMessage,principal?:string)=>lifecycleBroken||[...pendingRevocations.values()].some(target=>matchesRevocation(target,m,principal));
   let scopeCache=new WeakMap<AbortSignal,Map<string,ScopedBusinessIdentity>>();
   const touchScope=(scope:ScopedBusinessIdentity)=>{scopes.delete(scope);scopes.add(scope);};
   let closed=false;
@@ -97,6 +104,7 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
   };
   const resolveProfileScope=async(message:ProtocolIncomingMessage,signal:AbortSignal,requirements:{requireLinked?:boolean}={}):Promise<ScopedBusinessIdentity|undefined>=>{
     if(closed||signal.aborted)return;
+    await recoverRevocations();if(closed||signal.aborted)return;
     const raw=qqBotProfilePrincipal(message),conversationKey=protocolConversationKey(message),cacheKey=JSON.stringify([raw,conversationKey]);
     const cached=scopeCache.get(signal)??new Map<string,ScopedBusinessIdentity>();scopeCache.set(signal,cached);
     const permissions=[...new Set(options.permissions?.(message)??[])].filter(p=>p==="game-settings"||p==="host-maintenance").sort();
@@ -105,9 +113,10 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
     if(previous?.current()&&scopePolicies.get(previous)===policy){if(requirements.requireLinked&&!privateConversation(message)&&previous.principal===raw)return;touchScope(previous);return previous;}
     previous?.abort();
     const db=await openLinks(),principal=db.resolve(message,raw);
+    if(blocked(message,principal))return;
     if(requirements.requireLinked&&!privateConversation(message)&&principal===raw)return;
     let scopeAlive=true;
-    const generation=db.generation(message,raw),current=()=>scopeAlive&&!closed&&!signal.aborted&&db.resolve(message,raw)===principal&&db.generation(message,raw)===generation;
+    const generation=db.generation(message,raw),current=()=>scopeAlive&&!closed&&!signal.aborted&&!blocked(message,principal)&&db.resolve(message,raw)===principal&&db.generation(message,raw)===generation;
     const owner=`qqbot_${principal}`,dataRoot=join(resolve(options.directory),principal);
     const store=await storeAt(options.directory,principal,current);
     if(!current())return;
@@ -116,7 +125,7 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
     ready?.abort();
     const realmKey=createHash("sha256").update(JSON.stringify([message.scope.adapter,message.scope.instance,message.scope.platform??null,message.scope.account])).digest("hex");
     const scope=issueScopedBusinessIdentity({realmKey,principal,conversationKey,authRevision:generation,protocolActor:message.actor,store,dataRoot,storageOwnerKey:owner,current,signal,permissions});
-    scopePolicies.set(scope,policy);cached.set(cacheKey,scope);touchScope(scope);
+    scopeOrigins.set(scope,message);scopePolicies.set(scope,policy);cached.set(cacheKey,scope);touchScope(scope);
     scope.signal.addEventListener("abort",()=>{scopeAlive=false;scopes.delete(scope);if(cached.get(cacheKey)===scope)cached.delete(cacheKey);},{once:true});
     // Bound the combined live cache as well as each runtime signal's reachable entries.
     while(scopes.size>512)scopes.values().next().value!.abort();
@@ -127,22 +136,48 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
     if(scope.adapter!=="qqbot"||!lifecycleText(scope.instance)||!lifecycleText(scope.account)||scope.platform!==undefined&&!lifecycleText(scope.platform)||
       actor!==undefined&&!lifecycleText(actor)||eventId!==undefined&&!lifecycleText(eventId)||conversation&&(!["private","group","channel","temporary"].includes(conversation.kind)||!lifecycleText(conversation.id)||conversation.parentId!==undefined&&!lifecycleText(conversation.parentId)||conversation.transportKind!==undefined&&!lifecycleText(conversation.transportKind)))throw new Error("qqbot-lifecycle-scope");
   };
+  const revocationKey=(target:Revocation)=>createHash("sha256").update(JSON.stringify(target)).digest("hex");
+  async function recoverRevocations(){
+    if(!recovery){recovery=(async()=>{
+      const directory=await prepareProfileRoot(join(options.directory,".revocations"));
+      for(const filename of await readdir(directory)){
+        if(!/^[a-f0-9]{64}\.json$/u.test(filename))continue;
+        const target=JSON.parse(await readFile(join(directory,filename),"utf8")) as Revocation;
+        validateLifecycle(target.scope,target.conversation,target.actor,target.eventId);
+        if(!target.conversation&&!lifecycleText(target.guildId)||target.channelId!==undefined&&!lifecycleText(target.channelId)||revocationKey(target)+".json"!==filename)throw Error("qqbot-lifecycle-journal");
+        pendingRevocations.set(filename.slice(0,-5),target);
+      }
+    })().catch(error=>{lifecycleBroken=true;throw error;});}
+    await recovery;
+    for(const target of [...pendingRevocations.values()])if(!persistingRevocations.has(revocationKey(target)))await persistRevocation(target).catch(()=>{});
+  }
+  async function persistRevocation(target:Revocation):Promise<boolean>{
+    const key=revocationKey(target),previous=persistingRevocations.get(key);if(previous)return previous;
+    const promise=(async()=>{
+      let db:Awaited<ReturnType<typeof createQqBotProfileLinks>>|undefined;
+      try{db=await openLinks();if(db.wasRevoked(target.scope,target.eventId)&&!pendingRevocations.has(key))return false;}catch{}
+      pendingRevocations.set(key,target);
+      for(const cap of scopes){const origin=scopeOrigins.get(cap);if(origin&&matchesRevocation(target,origin,cap.principal))cap.abort();}
+      if(target.privateOwner)for(const [runningKey,cancel]of running)if(runningKey.startsWith(target.privateOwner+":"))cancel.abort();
+      const directory=await prepareProfileRoot(join(options.directory,".revocations")),path=join(directory,key+".json"),staged=join(directory,key+"."+crypto.randomUUID()+".tmp");
+      try{await writeFile(staged,JSON.stringify(target),{mode:0o600,flag:"wx"});await rename(staged,path);}finally{await rm(staged,{force:true});}
+      db??=await openLinks();const changed=db.revoke(target);
+      await rm(path,{force:true});pendingRevocations.delete(key);for(const cap of scopes)cap.current();return changed;
+    })();persistingRevocations.set(key,promise);void promise.finally(()=>{if(persistingRevocations.get(key)===promise)persistingRevocations.delete(key);}).catch(()=>{});return promise;
+  }
   const revokeProtocolScope=async(scope:ProtocolScope,conversation:ProtocolConversation,actor?:string,notice:{eventId?:string}={})=>{
     validateLifecycle(scope,conversation,actor,notice.eventId);if(closed)return false;
     const message:ProtocolIncomingMessage={scope,conversation,actor:actor??"",messageId:"",parts:[]};
-    const principal=actor===undefined?undefined:qqBotProfilePrincipal(message),db=await openLinks();if(closed)return false;
-    const privateOwner=principal&&privateConversation(message)?principal:undefined;
-    const changed=db.revoke({scope,conversation,actor,principal,privateOwner,eventId:notice.eventId});
-    for(const cap of scopes)cap.current();
-    if(changed&&privateOwner)for(const [key,cancel]of running)if(key.startsWith(privateOwner+":"))cancel.abort();return changed;
+    const principal=actor===undefined?undefined:qqBotProfilePrincipal(message),privateOwner=principal&&privateConversation(message)?principal:undefined;
+    await recoverRevocations();return persistRevocation({scope,conversation,actor,principal,privateOwner,eventId:notice.eventId});
   };
   const revokeProtocolGuild=async(scope:ProtocolScope,guildId:string,actor?:string,notice:{eventId?:string}={})=>{
     validateLifecycle(scope,undefined,actor,notice.eventId);if(!lifecycleText(guildId))throw new Error("qqbot-lifecycle-scope");if(closed)return false;
-    const db=await openLinks();if(closed)return false;const changed=db.revoke({scope,guildId,actor,eventId:notice.eventId});for(const cap of scopes)cap.current();return changed;
+    await recoverRevocations();return persistRevocation({scope,guildId,actor,eventId:notice.eventId});
   };
   const revokeProtocolChannel=async(scope:ProtocolScope,guildId:string,channelId:string,notice:{eventId?:string}={})=>{
     validateLifecycle(scope,undefined,undefined,notice.eventId);if(!lifecycleText(guildId)||!lifecycleText(channelId))throw new Error("qqbot-lifecycle-scope");if(closed)return false;
-    const db=await openLinks();if(closed)return false;const changed=db.revoke({scope,guildId,channelId,eventId:notice.eventId});for(const cap of scopes)cap.current();return changed;
+    await recoverRevocations();return persistRevocation({scope,guildId,channelId,eventId:notice.eventId});
   };
   const login=options.login??(async(slot,send,signal,verify)=>{
     const created=await qr.create(slot.device,{signal});
@@ -177,7 +212,8 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
     let linkStore: Awaited<ReturnType<typeof createQqBotProfileLinks>>;
     const rawPrincipal=qqBotProfilePrincipal(message);
     try {
-      linkStore=await openLinks();
+      await recoverRevocations();linkStore=await openLinks();
+      if(blocked(message,linkStore.resolve(message,rawPrincipal))){await send([{type:"text",text:text("qqbot-profile.missing")}]);return true;}
     } catch { if(!signal.aborted)await send([{type:"text",text:text("qqbot-profile.missing")}]);return true; }
     if(closed||signal.aborted)return true;
     const pairing=linkStore.handle(message,input,rawPrincipal);
@@ -185,7 +221,7 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
     if(pairing!==undefined){if(!signal.aborted)await send([{type:"text",text:pairing}]);return true;}
     if(!command)return false;
     const key=linkStore.resolve(message,rawPrincipal),generation=linkStore.generation(message,rawPrincipal),owner=`qqbot_${key}`;
-    const current=()=>!closed&&!signal.aborted&&linkStore.resolve(message,rawPrincipal)===key&&linkStore.generation(message,rawPrincipal)===generation;
+    const current=()=>!closed&&!signal.aborted&&!blocked(message,key)&&linkStore.resolve(message,rawPrincipal)===key&&linkStore.generation(message,rawPrincipal)===generation;
     const scopedSend:Send=Object.assign(async(parts:readonly ProtocolReplyPart[]):Promise<ProtocolReceipt>=>current()?send(parts):{status:"rejected"},
       {recall:send.recall?.bind(send)});
     const say=async(text:string)=>{if(current())await scopedSend([{type:"text",text}]);};
