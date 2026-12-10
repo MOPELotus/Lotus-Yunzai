@@ -27,7 +27,7 @@ async function fixture(run: (f: {root:string; scope:ReturnType<typeof issueScope
         game_roles:{gs:[{uid:"100000042",game_biz:"hk4e_cn",region:"cn_gf01"}]}},
       games:{cn:{enable:false},os:{enable:false}}, mihoyobbs:{enable:false},
     }));
-    const scope=issueScopedBusinessIdentity({realmKey:"b".repeat(64), authRevision:"fixture-auth", principal, conversationKey:"private:fixture", storageOwnerKey:owner,
+    const scope=issueScopedBusinessIdentity({protocolActor:"fixture",realmKey:"b".repeat(64), authRevision:"fixture-auth", principal, conversationKey:"private:fixture", storageOwnerKey:owner,
       dataRoot:root, store:createProfileStore(directory,{scopedOwner:owner,current:()=>active}), current:()=>active, signal:c.signal});
     await run({root,scope,revoke:()=>{active=false;}});
   } finally {c.abort(); await rm(root,{recursive:true,force:true});}

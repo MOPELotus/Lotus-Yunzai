@@ -12,7 +12,7 @@ const message:ProtocolIncomingMessage={scope:{adapter:"qqbot",instance:"fixture"
 async function fixture(){
  const root=await mkdtemp(join(tmpdir(),"lotus-scoped-transfer-")); const controller=new AbortController(); let valid=true;
  const store=createProfileStore(root,{scopedOwner:qq,current:()=>valid});
- const issue=(realmKey="b".repeat(64),permissions:readonly "game-settings"[]=[],conversationKey=protocolConversationKey(message))=>issueScopedBusinessIdentity({principal,storageOwnerKey:qq,realmKey,conversationKey,authRevision:"fixture-revision",dataRoot:root,store,current:()=>valid,signal:controller.signal,permissions});
+ const issue=(realmKey="b".repeat(64),permissions:readonly "game-settings"[]=[],conversationKey=protocolConversationKey(message))=>issueScopedBusinessIdentity({principal,protocolActor:message.actor,storageOwnerKey:qq,realmKey,conversationKey,authRevision:"fixture-revision",dataRoot:root,store,current:()=>valid,signal:controller.signal,permissions});
  const cap=issue(),owner:PanelTransferOwner={game:"gs",qq,uid,profileOwner:cap};
  const source=createPanelTransferSource({publicOrigin:origin,signal:controller.signal});let requests=0;
  const receive=createPanelTransferReceiver({peers:[origin],async transport(url,init){requests++;return source.serve(new Request(url,init))!;}});
@@ -42,6 +42,7 @@ test("opaque transfer rejects forged capabilities, numeric fallback, mismatched 
   expect(await run(parsed,{...context,profileOwner:{...f.cap},self_id:1,user_id:2,privateCredentialSignal:f.controller.signal})).toContain("好友私聊");
   expect(await run(parsed,{...context,protocolMessage:{...message,conversation:{kind:"private",id:"another-user"}}})).toContain("好友私聊");
   expect(await run(parsed,{...context,protocolMessage:{...message,conversation:{kind:"group",id:"group"}}})).toContain("好友私聊");
+  expect(await run(parsed,{...context,protocolMessage:{...message,actor:"another-actor"}})).toContain("好友私聊");
   expect(binds).toBe(0);
   expect(f.source.offer({...f.owner,profileOwner:undefined},Uint8Array.of(1))).toBeUndefined();
   expect(f.source.offer({...f.owner,qq:"12345"},Uint8Array.of(1))).toBeUndefined();
@@ -58,7 +59,7 @@ test("revocation invalidates published code and denies acknowledgement of previo
   if(claim.state!=="ready")throw Error("missing claim");const requests=f.requests;
   f.revoke();expect(await claim.acknowledge(f.controller.signal)).toBe(false);expect(f.requests).toBe(requests);
   // A replacement authority cannot resurrect the source's revoked transfer record.
-  const newController=new AbortController();const replacement=issueScopedBusinessIdentity({principal,storageOwnerKey:qq,realmKey:"b".repeat(64),conversationKey:protocolConversationKey(message),authRevision:"new-revision",dataRoot:f.root,store:createProfileStore(f.root,{scopedOwner:qq}),current:()=>true,signal:newController.signal});
+  const newController=new AbortController();const replacement=issueScopedBusinessIdentity({principal,protocolActor:message.actor,storageOwnerKey:qq,realmKey:"b".repeat(64),conversationKey:protocolConversationKey(message),authRevision:"new-revision",dataRoot:f.root,store:createProfileStore(f.root,{scopedOwner:qq}),current:()=>true,signal:newController.signal});
   expect((await f.receive(code,{...f.owner,profileOwner:replacement},newController.signal)).state).toBe("expired");newController.abort();
  }finally{await f.close();}
 });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createProfileStore } from "../packages/account/index.ts";
 import { issueScopedBusinessIdentity } from "../lib/scoped-business-identity.ts";
-import { mayManageGameSettings } from "../lib/scoped-game-settings.ts";
+import { mayManageGameSettings, gameSettingsContextCurrent } from "../lib/scoped-game-settings.ts";
 import { createGameCharacterAliasCommands, matchGameCharacterAliasCommand } from "../lib/game-character-aliases.ts";
 import { createArkCustomRankSessions } from "../lib/ark-custom-rank.ts";
 import { createArkRankCommand, matchArkRankCommand } from "../lib/ark-custom-rank-command.ts";
@@ -15,7 +15,7 @@ const message:ProtocolIncomingMessage={scope:{adapter:"qqbot",instance:"main",ac
 async function fixture() {
  const root=await mkdtemp(join(tmpdir(),"lotus-game-settings-"));let active=true;
  const store=createProfileStore(root,{scopedOwner:owner,current:()=>active});
- const issue=(permissions:readonly "game-settings"[]=[])=>issueScopedBusinessIdentity({principal,authRevision:"fixture-revision",storageOwnerKey:owner,realmKey:"b".repeat(64),conversationKey:protocolConversationKey(message),dataRoot:root,store,current:()=>active,signal:new AbortController().signal,permissions});
+ const issue=(permissions:readonly "game-settings"[]=[])=>issueScopedBusinessIdentity({principal,protocolActor:message.actor,authRevision:"fixture-revision",storageOwnerKey:owner,realmKey:"b".repeat(64),conversationKey:protocolConversationKey(message),dataRoot:root,store,current:()=>active,signal:new AbortController().signal,permissions});
  return{root,issue,revoke:()=>{active=false;},close:()=>rm(root,{recursive:true,force:true})};
 }
 test("game settings require explicit authenticated operator capability; forged masters cannot fall back",async()=>{
@@ -24,11 +24,18 @@ test("game settings require explicit authenticated operator capability; forged m
   expect(mayManageGameSettings({profileOwner:ordinary,user_id:1,isBotMaster:()=>true})).toBe(false);
   expect(mayManageGameSettings({profileOwner:{...operator},user_id:1,isBotMaster:()=>true})).toBe(false);
   expect(mayManageGameSettings({profileOwner:operator})).toBe(true);
+  expect(mayManageGameSettings({profileOwner:operator,protocolMessage:message})).toBe(true);
+  const otherActor={...message,actor:"another-actor"};
+  expect(mayManageGameSettings({profileOwner:operator,protocolMessage:otherActor,user_id:1,isBotMaster:()=>true})).toBe(false);
+  expect(gameSettingsContextCurrent({profileOwner:operator,protocolMessage:otherActor})).toBe(false);
+  expect(gameSettingsContextCurrent({profileOwner:operator,protocolMessage:{...message,conversation:{...message.conversation,id:"another-group"}}})).toBe(false);
+  expect(mayManageGameSettings({protocolMessage:message,user_id:1,isBotMaster:()=>true})).toBe(false);
   expect(mayManageGameSettings({profileOwner:operator,isDelegated:true})).toBe(false);
   const run=createGameCharacterAliasCommands(lockFile,new AbortController().signal,f.root,{resourceRoot:process.cwd()});
   const intent=matchGameCharacterAliasCommand("*别名设置 希儿 测试蝴蝶")!;
   expect(await run(intent,{profileOwner:ordinary})).toContain("主人");
-  expect(await run(intent,{profileOwner:operator})).toContain("已添加");
+  expect(await run(intent,{profileOwner:operator,protocolMessage:otherActor})).toBeUndefined();
+  expect(await run(intent,{profileOwner:operator,protocolMessage:message})).toContain("已添加");
   const saved=await readFile(join(f.root,"config/character-aliases/alias_sr.cfg"),"utf8");expect(saved).toContain("测试蝴蝶");
   f.revoke();expect(await run(intent,{profileOwner:operator})).toBeUndefined();
   expect(await readFile(join(f.root,"config/character-aliases/alias_sr.cfg"),"utf8")).toBe(saved);

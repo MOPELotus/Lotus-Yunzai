@@ -616,6 +616,23 @@ function verifiedInternationalAccount(os: Record<string, unknown>, credential: u
   return { cookie: credential, accountId, realm, language: text(os.lang) || "zh-cn" } as const;
 }
 
+/** Account-returned role ownership only; manual selections cannot prove ownership. */
+function ownedProfileRoles(document: Record<string, unknown>, state: ReturnType<typeof readIdentity>, game: Game) {
+  const os = record(record(document.games).os);
+  const domesticBiz = game === "gs" ? "hk4e_cn" : game === "sr" ? "hkrpg_cn" : "nap_cn";
+  const overseasBiz = game === "gs" ? "hk4e_global" : game === "sr" ? "hkrpg_global" : "nap_global";
+  const account = state.account;
+  const declaredId = profileCookieAccountId(account);
+  const cookieIds = cookieFields(account.cookie).concat(cookieFields(account.stokenCookie))
+    .filter(([key]) => cookieIdFields.has(key) || key === "login_uid").map(([, value]) => value);
+  const hasStoken = Boolean(account.stoken || cookieFields(account.stokenCookie).some(([key, value]) => key === "stoken" && value));
+  const currentDomesticLogin = Boolean(account.cookie && hasStoken && declaredId &&
+    cookieIds.length && cookieIds.every(id => id === declaredId));
+  const domestic = currentDomesticLogin ? normalizeGameRoles(record(record(document.account).game_roles)[game]).filter(role => role.gameBiz === domesticBiz) : [];
+  const overseas = verifiedInternationalAccount(os, os.cookie) ? normalizeGameRoles(record(os.game_roles)[game]).filter(role => role.gameBiz === overseasBiz) : [];
+  return [...new Map([...domestic, ...overseas].map(role => [`${role.gameBiz}:${role.region}:${role.uid}`, role])).values()];
+}
+
 function availableProfileRoles(document: Record<string, unknown>, state: ReturnType<typeof readIdentity>, game: Game) {
   const os = record(record(document.games).os);
   const domestic = normalizeGameRoles(record(record(document.account).game_roles)[game]);
@@ -1082,10 +1099,12 @@ export function createProfileStore(directory: string | URL = new URL("../../data
         rolesPending: Boolean(text(record(document.account).role_sync_error)),
       };
     },
-    async roleCatalog(qq: string, id: number) {
+    async roleCatalog(qq: string, id: number, { ownedOnly = false }: { readonly ownedOnly?: boolean } = {}) {
       const { document, state, revision } = await readDocument(qq, id);
       const catalog = {
-        gs: availableProfileRoles(document, state, "gs"), sr: availableProfileRoles(document, state, "sr"), zzz: availableProfileRoles(document, state, "zzz"),
+        gs: ownedOnly ? ownedProfileRoles(document, state, "gs") : availableProfileRoles(document, state, "gs"),
+        sr: ownedOnly ? ownedProfileRoles(document, state, "sr") : availableProfileRoles(document, state, "sr"),
+        zzz: ownedOnly ? ownedProfileRoles(document, state, "zzz") : availableProfileRoles(document, state, "zzz"),
       };
       const active = { gs: accountId(state.selected.gs), sr: accountId(state.selected.sr), zzz: accountId(state.selected.zzz) };
       return { revision, catalog, active };

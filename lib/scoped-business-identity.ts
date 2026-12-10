@@ -1,3 +1,4 @@
+import { protocolConversationKey, type ProtocolIncomingMessage } from "./adapters/optional-protocol.ts";
 import { isAbsolute } from "node:path";
 import type { createProfileStore } from "../packages/account/index.ts";
 
@@ -22,18 +23,19 @@ export interface ScopedBusinessIdentity extends GameCommandIdentity {
   readonly principal:string;
   readonly conversationKey:string;
   readonly authRevision:string;
+  readonly protocolActor:string;
   readonly dataRoot:string;
 }
 const issued=new WeakSet<object>();
 const invalid=()=>new DOMException("scoped-business-identity-invalid","AbortError");
 export function issueScopedBusinessIdentity(options:{
-  readonly realmKey:string;readonly principal:string;readonly conversationKey:string;readonly authRevision:string;readonly store:Store;
+  readonly realmKey:string;readonly principal:string;readonly conversationKey:string;readonly authRevision:string;readonly protocolActor:string;readonly store:Store;
   readonly dataRoot:string;readonly storageOwnerKey:string;
   readonly current:()=>boolean;readonly signal:AbortSignal;
   readonly permissions?:readonly ScopedBusinessPermission[];
 }):ScopedBusinessIdentity {
   if(!/^[a-f0-9]{64}$/u.test(options.realmKey)||!/^[a-f0-9]{64}$/u.test(options.principal)||
-    options.storageOwnerKey!==`qqbot_${options.principal}`||!isAbsolute(options.dataRoot)||typeof options.conversationKey!=="string"||!options.conversationKey.length||options.conversationKey.length>16384||typeof options.authRevision!=="string"||!options.authRevision.length||options.authRevision.length>256||/[\p{Cc}\p{Cf}]/u.test(options.authRevision))throw invalid();
+    options.storageOwnerKey!==`qqbot_${options.principal}`||!isAbsolute(options.dataRoot)||typeof options.conversationKey!=="string"||!options.conversationKey.length||options.conversationKey.length>16384||typeof options.authRevision!=="string"||!options.authRevision.length||options.authRevision.length>256||/[\p{Cc}\p{Cf}]/u.test(options.authRevision)||typeof options.protocolActor!=="string"||!options.protocolActor.length||options.protocolActor.length>512||/[\p{Cc}\p{Cf}]/u.test(options.protocolActor))throw invalid();
   const permissions=new Set(options.permissions?.filter(permission=>permission==="game-settings"||permission==="host-maintenance"));
   const cancelled=new AbortController(),signal=AbortSignal.any([options.signal,cancelled.signal]);
   const current=()=>{
@@ -47,18 +49,23 @@ export function issueScopedBusinessIdentity(options:{
     },
   ]))) as Store;
   const scope:ScopedBusinessIdentity=Object.freeze({kind:"qqbot",owner:options.storageOwnerKey,
-    storageOwnerKey:options.storageOwnerKey,realmKey:options.realmKey,principal:options.principal,conversationKey:options.conversationKey,authRevision:options.authRevision,
+    storageOwnerKey:options.storageOwnerKey,realmKey:options.realmKey,principal:options.principal,conversationKey:options.conversationKey,authRevision:options.authRevision,protocolActor:options.protocolActor,
     dataRoot:options.dataRoot,store,signal,current,allows:(permission:ScopedBusinessPermission)=>current()&&permissions.has(permission),verify,abort:()=>cancelled.abort(invalid())});
   issued.add(scope);return scope;
 }
 export function isScopedBusinessIdentity(value:unknown):value is ScopedBusinessIdentity {
   return value!==null&&typeof value==="object"&&issued.has(value);
 }
+/** The conversation key includes the complete adapter/instance/platform/account and conversation realm. */
+export function matchesScopedBusinessIdentity(value:unknown,message:ProtocolIncomingMessage):value is ScopedBusinessIdentity {
+  try{return isScopedBusinessIdentity(value)&&value.current()&&value.protocolActor===message.actor&&value.conversationKey===protocolConversationKey(message);}catch{return false;}
+}
+export const matchesScopedProtocolIdentity=matchesScopedBusinessIdentity;
 /** No opaque authority is inferred from numeric QQ privileges or an untrusted object shape. */
-export function resolveGameCommandIdentity(context:{readonly profileOwner?:ScopedBusinessIdentity;readonly user_id?:number},
+export function resolveGameCommandIdentity(context:{readonly profileOwner?:ScopedBusinessIdentity;readonly user_id?:number;readonly protocolMessage?:ProtocolIncomingMessage},
  defaultStore:Store,options:{readonly signal?:AbortSignal;readonly dataRoot?:string}={}):GameCommandIdentity|undefined {
   if(context.profileOwner!==undefined){
-    if(!isScopedBusinessIdentity(context.profileOwner)||!context.profileOwner.current())throw invalid();
+    if(!isScopedBusinessIdentity(context.profileOwner)||!context.profileOwner.current()||(context.protocolMessage!==undefined&&!matchesScopedBusinessIdentity(context.profileOwner,context.protocolMessage)))throw invalid();
     return context.profileOwner;
   }
   const user=context.user_id;if(!Number.isSafeInteger(user)||!user||user<1)return;

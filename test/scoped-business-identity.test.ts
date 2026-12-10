@@ -3,7 +3,7 @@ import {mkdtemp,mkdir,readFile,readdir,rm} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {createProfileStore} from "../packages/account/index.ts";
-import {issueScopedBusinessIdentity,resolveGameCommandIdentity,isScopedBusinessIdentity} from "../lib/scoped-business-identity.ts";
+import {issueScopedBusinessIdentity,resolveGameCommandIdentity,isScopedBusinessIdentity,matchesScopedBusinessIdentity} from "../lib/scoped-business-identity.ts";
 import {createQqBotProfileCommands,qqBotProfilePrincipal} from "../lib/adapters/qqbot-profiles.ts";
 import type {ProtocolIncomingMessage,ProtocolReplyPart} from "../lib/adapters/optional-protocol.ts";
 const principal="a".repeat(64),owner=`qqbot_${principal}`,realm="b".repeat(64);
@@ -16,7 +16,7 @@ test("opaque capabilities are unforgeable and keep storage owner, archive namesp
   const numeric=createProfileStore(join(root,"numeric"));expect(()=>createProfileStore(root,{scopedOwner:"../unsafe"})).toThrow();
   await expect(numeric.openLoginSlot(owner)).rejects.toThrow();
   const store=createProfileStore(join(root,"scoped"),{scopedOwner:owner,current:()=>active});
-  const scope=issueScopedBusinessIdentity({authRevision:"private",principal,conversationKey:"fixture-conversation",realmKey:realm,store,dataRoot:join(root,"scoped"),storageOwnerKey:owner,current:()=>active,signal:c.signal});
+  const scope=issueScopedBusinessIdentity({protocolActor:"fixture",authRevision:"private",principal,conversationKey:"fixture-conversation",realmKey:realm,store,dataRoot:join(root,"scoped"),storageOwnerKey:owner,current:()=>active,signal:c.signal});
   expect(isScopedBusinessIdentity(scope)).toBe(true);expect(isScopedBusinessIdentity({...scope})).toBe(false);
   expect(resolveGameCommandIdentity({profileOwner:scope},numeric)?.owner).toBe(owner);
   expect(resolveGameCommandIdentity({user_id:123},numeric)?.owner).toBe("123");expect(resolveGameCommandIdentity({},numeric)).toBeUndefined();
@@ -49,13 +49,13 @@ test("QQBot resolves confirmed scoped profiles, migrates only private legacy own
   const legacy=createProfileStore(oldPath);await legacy.saveLogin(await legacy.openLoginSlot("1"),login);
   const scope=await h.resolveProfileScope(p,signal);expect(scope).toBeDefined();expect(scope!.owner).toBe(`qqbot_${qqBotProfilePrincipal(p)}`);
   expect((await scope!.store.describe(scope!.owner,1)).loggedIn).toBe(true);expect(await readdir(oldPath)).not.toContain("1.yaml");
-  expect(await h.resolveProfileScope(g,signal)).toBeUndefined();
+  const publicGroup=(await h.resolveProfileScope(g,signal))!;expect(publicGroup.owner).not.toBe(scope!.owner);await expect(publicGroup.store.describe(publicGroup.owner,1)).rejects.toThrow();expect(await h.resolveProfileScope(g,signal,{requireLinked:true})).toBeUndefined();
   const pair=async(target=g)=>{await h(p,"#关联档案",signal,send);const code=out.at(-1)!.match(/[a-f0-9]{32}/u)![0];await h(target,`#关联档案 ${code}`,signal,send);await h(p,`#确认关联 ${code}`,signal,send);await h(p,`#确认关联 ${code}`,signal,send);};
   await pair();const linked=(await h.resolveProfileScope(g,signal))!;expect(linked.owner).toBe(scope!.owner);expect(linked.dataRoot).toBe(scope!.dataRoot);
   const anotherMessage={...p,messageId:"another-message"};expect(await h.resolveProfileScope(anotherMessage,signal)).toBe(scope);
   expect(linked.conversationKey).not.toBe(scope!.conversationKey);
   const anotherGroup={...g,conversation:{...g.conversation,id:"another-group"}};
-  expect((await h.resolveProfileScope(anotherGroup,signal))).toBeUndefined();
+  const publicOther=(await h.resolveProfileScope(anotherGroup,signal))!;expect(publicOther.owner).not.toBe(scope!.owner);await expect(publicOther.store.describe(publicOther.owner,1)).rejects.toThrow();
   await pair(anotherGroup);const secondGroup=(await h.resolveProfileScope(anotherGroup,signal))!;expect(secondGroup).not.toBe(linked);expect(secondGroup.owner).toBe(linked.owner);expect(secondGroup.conversationKey).not.toBe(linked.conversationKey);
   const other=(await h.resolveProfileScope(message("different"),signal))!;expect(other.owner).not.toBe(scope!.owner);expect(other.dataRoot).not.toBe(scope!.dataRoot);
   await h(p,`#解除关联 ${qqBotProfilePrincipal(g)}`,signal,send);expect(linked.signal.aborted).toBe(true);await expect(linked.store.describe(linked.owner,1)).rejects.toThrow();
@@ -72,7 +72,7 @@ test("revocation suppresses an already pending profile read and reflected method
   const store=createProfileStore(root,{scopedOwner:owner,current:()=>active});await store.saveLogin(await store.openLoginSlot(owner),login);
   const ready=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();
   const controlled={...store,describe:async(...args:Parameters<typeof store.describe>)=>{const value=await store.describe(...args);ready.resolve();await release.promise;return value;}};
-  const scope=issueScopedBusinessIdentity({authRevision:"private",principal,conversationKey:"fixture-conversation",realmKey:realm,store:controlled,dataRoot:root,storageOwnerKey:owner,current:()=>active,signal:new AbortController().signal});
+  const scope=issueScopedBusinessIdentity({protocolActor:"fixture",authRevision:"private",principal,conversationKey:"fixture-conversation",realmKey:realm,store:controlled,dataRoot:root,storageOwnerKey:owner,current:()=>active,signal:new AbortController().signal});
   const pending=scope.store.describe(owner,1);await ready.promise;active=false;release.resolve();await expect(pending).rejects.toThrow();
   const reflected=Object.getOwnPropertyDescriptor(scope.store,"describe")!.value as typeof store.describe;
   await expect(reflected(owner,1)).rejects.toThrow();
@@ -108,7 +108,7 @@ test("scoped operator grants come only from issuer policy, are copied immutably,
  const root=await mkdtemp(join(tmpdir(),"lotus-qqbot-scope-permissions-"));const signal=new AbortController().signal;
  const store=createProfileStore(root,{scopedOwner:owner}),permissions:("game-settings"|"host-maintenance")[]=["game-settings"];
  try{
-  const cap=issueScopedBusinessIdentity({authRevision:"private",realmKey:realm,principal,conversationKey:"fixture",store,dataRoot:root,storageOwnerKey:owner,current:()=>true,signal,permissions});
+  const cap=issueScopedBusinessIdentity({protocolActor:"fixture",authRevision:"private",realmKey:realm,principal,conversationKey:"fixture",store,dataRoot:root,storageOwnerKey:owner,current:()=>true,signal,permissions});
   expect(cap.allows("game-settings")).toBe(true);expect(cap.allows("host-maintenance")).toBe(false);permissions.push("host-maintenance");expect(cap.allows("host-maintenance")).toBe(false);
   expect(resolveGameCommandIdentity({user_id:123},store)!.allows("game-settings")).toBe(false);
   expect(()=>resolveGameCommandIdentity({profileOwner:{...cap,allows:()=>true},user_id:123},store)).toThrow();
@@ -121,4 +121,29 @@ test("scoped operator grants come only from issuer policy, are copied immutably,
    grant=false;const revoked=(await h.resolveProfileScope(message(),signal))!;expect(revoked).not.toBe(operator);expect(operator.allows("game-settings")).toBe(false);expect(revoked.allows("game-settings")).toBe(false);
   }finally{await h.close();}
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test("explicit group operator authority does not require or inherit a linked game account",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"lotus-qqbot-unbound-operator-"));const signal=new AbortController().signal;
+ const h=createQqBotProfileCommands({directory:join(root,"profiles"),permissions:m=>m.actor==="operator"?["game-settings"]:[]});
+ try{
+  const group=message("operator",true),cap=(await h.resolveProfileScope(group,signal))!;
+  expect(cap).toBeDefined();expect(cap.allows("game-settings")).toBe(true);expect(cap.principal).toBe(qqBotProfilePrincipal(group));expect(cap.authRevision).toBe("unlinked");
+  await expect(cap.store.describe(cap.owner,1)).rejects.toThrow();
+  const privateCap=(await h.resolveProfileScope(message("operator"),signal))!;expect(privateCap.owner).not.toBe(cap.owner);
+  const ordinary=(await h.resolveProfileScope(message("ordinary",true),signal))!;expect(ordinary.allows("game-settings")).toBe(false);expect(ordinary.owner).not.toBe(cap.owner);await expect(ordinary.store.describe(ordinary.owner,1)).rejects.toThrow();
+  expect(await h.resolveProfileScope({...group,messageId:"second"},signal)).toBe(cap);
+ }finally{await h.close();await rm(root,{recursive:true,force:true});}
+});
+
+test("an authentic capability cannot be replayed by another actor or protocol realm in the same group",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"lotus-qqbot-actor-proof-")),signal=new AbortController().signal;
+ const h=createQqBotProfileCommands({directory:join(root,"profiles"),permissions:()=>["host-maintenance"]});
+ try{
+  const origin=message("operator-one",true),cap=(await h.resolveProfileScope(origin,signal))!;
+  expect(cap.protocolActor).toBe(origin.actor);expect(matchesScopedBusinessIdentity(cap,origin)).toBe(true);
+  for(const other of [{...origin,actor:"operator-two"},{...origin,scope:{...origin.scope,account:"other-app"}},{...origin,conversation:{...origin.conversation,parentId:"other-parent"}}]){
+   expect(matchesScopedBusinessIdentity(cap,other)).toBe(false);expect(()=>resolveGameCommandIdentity({profileOwner:cap,protocolMessage:other},cap.store)).toThrow();
+  }
+ }finally{await h.close();await rm(root,{recursive:true,force:true});}
 });

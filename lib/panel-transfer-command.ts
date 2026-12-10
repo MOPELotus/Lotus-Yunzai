@@ -1,5 +1,4 @@
-import { isScopedBusinessIdentity } from "./scoped-business-identity.ts";
-import { protocolConversationKey } from "./adapters/optional-protocol.ts";
+import { matchesScopedBusinessIdentity } from "./scoped-business-identity.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -75,9 +74,8 @@ export function createPanelTransferCommand(game: Game, signal: AbortSignal, bind
       return $t("lib.panel-transfer-command.text_3ecabfec81", { "name": name });
     }
     if (profileOwner !== undefined) {
-      if (!isScopedBusinessIdentity(profileOwner) || !profileOwner.current() ||
-          context.protocolMessage?.conversation.kind !== "private" ||
-          protocolConversationKey(context.protocolMessage) !== profileOwner.conversationKey) {
+      if (context.protocolMessage?.conversation.kind !== "private" ||
+          !matchesScopedBusinessIdentity(profileOwner,context.protocolMessage)) {
         return $t("lib.panel-transfer-command.text_3ecabfec81", { "name": name });
       }
     } else if (!Number.isSafeInteger(botId) || !botId || botId < 1 || !Number.isSafeInteger(userId) || !userId || userId < 1 ||
