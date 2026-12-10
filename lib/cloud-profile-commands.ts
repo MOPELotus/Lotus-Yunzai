@@ -1,3 +1,6 @@
+import { ensureCommonCheckinSubscription, commonCheckinSubscriptionUnavailable, commonCheckinRegistrationHint } from "./common-checkin-subscription.ts";
+import { accountCommandIdentity, guardAccountCommandModule } from "./account-command-scope.ts";
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -13,8 +16,10 @@ const toggle = /^#(启用|开启|关闭|禁用)云(原神|绝区零)(?:签到)?(
 
 type CloudGame = "genshin" | "zzz";
 interface CloudProfileCommandsOptions {
+  readonly profileScope?: GameCommandIdentity;
+  readonly transport?: Parameters<typeof readCloudGenshinWallet>[1];
   readonly signal: AbortSignal;
-  readonly readProfile: (qq: string, profileId: number) => Promise<{ readonly loggedIn: boolean; readonly revision: string }>;
+  readonly readProfile: (qq: string, profileId: number) => Promise<{ readonly loggedIn: boolean; readonly revision: string; readonly enabled?: boolean }>;
   readonly saveToken: (qq: string, profileId: number, revision: string, game: CloudGame, token: string, signal: AbortSignal) => Promise<unknown>;
   readonly setEnabled: (qq: string, profileId: number, revision: string, game: CloudGame, enabled: boolean) => Promise<unknown>;
   readonly viewProfile: (profileId: number, context: CommandContext) => CommandReply | Promise<CommandReply>;
@@ -31,11 +36,6 @@ function profileId(suffix: string) {
   if ((!suffix || /^[1-9]\d{0,2}$/u.test(suffix)) && id <= MAX_PROFILE_ID) return id;
 }
 
-function userId(context: CommandContext) {
-  const id = context.user_id;
-  if (id !== undefined && Number.isSafeInteger(id) && id > 0) return String(id);
-}
-
 function missing(error: unknown): boolean {
   return error instanceof ProfileError && (error.code === "missing" || error.code === "login-required");
 }
@@ -46,6 +46,7 @@ export function cloudWalletProfile(message: string) {
 }
 
 interface CloudWalletQueryOptions {
+  readonly profileScope?: GameCommandIdentity;
   readonly readDomesticCloud: (qq: string, profileId: number) => Promise<{
     readonly loggedIn: boolean; readonly revision: string; readonly token: string;
   }>;
@@ -55,9 +56,12 @@ interface CloudWalletQueryOptions {
 }
 
 export function createCloudGenshinWalletQuery({
-  readDomesticCloud, readProfile, transport = fetch, readWallet = readCloudGenshinWallet,
+  readDomesticCloud, readProfile, transport = fetch, readWallet = readCloudGenshinWallet, profileScope,
 }: CloudWalletQueryOptions) {
-  return async (user: number, id: number, signal: AbortSignal) => {
+  return async (user: number | string, id: number, signal: AbortSignal) => {
+    if (profileScope ? !isScopedBusinessIdentity(profileScope) || !profileScope.current() || user !== profileScope.owner
+      : typeof user !== "number" || !Number.isSafeInteger(user) || user < 1) return;
+    signal = profileScope ? AbortSignal.any([signal, profileScope.signal]) : signal;
     const qq = String(user);
     if (signal.aborted) return;
     try {
@@ -66,6 +70,7 @@ export function createCloudGenshinWalletQuery({
       if (!current.loggedIn) return $t("lib.cloud-profile-commands.text_62b08191fe", { "id": id });
       if (!current.token) return $t("lib.cloud-profile-commands.text_5073be696b", { "id": id });
       const verifyProfile = async () => {
+        await profileScope?.verify();
         signal.throwIfAborted();
         const latest = await readProfile(qq, id).catch(() => undefined);
         if (!latest?.loggedIn || latest.revision !== current.revision) throw new ProfileError("changed", $t("lib.cloud-profile-commands.text_8a1edc5158"));
@@ -92,8 +97,9 @@ export function createCloudGenshinWalletQuery({
 }
 
 export function cloudProfileCommands({
-  signal, readProfile, saveToken, setEnabled, viewProfile, readWallet = readCloudGenshinWallet, readZzzWallet = readCloudZzzWallet,
+  signal, readProfile, saveToken, setEnabled, viewProfile, readWallet = readCloudGenshinWallet, readZzzWallet = readCloudZzzWallet, profileScope, transport = fetch,
 }: CloudProfileCommandsOptions): CommandModule {
+  signal = profileScope ? AbortSignal.any([signal, profileScope.signal]) : signal;
   async function bindToken(message: string, context: MessageFallbackContext) {
     if (context.message_type !== "private") return $t("lib.cloud-profile-commands.text_b8b7673a92");
     const match = binding.exec(message);
@@ -103,8 +109,9 @@ export function cloudProfileCommands({
     const name = $t("lib.cloud-profile-commands.text_d020f268cb", { "label": label });
     const id = profileId(suffix!);
     if (id === undefined) return $t("lib.cloud-profile-commands.text_3dd62228d2");
-    const session = context.privateCredentialSignal;
-    const qq = userId(context);
+    const identity = accountCommandIdentity(context, profileScope);
+    const session = identity?.signal;
+    const qq = identity?.owner;
     if (!session || session.aborted || !qq) return $t("lib.cloud-profile-commands.text_b4fd89d4a0", { "name": name });
 
     const scoped = AbortSignal.any([signal, session]);
@@ -114,6 +121,7 @@ export function cloudProfileCommands({
       const current = await readProfile(qq, id);
       if (!current.loggedIn) return $t("lib.cloud-profile-commands.text_62b08191fe", { "id": id });
       const verifyProfile = async () => {
+        await identity!.verify();
         scoped.throwIfAborted();
         const next = await readProfile(qq, id).catch(() => undefined);
         if (!next?.loggedIn || next.revision !== current.revision) throw new ProfileError("changed", $t("lib.cloud-profile-commands.text_8a1edc5158"));
@@ -122,10 +130,13 @@ export function cloudProfileCommands({
 
       await verifyProfile();
       const read = game === "genshin" ? readWallet : readZzzWallet;
-      await read(token, fetch, { signal: scoped, verifyProfile });
+      await read(token, transport, { signal: scoped, verifyProfile });
       await verifyProfile();
+      if (!await ensureCommonCheckinSubscription(context)) return commonCheckinSubscriptionUnavailable;
+      await identity!.verify();
       await saveToken(qq, id, current.revision, game, token, scoped);
       saved = true;
+      if (profileScope && current.enabled === false && !scoped.aborted) await context.reply?.(commonCheckinRegistrationHint);
       if (!scoped.aborted) {
         const { message: _message, raw_message: _raw, normalizedMessage: _normalized, ...profileContext } = context;
         return await viewProfile(id, profileContext);
@@ -141,7 +152,7 @@ export function cloudProfileCommands({
     }
   }
 
-  return {
+  return guardAccountCommandModule({
     name: "@lotus-yunzai/cloud-profile", commands: {},
     async fallback(_message, context) {
       if (signal.aborted) return;
@@ -152,15 +163,20 @@ export function cloudProfileCommands({
       const [, action, label, suffix] = match;
       const id = profileId(suffix!);
       if (id === undefined) return $t("lib.cloud-profile-commands.text_3dd62228d2");
-      const qq = userId(context);
+      const identity = accountCommandIdentity(context, profileScope);
+      const qq = identity?.owner;
       if (!qq || context.message_type === "terminal") return $t("lib.cloud-profile-commands.text_0bde32a470");
       let saved = false;
       try {
         const current = await readProfile(qq, id);
         if (signal.aborted) return;
         if (!current.loggedIn) return $t("lib.cloud-profile-commands.text_62b08191fe", { "id": id });
-        await setEnabled(qq, id, current.revision, label === "原神" ? "genshin" : "zzz", action === "启用" || action === "开启");
+        const enabled = action === "启用" || action === "开启";
+        if (enabled && !await ensureCommonCheckinSubscription(context)) return commonCheckinSubscriptionUnavailable;
+        await identity!.verify();
+        await setEnabled(qq, id, current.revision, label === "原神" ? "genshin" : "zzz", enabled);
         saved = true;
+        if (profileScope && enabled && current.enabled === false && !signal.aborted) await context.reply?.(commonCheckinRegistrationHint);
         if (!signal.aborted) return await viewProfile(id, context);
       } catch (error) {
         if (signal.aborted) return;
@@ -170,5 +186,5 @@ export function cloudProfileCommands({
         return $t("lib.cloud-profile-commands.text_1bb7e909b2");
       }
     },
-  };
+  }, profileScope);
 }

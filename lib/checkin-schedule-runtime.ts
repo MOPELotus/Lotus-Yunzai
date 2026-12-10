@@ -57,9 +57,10 @@ function dailySecond(rule: string) {
 }
 
 export function createCheckinScheduleRuntime({
-  store, config: initial, listProfiles, signal, runProfile, onComplete, onNotice, noticeReady, now = Date.now, startupCatchUpDelayMs = 60_000,
+  store, config: initial, listProfiles, signal, scopedOwner, runProfile, onComplete, onNotice, noticeReady, now = Date.now, startupCatchUpDelayMs = 60_000,
 }: Runner & {
   readonly store: Store;
+  readonly scopedOwner?: string;
   readonly config: CheckinScheduleConfig;
   readonly listProfiles: () => Promise<readonly CheckinScheduleProfile[]>;
   readonly signal: AbortSignal;
@@ -107,8 +108,8 @@ export function createCheckinScheduleRuntime({
     const saved = await store.update(tomorrow, previous => {
       if (!canRun(snapshot, force) || checkinScheduleClock(now()).tomorrow !== tomorrow ||
           (previous && purpose === "catch-up")) return { result: undefined };
-      const plan = previous && !force ? reconcileCheckinSchedulePlan(previous, { now: at, profiles, config: snapshot }) :
-        generateCheckinSchedulePlan({ date: tomorrow, now: at, profiles, config: snapshot });
+      const plan = previous && !force ? reconcileCheckinSchedulePlan(previous, { now: at, profiles, config: snapshot, scopedOwner }) :
+        generateCheckinSchedulePlan({ date: tomorrow, now: at, profiles, config: snapshot, scopedOwner });
       return { plan, result: plan };
     });
     if (!saved) return;
@@ -155,7 +156,7 @@ export function createCheckinScheduleRuntime({
       if (communityRetriesOnly && !await store.read(date)) return;
       const profiles = await listProfiles();
       if (!canRun(snapshot) || (!profiles.some(profile => profile.enabled) && !await store.read(date))) return;
-      const scheduler = createCheckinScheduler({ store, config: snapshot, listProfiles: async () => profiles, runProfile, onComplete, now });
+      const scheduler = createCheckinScheduler({ store, scopedOwner, config: snapshot, listProfiles: async () => profiles, runProfile, onComplete, now });
       return scheduler.tick(signal, { communityRetriesOnly });
     })().catch(() => {
       if (canRun(snapshot)) console.warn($t("lib.checkin-schedule-runtime.text_53c1cf0701"));
@@ -194,6 +195,8 @@ export function createCheckinScheduleRuntime({
       if (started && !stopped && !signal.aborted && rule !== (normalizeCron(config.plan_generate_cron) ?? planCron)) schedulePlan();
     },
     runDue: trigger,
+    /** The host durable clock owns scheduling; this does not install jobs or timers. */
+    runPlanCatchUp: catchUp,
     generateTomorrow() {
       const snapshot = config;
       const at = now();
@@ -233,7 +236,7 @@ export function createCheckinScheduleRuntime({
       for (const day of [date, tomorrow]) {
         const updated = await store.update(day, plan => {
           if (!plan || !canRun(snapshot)) return { result: undefined };
-          const result = addLateCheckinScheduleProfile(plan, profile, { config: snapshot, now: at });
+          const result = addLateCheckinScheduleProfile(plan, profile, { config: snapshot, now: at, scopedOwner });
           const changed = result.plan ?? plan;
           return { plan: changed, result: "entry" in result ? { ...changed, entries: [result.entry] } : undefined };
         });
@@ -258,7 +261,7 @@ export function createCheckinScheduleRuntime({
         if (canRun(snapshot)) {
           for (const profile of profiles) {
             if (profile.qq === qq && profile.enabled) {
-              const result = addLateCheckinScheduleProfile(plan, profile, { config: snapshot, now: at });
+              const result = addLateCheckinScheduleProfile(plan, profile, { config: snapshot, now: at, scopedOwner });
               plan = result.plan ?? plan;
               if ("entry" in result) added.push(result.entry);
             }
@@ -280,7 +283,7 @@ export function createCheckinScheduleRuntime({
       for (const day of [date, tomorrow]) {
         if (!canRun(snapshot) || !await store.read(day)) continue;
         await store.update(day, current => ({
-          plan: current && canRun(snapshot) ? reconcileCheckinSchedulePlan(current, { config: snapshot, now: at, profiles }) : undefined,
+          plan: current && canRun(snapshot) ? reconcileCheckinSchedulePlan(current, { config: snapshot, now: at, profiles, scopedOwner }) : undefined,
           result: undefined,
         }));
       }

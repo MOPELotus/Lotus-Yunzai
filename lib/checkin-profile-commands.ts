@@ -4,6 +4,8 @@ const $t = createTextTranslator("core", messageCatalog.messages);
 import { createProfileStore, MAX_PROFILE_ID, ProfileError,
   type ProfileCheckinSettingsChange } from "@lotus-yunzai/account";
 import type { CommandContext, CommandModule, CommandReply, MessageFallbackContext } from "./commands.ts";
+import { ensureCommonCheckinSubscription, commonCheckinSubscriptionUnavailable, commonCheckinRegistrationHint } from "./common-checkin-subscription.ts";
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import { isCheckinCommandOwner } from "./command-permissions.ts";
 
 const toggle = /^#(启用|开启|关闭|禁用)((?:原神|星铁|崩铁|绝区零|绝|未定事件簿|未定|崩坏3|崩三|崩坏2|崩二|因缘精灵|星布谷地)(?:游戏)?|全部游戏)签到([1-9]\d{0,2})?$/u;
@@ -80,16 +82,21 @@ function matchSettings(message: string, groupId: number | undefined) {
 }
 
 export function checkinProfileCommands(directory: string | undefined, signal: AbortSignal, {
-  reconcilePlans, viewProfile,
+  reconcilePlans, viewProfile, profiles:providedProfiles, profileScope,
 }: {
+  readonly profiles?: ReturnType<typeof createProfileStore>;
+  readonly profileScope?: GameCommandIdentity;
   readonly reconcilePlans: () => Promise<void>;
   readonly viewProfile: (profileId: number, context: CommandContext) => CommandReply | Promise<CommandReply>;
 }): CommandModule {
-  const profiles = createProfileStore(directory);
+  if (profileScope && !isScopedBusinessIdentity(profileScope)) throw new DOMException("profile-scope-invalid", "AbortError");
+  if (profileScope) signal = AbortSignal.any([signal,profileScope.signal]);
+  const profiles = profileScope?.store ?? providedProfiles ?? createProfileStore(directory);
   return {
     name: "@lotus-yunzai/checkin-profile", commands: {},
     async fallback(_message, context) {
-      if (signal.aborted) return;
+      if (signal.aborted || context.isDelegated) return;
+      if (profileScope && (context.profileOwner !== profileScope || !profileScope.current())) return;
       const group = context.group_id;
       const groupId = context.message_type === "group" && group !== undefined && Number.isSafeInteger(group) && group > 0
         ? group : undefined;
@@ -97,15 +104,20 @@ export function checkinProfileCommands(directory: string | undefined, signal: Ab
       if (typeof match === "string" || !match) return match;
       const { id, change } = match;
       if (id > MAX_PROFILE_ID) return $t("lib.checkin-profile-commands.text_3dd62228d2");
-      if (!context.user_id || !Number.isSafeInteger(context.user_id) || context.user_id < 1) return $t("lib.checkin-profile-commands.text_39246a9f12");
-      if (change.type === "schedule" && !isCheckinCommandOwner(context)) return $t("lib.checkin-profile-commands.text_7469e28273");
-      const qq = String(context.user_id);
+      if (!profileScope && (context.profileOwner !== undefined || !context.user_id || !Number.isSafeInteger(context.user_id) || context.user_id < 1)) return $t("lib.checkin-profile-commands.text_39246a9f12");
+      if (change.type === "schedule" && !profileScope && !isCheckinCommandOwner(context)) return $t("lib.checkin-profile-commands.text_7469e28273");
+      if (profileScope && (change.type === "bind-notify-group" || (change.type === "notify-preference" && change.prefer === "group"))) return $t("lib.checkin-profile-commands.text_a2dbb88811");
+      const qq = profileScope?.owner ?? String(context.user_id);
       let saved = false;
       try {
         const current = await profiles.checkinSettings(qq, id);
         if (signal.aborted) return;
+        const enabling = "enabled" in change && change.enabled === true && change.type !== "notify-enabled";
+        if (enabling && !await ensureCommonCheckinSubscription(context)) return commonCheckinSubscriptionUnavailable;
+        await profileScope?.verify();
         const result = await profiles.setProfileCheckinSettings(qq, id, current.revision, change, () => checkinSettingsNickname(context));
         saved = true;
+        if (profileScope && enabling && !current.enabled && !signal.aborted) await context.reply?.(commonCheckinRegistrationHint);
         if (result.changed && change.type === "schedule") await reconcilePlans();
         if (signal.aborted) return;
         return await viewProfile(id, context);

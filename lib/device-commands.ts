@@ -1,10 +1,12 @@
-import { ownOperationSession } from "./own-operation-session.ts";
+import { accountCommandIdentity, accountCommandStore, guardAccountCommandModule } from "./account-command-scope.ts";
+import type { GameCommandIdentity } from "./scoped-business-identity.ts";
+import { ownBusinessOperationSession } from "./own-operation-session.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import { DeviceFingerprintError, requestDeviceFingerprint } from "@lotus-yunzai/hoyo-client";
 import type { HoyoTransport } from "@lotus-yunzai/hoyo-client";
-import { MAX_PROFILE_ID, ProfileError, createProfileStore, parseDeviceBinding, parseAndroidDeviceInfo, type ProfileAccountContext } from "@lotus-yunzai/account";
+import { MAX_PROFILE_ID, ProfileError, parseDeviceBinding, parseAndroidDeviceInfo, type ProfileAccountContext } from "@lotus-yunzai/account";
 import { maxChatFileBytes } from "./chat-files.ts";
 import type { CommandModule, MessageFallbackContext, CommandReply } from "./commands.ts";
 
@@ -59,9 +61,10 @@ interface BindingRequest {
 export function deviceCommands(directory: string | undefined, signal: AbortSignal,
   showProfile: (profileId: number, context: MessageFallbackContext) => Promise<CommandReply> | CommandReply,
   apk?: string | URL,
-  options: { readonly transport?: HoyoTransport } = {},
+  options: { readonly transport?: HoyoTransport; readonly profileScope?: GameCommandIdentity } = {},
 ): CommandModule {
-  const profiles = createProfileStore(directory);
+  signal = options.profileScope ? AbortSignal.any([signal, options.profileScope.signal]) : signal;
+  const profiles = accountCommandStore(directory, options.profileScope);
   const pending = new Map<string, BindingRequest>();
   signal.addEventListener("abort", () => pending.clear(), { once: true });
 
@@ -70,7 +73,7 @@ export function deviceCommands(directory: string | undefined, signal: AbortSigna
     pending.delete(scope);
     request.operation.abort();
   }
-  return {
+  return guardAccountCommandModule({
     name: "@lotus-yunzai/device",
     commands: {},
     async fallback(_message, context) {
@@ -97,7 +100,7 @@ export function deviceCommands(directory: string | undefined, signal: AbortSigna
         ].join("\n");
       }
       if (context.isDelegated || context.privateCredentialSignal?.aborted || context.groupActivitySignal?.aborted) return;
-      const operation = ownOperationSession(context);
+      const operation = accountCommandIdentity(context, options.profileScope) ? ownBusinessOperationSession(context) : undefined;
       if (!operation) {
         if (message_type === "private" && user_id && self_id && !context.isDelegated && !context.privateCredentialSignal) {
           return opened && !opened[2] ? $t("lib.device-commands.text_534d8303ef") : undefined;
@@ -222,5 +225,5 @@ export function deviceCommands(directory: string | undefined, signal: AbortSigna
         return $t("lib.device-commands.text_8b01dcf8ff", { "profileId": request.profileId });
       }
     },
-  };
+  }, options.profileScope);
 }

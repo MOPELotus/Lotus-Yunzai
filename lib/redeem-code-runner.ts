@@ -2,9 +2,9 @@ import { createTranslator as createTextTranslator } from "../packages/i18n/index
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, renameSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { mkdir, open, rename, rm } from "node:fs/promises";
+import { mkdir, open, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { HoyoRequestError } from "@lotus-yunzai/hoyo-client";
 import { lockFile } from "./file-lock.ts";
@@ -48,7 +48,12 @@ export interface PreviewRoleAccess extends PreviewBinding {
   readonly notify?: (reply: string, signal?: AbortSignal) => Promise<unknown>;
 }
 
-interface Options {
+export interface RedeemLedgerScope {
+  readonly current?: () => boolean;
+  readonly signal?: AbortSignal;
+}
+
+interface Options extends RedeemLedgerScope {
   readonly journal: string;
   readonly legacyJournal?: string | readonly string[];
   readonly lookup: (game: PreviewGame, signal?: AbortSignal) => Promise<unknown>;
@@ -133,9 +138,14 @@ function legacyBatchKey(accountId: string, game: PreviewGame, version: string, u
 
 const createdJournal = "__lotusPreviewJournalVersion";
 
-function createJournal(file: string, legacy: readonly string[], requireExisting: boolean) {
+function createJournal(file: string, legacy: readonly string[], requireExisting: boolean, scope: RedeemLedgerScope = {}) {
+  const verifyScope = () => {
+    scope.signal?.throwIfAborted();
+    if (scope.current && !scope.current()) throw new DOMException("redeem-ledger-scope-revoked", "AbortError");
+  };
   const directory = dirname(file);
   async function read(inputPath: string): Promise<Journal | undefined> {
+    verifyScope();
     try {
       const input = await open(inputPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       try {
@@ -144,6 +154,7 @@ function createJournal(file: string, legacy: readonly string[], requireExisting:
         if (!data || Object.keys(data).some(key => key !== createdJournal && !/^[a-f0-9]{64}$/u.test(key))) {
           throw new Error($t("lib.redeem-code-runner.text_d4280690a0"));
         }
+        verifyScope();
         return data;
       } finally { await input.close(); }
     } catch (error) {
@@ -167,10 +178,13 @@ function createJournal(file: string, legacy: readonly string[], requireExisting:
   }
 
   async function edit(change: (data: Journal, source: Awaited<ReturnType<typeof sources>>) => boolean) {
+    verifyScope();
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const lock = await lockFile(join(directory, `.${basename(file)}.sqlite`), $t("lib.redeem-code-runner.text_86d53e605e"));
     try {
+      verifyScope();
       const source = await sources();
+      verifyScope();
       const data = source.primary ?? { [createdJournal]: 1 };
       if (!change(data, source)) return false;
       const temporary = join(directory, `.${basename(file)}.${randomUUID()}.tmp`);
@@ -180,7 +194,9 @@ function createJournal(file: string, legacy: readonly string[], requireExisting:
           await stage.writeFile(JSON.stringify(data));
           await stage.sync();
         } finally { await stage.close(); }
-        await rename(temporary, file);
+        verifyScope();
+        // Publish synchronously so revocation cannot run between the last check and atomic rename.
+        renameSync(temporary, file);
         const anchor = await open(directory, constants.O_DIRECTORY);
         try { await anchor.sync(); } finally { await anchor.close(); }
       } finally { await rm(temporary, { force: true }); }
@@ -232,8 +248,8 @@ function createJournal(file: string, legacy: readonly string[], requireExisting:
   };
 }
 
-export function createManualRedeemLedger(file: string) {
-  const store = createJournal(resolve(file), [], false);
+export function createManualRedeemLedger(file: string, scope: RedeemLedgerScope = {}) {
+  const store = createJournal(resolve(file), [], false, scope);
   return {
     async claim(verifiedAccount: string, game: PreviewGame | "planet", role: PreviewRole, code: string) {
       const key = createHash("sha256").update(JSON.stringify([verifiedAccount, game, role.region, role.uid, code.toLowerCase()])).digest("hex");
@@ -246,11 +262,11 @@ export function createManualRedeemLedger(file: string) {
 }
 
 export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, listProfiles, readBinding, readRoles, notify, now = Date.now, wait = (milliseconds, signal) => delay(milliseconds, undefined, { signal }),
-  requireExistingJournal = false }: Options) {
+  requireExistingJournal = false, current, signal: scopeSignal }: Options) {
   const journalPath = resolve(journal);
   const historicalPaths = new Set((typeof legacyJournal === "string" ? [legacyJournal] : legacyJournal ?? []).map(path => resolve(path)));
   historicalPaths.delete(journalPath);
-  const store = createJournal(journalPath, [...historicalPaths], requireExistingJournal);
+  const store = createJournal(journalPath, [...historicalPaths], requireExistingJournal, { current, signal: scopeSignal });
   const nextLookup = new Map<PreviewGame, number>();
   const cooldown = new Map<string, number>();
   let running: Promise<void> | undefined;

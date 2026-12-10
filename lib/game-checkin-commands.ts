@@ -15,6 +15,7 @@ import { runGameCheckinSequence, type CheckinSequence, type GameCheckinResult } 
 import { legacyGameWriteKey, type CheckinScheduleGame } from "./checkin-schedule-plan.ts";
 import type { createCheckinScheduleStore } from "./checkin-schedule-store.ts";
 import { CheckinScheduleWriteError, withManualCheckinJournals, type CheckinRetryTargets, type CheckinScheduledRunContext } from "./checkin-scheduler.ts";
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import { segment, type MessageReply } from "./messages.ts";
 
 const manual = /^#(?:测试签到|开始签到|手动签到|补签)([1-9]\d{0,2})?$/u;
@@ -141,8 +142,10 @@ function outcome(rows: readonly GameCheckinResult[], officialClient = $t("lib.ga
 }
 
 export function gameCheckinCommands(directory: string | undefined, lifecycleSignal: AbortSignal,
-  { makeClient = createProfileHoyoClient, transport, renderReceipt = renderCheckinReceiptCard, manualRelay, audit, scheduleStore, prepareDevice,
+  { profiles: providedProfiles, profileScope, makeClient = createProfileHoyoClient, transport, renderReceipt = renderCheckinReceiptCard, manualRelay, audit, scheduleStore, prepareDevice,
     waitForReadRetry = (milliseconds, signal) => setTimeout(milliseconds, undefined, { signal }) }: {
+    readonly profiles?: ReturnType<typeof createProfileStore>;
+    readonly profileScope?: GameCommandIdentity;
     readonly makeClient?: typeof createProfileHoyoClient;
     readonly transport?: Parameters<typeof createProfileHoyoClient>[1];
     readonly renderReceipt?: typeof renderCheckinReceiptCard;
@@ -152,7 +155,16 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
     readonly prepareDevice?: (qq: string, profileId: number) => Promise<unknown>;
     readonly waitForReadRetry?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   } = {}) {
-  const profiles = createProfileStore(directory);
+  if (profileScope && (!isScopedBusinessIdentity(profileScope) || !profileScope.current())) throw new DOMException("profile-scope-invalid", "AbortError");
+  if (profileScope) lifecycleSignal = AbortSignal.any([lifecycleSignal, profileScope.signal]);
+  const profiles = profileScope?.store ?? providedProfiles ?? createProfileStore(directory);
+  const verifyOwner = async (qq: string) => {
+    lifecycleSignal.throwIfAborted();
+    if (profileScope) {
+      await profileScope.verify();
+      if (qq !== profileScope.owner) throw new DOMException("profile-scope-owner-invalid", "AbortError");
+    }
+  };
   const client = makeClient(profiles, transport);
   const active = new Set<string>();
   const batchUsers = new Set<string>();
@@ -186,7 +198,8 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
       const detail: CheckinReceiptCardModel["detail"] = notes.length
         ? { title: $t("lib.game-checkin-commands.text_28384d7afd"), message: [notes.join("\n").slice(0, 180), cloud].filter(Boolean).join("\n") }
         : extras ? { title: points ? $t("lib.game-checkin-commands.text_3f1ac515d8") : cloudHasZzz ? $t("lib.game-checkin-commands.text_0e1f644c82") : $t("lib.game-checkin-commands.text_8d17468984"), message: extras } : undefined;
-      const { png } = await renderReceipt({ displayName: settings.displayName, profileId, rows, detail },
+      const { png } = await renderReceipt({ displayName: profileScope && settings.displayName.includes(profileScope.owner)
+        ? $t("lib.game-checkin-commands.qqbot-display-name") : settings.displayName, profileId, rows, detail },
         { resourceDirectory: Bun.env.LOTUS_PASSPORT_QR_RESOURCES?.trim() || undefined });
       if (png.byteLength && png.byteLength <= 16 * 1024 * 1024) return segment.image(png);
     } catch {
@@ -290,8 +303,10 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
     readonly communityAccountKey?: string;
     readonly manualTarget?: ManualTarget;
   }): Promise<CheckinRun> {
-    const { signal } = input;
+    const signal = AbortSignal.any([lifecycleSignal, input.signal]);
+    input = { ...input, signal };
     if (signal.aborted) return { status: "busy" };
+    await verifyOwner(qq);
     input.verifyDay?.();
     const counts: Partial<Record<CheckinCount, number>> = {};
     const auditResult = async (stage: CheckinAuditEntry["stage"], ok: boolean) => {
@@ -341,6 +356,7 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
       }
       async function verifyCurrent() {
         verifyDay();
+        await verifyOwner(qq);
         await input.verifySession?.();
         const current = await profiles.checkinAccountContext(qq, profileId).catch(() => undefined);
         verifyDay();
@@ -816,6 +832,8 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
 
   async function runManual(qq: string, profileId: number, input: Pick<Parameters<typeof runProfile>[2],
     "signal" | "verifySession" | "announceStart" | "notify" | "textOnly" | "manualTarget">): Promise<CheckinRun> {
+    await verifyOwner(qq);
+    input = { ...input, signal: AbortSignal.any([lifecycleSignal, input.signal]) };
     if (!scheduleStore) return completedRun("precheck", false, $t("lib.game-checkin-commands.text_d3fff0e390"));
     try {
       const run = await withManualCheckinJournals(scheduleStore, qq, profileId, input.signal,
@@ -831,13 +849,16 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
     name: "@lotus-yunzai/checkin", commands: {},
     async fallback(_message, context) {
       if (context.normalizedMessage !== "#全部签到" && !manual.test(context.normalizedMessage)) return;
-      if (lifecycleSignal.aborted) return;
-      if (!context.user_id || !Number.isSafeInteger(context.user_id) || context.user_id < 1) return $t("lib.game-checkin-commands.text_299c3dbb1f");
+      if (lifecycleSignal.aborted || context.isDelegated) return;
+      const owner = context.profileOwner;
+      if (profileScope ? !isScopedBusinessIdentity(owner) || owner.owner !== profileScope.owner || owner.realmKey !== profileScope.realmKey || !owner.current()
+        : owner !== undefined || !context.user_id || !Number.isSafeInteger(context.user_id) || context.user_id < 1) return $t("lib.game-checkin-commands.text_299c3dbb1f");
+      const actor = profileScope ? profileScope.owner : String(context.user_id);
       const connection = context.privateCredentialSignal;
-      const signal = connection ? AbortSignal.any([lifecycleSignal, connection]) : lifecycleSignal;
+      const signal = AbortSignal.any([lifecycleSignal, ...(connection ? [connection] : []), ...(owner ? [owner.signal] : [])]);
       if (signal.aborted) return;
       if (context.normalizedMessage === "#全部签到") {
-        const qq = String(context.user_id);
+        const qq = actor;
         if (batchUsers.has(qq)) return $t("lib.game-checkin-commands.text_3a56a978d2");
         batchUsers.add(qq);
         try {
@@ -886,7 +907,7 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
       if (!match || lifecycleSignal.aborted) return;
       const profileId = Number(match[1] ?? 1);
       if (profileId > MAX_PROFILE_ID) return $t("lib.game-checkin-commands.text_3dd62228d2");
-      const result = await runManual(String(context.user_id), profileId, {
+      const result = await runManual(actor, profileId, {
         signal,
         announceStart: () => context.reply($t("lib.game-checkin-commands.text_df8610f26e", { "profileId": profileId })),
         notify: context.message_type === "private" ? message => context.reply(message) : undefined,

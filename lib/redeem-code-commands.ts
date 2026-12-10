@@ -1,3 +1,4 @@
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -31,10 +32,13 @@ export function isPreviewRedeemSetting(message: string) {
 }
 
 interface AutoRedeemCommands {
+  readonly profileScope?: GameCommandIdentity;
   readonly profiles: Pick<ReturnType<typeof createProfileStore>, "previewRedeemSettings" | "setPreviewRedeemSettings">;
   readonly signal: AbortSignal;
   readonly canRegister: (context: CommandContext) => boolean;
   readonly hasHistory: () => Promise<boolean>;
+  readonly beforeEnable?: (context: CommandContext) => Promise<boolean>;
+  readonly afterConfigure?: (context: CommandContext) => Promise<void>;
 }
 
 export function redeemCodeCommands(options: RedeemPreviewOptions = {},
@@ -97,10 +101,13 @@ export function redeemCodeCommands(options: RedeemPreviewOptions = {},
   async function configure(setting: RedeemSetting, context: CommandContext, auto: AutoRedeemCommands) {
     const { id, enabled, game } = setting;
     if (id > MAX_PROFILE_ID) return $t("lib.redeem-code-commands.text_3dd62228d2");
-    if (!context.privateCredentialSignal || context.isDelegated || context.message_type === "terminal" || !context.user_id ||
-        !Number.isSafeInteger(context.user_id) || context.user_id < 1) return $t("lib.redeem-code-commands.text_48d0113bae");
-    const qq = String(context.user_id);
-    const signal = AbortSignal.any([auto.signal, context.privateCredentialSignal]);
+    const opaque = context.profileOwner;
+    const scoped = opaque !== undefined && isScopedBusinessIdentity(opaque) && opaque.current() && auto.profileScope === opaque && auto.profiles === opaque.store;
+    if (context.isDelegated || context.message_type === "terminal" || (opaque !== undefined || auto.profileScope !== undefined
+      ? !scoped : !context.privateCredentialSignal || !context.user_id || !Number.isSafeInteger(context.user_id) || context.user_id < 1))
+      return $t("lib.redeem-code-commands.text_48d0113bae");
+    const qq = scoped ? opaque.owner : String(context.user_id);
+    const signal = AbortSignal.any([auto.signal, scoped ? opaque.signal : context.privateCredentialSignal!]);
     if (signal.aborted) return;
     try {
       const previous = await auto.profiles.previewRedeemSettings(qq, id);
@@ -122,9 +129,12 @@ export function redeemCodeCommands(options: RedeemPreviewOptions = {},
         else games = enabled ? [...new Set([...games, game])] : games.filter(value => value !== game);
         masterEnabled = enabled || previous.enabled && (games.length > 0 || planet);
       }
+      if (enabled && auto.beforeEnable && !await auto.beforeEnable(context)) return $t("lib.redeem-code-commands.text_933a5a70a9");
+      await verifyRegistration();
       const update = await auto.profiles.setPreviewRedeemSettings(qq, id, previous.revision, masterEnabled,
         games, signal, verifyRegistration, enabled ? { enroll: true, planet } : game ? { planet } : undefined);
       if (signal.aborted) return;
+      await auto.afterConfigure?.(context);
       if (!enabled && !game) return $t("lib.redeem-code-commands.text_27f809d59d", { "id": id });
       const saved = await auto.profiles.previewRedeemSettings(qq, id);
       if (saved.revision !== update.revision) return $t("lib.redeem-code-commands.text_8ddd81a278");

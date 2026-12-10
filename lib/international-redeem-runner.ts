@@ -11,14 +11,14 @@ const labels:Record<Game,string>={gs:$t('lib.redeem-code-runner.text_d1597c51ed'
 type Profiles=Pick<ReturnType<typeof createProfileStore>,'listPreviewRedeemProfiles'|'internationalRedeemContext'|'previewRedeemSettings'>;
 
 export function createInternationalRedeemRunner(profiles:Profiles,transport:HoyoTransport,options:{
- readonly journal:string;readonly signal:AbortSignal;
+ readonly journal:string;readonly signal:AbortSignal;readonly current?:()=>boolean;
  readonly codes?:(game:Game,signal:AbortSignal)=>Promise<readonly string[]>;
  readonly notify:(profile:PreviewProfile,reply:string,signal:AbortSignal,verify:()=>Promise<void>)=>Promise<unknown>;
  readonly warn?:(game:Game)=>void;
  readonly wait?:(ms:number,signal:AbortSignal)=>Promise<void>;
  readonly now?:()=>number;
 }){
- const ledger=createManualRedeemLedger(options.journal),blocked=new Map<string,{revision:string;until:number}>();
+ const ledger=createManualRedeemLedger(options.journal,{current:options.current,signal:options.signal}),blocked=new Map<string,{revision:string;until:number}>();
  const now=options.now??Date.now,wait=options.wait??((ms:number,signal:AbortSignal)=>delay(ms,undefined,{signal}));
  let running:Promise<void>|undefined;
  async function scan(){

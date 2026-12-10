@@ -1,6 +1,8 @@
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
+import { isAbsolute, relative, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { MAX_PROFILE_ID, profileCookieAccountId, type createProfileStore, type Game, type GameCommandProfiles } from "@lotus-yunzai/account";
 import { createRoleJsonArchive, type AcquireRoleArchiveLock } from "@lotus-yunzai/storage";
@@ -12,7 +14,7 @@ export function gameProfileAccountFingerprint(qq: string, game: Game, accountId:
   return createHash("sha256").update(`lotus-default-profile:\0${qq}\0${game}\0${accountId}`).digest("hex");
 }
 type Profiles = Pick<ReturnType<typeof createProfileStore>, "requestSelectedContext">;
-type Scope = { readonly user: number; readonly signal: AbortSignal; readonly isCurrent: () => boolean };
+type Scope = { readonly user: number | string; readonly signal: AbortSignal; readonly isCurrent: () => boolean };
 type Default = { readonly profileId: number; readonly account: string };
 type Defaults = Partial<Record<Game, Default>>;
 
@@ -29,9 +31,16 @@ function decode(value: unknown): Defaults {
   return defaults;
 }
 
-export function createGameProfileDefaults(directory: string, profiles: Profiles, lockFile: AcquireRoleArchiveLock) {
+export function createGameProfileDefaults(directory: string, profiles: Profiles, lockFile: AcquireRoleArchiveLock,
+  { profileScope }: { readonly profileScope?: GameCommandIdentity } = {}) {
+  if (profileScope && (!isScopedBusinessIdentity(profileScope) || !profileScope.current())) throw new DOMException("profile-scope-invalid", "AbortError");
+  if (profileScope) {
+    const path = relative(profileScope.dataRoot!, resolve(directory));
+    if (path === ".." || path.startsWith("../") || isAbsolute(path)) throw new TypeError("profile-defaults-scope-path-invalid");
+  }
   const saved = createRoleJsonArchive(directory, lockFile, {
     subject: $t("lib.game-profile-defaults.text_5dae846e28"), lockSuffix: "game-profile-defaults", maxBytes: 2048, rejectNull: true,
+    ...(profileScope && { scopedOwner: { owner: profileScope.owner, current: profileScope.current, signal: profileScope.signal } }),
   });
   async function readBinding(qq: string, id: number, game: Game) {
     const source = await profiles.requestSelectedContext(qq, id, game).catch(() => undefined);
@@ -53,7 +62,8 @@ export function createGameProfileDefaults(directory: string, profiles: Profiles,
       return active;
     },
     async select(game: Game, profileId: number, uid: string, revision: string, scope: Scope) {
-      const active = () => !scope.signal.aborted && scope.isCurrent();
+      const active = () => !scope.signal.aborted && scope.isCurrent() &&
+        (profileScope ? String(scope.user) === profileScope.owner && profileScope.current() : typeof scope.user === "number" && Number.isSafeInteger(scope.user) && scope.user > 0);
       const qq = String(scope.user);
       if (!active()) return false;
       const current = await readBinding(qq, profileId, game);

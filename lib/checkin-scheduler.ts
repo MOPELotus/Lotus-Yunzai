@@ -54,6 +54,7 @@ interface CheckinRetryAttempt extends CheckinRetryTargets {
 }
 
 interface SchedulerOptions {
+  readonly scopedOwner?: string;
   readonly store: Pick<ReturnType<typeof createCheckinScheduleStore>, "update" | "withExecutionLock">;
   readonly config: CheckinScheduleConfig;
   readonly listProfiles: (signal: AbortSignal) => Promise<readonly CheckinScheduleProfile[]>;
@@ -182,7 +183,7 @@ export async function withManualCheckinJournals<Result>(
   });
 }
 
-export function createCheckinScheduler({ store, config, listProfiles, runProfile, onComplete, now = Date.now, random }: SchedulerOptions) {
+export function createCheckinScheduler({ store, config, listProfiles, runProfile, onComplete, now = Date.now, random, scopedOwner }: SchedulerOptions) {
   async function tick(shutdown?: AbortSignal, { communityRetriesOnly = false } = {}): Promise<TickResult> {
     const started = now();
     const clock = checkinScheduleClock(started);
@@ -219,8 +220,8 @@ export function createCheckinScheduler({ store, config, listProfiles, runProfile
           const observed = now();
           const valid = previous && { ...previous, entries: previous.entries.map(clearRunning) };
           const plan = valid
-            ? reconcileCheckinSchedulePlan(valid, { config, profiles, now: observed })
-            : generateCheckinSchedulePlan({ config, profiles, now: observed, date, random });
+            ? reconcileCheckinSchedulePlan(valid, { config, profiles, now: observed, scopedOwner })
+            : generateCheckinSchedulePlan({ config, profiles, now: observed, date, random, scopedOwner });
           return { plan, result: plan };
         });
         for (const pending of planned?.entries ?? []) {

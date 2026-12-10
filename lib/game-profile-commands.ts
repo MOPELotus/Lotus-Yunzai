@@ -1,6 +1,7 @@
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 import { MAX_PROFILE_ID, ProfileError, type createProfileStore, type Game } from "@lotus-yunzai/account";
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import type { createGameProfileDefaults } from "./game-profile-defaults.ts";
 
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -13,7 +14,7 @@ const entry = /^(?:#(原神|星铁|绝区零)?|([*＊%％]))(当前档案|档案
 type Command = { readonly kind: "current" | "list"; readonly game?: Game }
   | { readonly kind: "switch"; readonly game: Game; readonly profileId: number }
   | { readonly kind: "invalid"; readonly game: Game };
-type Scope = { readonly user: number; readonly signal: AbortSignal; readonly isCurrent: () => boolean; readonly isDelegated?: boolean };
+type Scope = { readonly user: number | string; readonly signal: AbortSignal; readonly isCurrent: () => boolean; readonly isDelegated?: boolean };
 type Profiles = Pick<ReturnType<typeof createProfileStore>, "listIds" | "describe" | "requestSelectedContext">;
 type Defaults = Pick<ReturnType<typeof createGameProfileDefaults>, "read" | "select">;
 
@@ -31,9 +32,12 @@ export function matchGameProfileCommand(message: string): Command | undefined {
 }
 
 /** Only explicit switching writes the per-game profile preference; listing is read-only. */
-export function createGameProfileCommands(profiles: Profiles, defaults: Defaults) {
+export function createGameProfileCommands(profiles: Profiles, defaults: Defaults,
+  { profileScope }: { readonly profileScope?: GameCommandIdentity } = {}) {
+  if (profileScope && !isScopedBusinessIdentity(profileScope)) throw new DOMException("profile-scope-invalid", "AbortError");
   return async (command: Command, scope: Scope): Promise<string | undefined> => {
-    const active = () => !scope.isDelegated && Number.isSafeInteger(scope.user) && scope.user > 0 &&
+    const active = () => !scope.isDelegated && (profileScope ? String(scope.user) === profileScope.owner && profileScope.current()
+      : typeof scope.user === "number" && Number.isSafeInteger(scope.user) && scope.user > 0) &&
       !scope.signal.aborted && scope.isCurrent();
     if (!active()) return;
     const selectedGames = command.game ? [command.game] : games;

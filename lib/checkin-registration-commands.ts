@@ -5,6 +5,8 @@ import { createProfileStore, MAX_PROFILE_ID, ProfileError } from "@lotus-yunzai/
 import type { CheckinScheduleProfile } from "./checkin-schedule-plan.ts";
 import type { CommandContext, CommandModule, CommandReply } from "./commands.ts";
 import { isCheckinCommandOwner } from "./command-permissions.ts";
+import { ensureCommonCheckinSubscription, commonCheckinSubscriptionUnavailable } from "./common-checkin-subscription.ts";
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import { checkinSettingsNickname } from "./checkin-profile-commands.ts";
 
 const register = /^#注册自动签到([1-9]\d{0,2})?$/u;
@@ -23,8 +25,13 @@ const domesticGames = [
   ["honkai3rd", $t("lib.checkin-registration-commands.text_6d3d8653d7")], ["honkai2", $t("lib.checkin-registration-commands.text_7deeae4b7e")], ["tears_of_themis", $t("lib.checkin-registration-commands.text_a6e4fbed57")],
 ] as const;
 
-export function checkinStatus(directory: string | undefined) {
-  const profiles = createProfileStore(directory);
+type ProfileOptions = { readonly profiles?: ReturnType<typeof createProfileStore>; readonly profileScope?: GameCommandIdentity };
+function profileStore(directory: string | undefined, options: ProfileOptions) {
+  if (options.profileScope && !isScopedBusinessIdentity(options.profileScope)) throw new DOMException("profile-scope-invalid", "AbortError");
+  return options.profileScope?.store ?? options.profiles ?? createProfileStore(directory);
+}
+export function checkinStatus(directory: string | undefined, options: ProfileOptions = {}) {
+  const profiles = profileStore(directory,options);
   return async (qq: string, { isCurrent }: Pick<CheckinSession, "isCurrent">) => {
     let ids: number[];
     if (!isCurrent()) return;
@@ -58,8 +65,8 @@ export function checkinStatus(directory: string | undefined) {
   };
 }
 
-export function checkinUnregistration(directory: string | undefined, reconcilePlans: () => Promise<void>) {
-  const profiles = createProfileStore(directory);
+export function checkinUnregistration(directory: string | undefined, reconcilePlans: () => Promise<void>, options: ProfileOptions = {}) {
+  const profiles = profileStore(directory,options);
   return async (qq: string, { signal, isCurrent }: CheckinSession) => {
     let disabled = 0;
     let failed = 0;
@@ -100,30 +107,36 @@ export function checkinUnregistration(directory: string | undefined, reconcilePl
 }
 
 export function checkinRegistrationCommands(directory: string | undefined, signal: AbortSignal, {
-  canRegister, addRegisteredProfile, viewProfile,
+  canRegister, addRegisteredProfile, viewProfile, profiles:providedProfiles, profileScope,
 }: {
+  readonly profiles?: ReturnType<typeof createProfileStore>;
+  readonly profileScope?: GameCommandIdentity;
   readonly canRegister: (context: CommandContext) => boolean;
   readonly addRegisteredProfile: (profile: CheckinScheduleProfile) => Promise<void>;
   readonly viewProfile: (profileId: number, context: CommandContext) => CommandReply | Promise<CommandReply>;
 }): CommandModule {
-  const profiles = createProfileStore(directory);
+  const profiles = profileStore(directory,{profiles:providedProfiles,profileScope});
+  if (profileScope) signal = AbortSignal.any([signal,profileScope.signal]);
   return {
     name: "@lotus-yunzai/checkin-registration", commands: {},
     async fallback(_message, context) {
       const match = register.exec(context.normalizedMessage);
-      if (!match || signal.aborted) return;
+      if (!match || signal.aborted || context.isDelegated) return;
+      if (profileScope && (context.profileOwner !== profileScope || !profileScope.current())) return;
       const profileId = Number(match[1] ?? 1);
       if (profileId > MAX_PROFILE_ID) return $t("lib.checkin-registration-commands.text_3dd62228d2");
-      if (!context.user_id || !Number.isSafeInteger(context.user_id) || context.user_id < 1) {
+      if (!profileScope && (context.profileOwner !== undefined || !context.user_id || !Number.isSafeInteger(context.user_id) || context.user_id < 1)) {
         return $t("lib.checkin-registration-commands.text_bcfa35434f");
       }
       if (!canRegister({ ...context, isMaster: isCheckinCommandOwner(context) })) return $t("lib.checkin-registration-commands.text_94faea8ae1");
-      const qq = String(context.user_id);
+      const qq = profileScope?.owner ?? String(context.user_id);
       let saved = false;
       try {
         const state = await profiles.checkinSettings(qq, profileId);
         if (!state.loggedIn) return $t("lib.checkin-registration-commands.text_76720712c8", { "profileId": profileId });
         if (signal.aborted) return;
+        if (!await ensureCommonCheckinSubscription(context)) return commonCheckinSubscriptionUnavailable;
+        await profileScope?.verify();
         const updated = await profiles.setCheckinEnabled(qq, profileId, state.revision, true,
           signal, undefined, () => checkinSettingsNickname(context),
           context.message_type === "group" && typeof context.group_id === "number"

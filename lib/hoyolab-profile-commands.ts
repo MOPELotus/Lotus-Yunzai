@@ -1,7 +1,10 @@
+import { ensureCommonCheckinSubscription, commonCheckinSubscriptionUnavailable, commonCheckinRegistrationHint } from "./common-checkin-subscription.ts";
+import { accountCommandIdentity, accountCommandStore, guardAccountCommandModule } from "./account-command-scope.ts";
+import type { GameCommandIdentity } from "./scoped-business-identity.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
-import { createProfileStore, MAX_PROFILE_ID, ProfileError } from "@lotus-yunzai/account";
+import { MAX_PROFILE_ID, ProfileError } from "@lotus-yunzai/account";
 import { randomUUID } from "node:crypto";
 import { createHoYoLabLogin, fetchHoYoLabLoginRoles } from "../packages/hoyo-client/hoyolab-login.ts";
 import { HoyoRequestError, verifyHoYoLabCookie } from "@lotus-yunzai/hoyo-client";
@@ -19,13 +22,15 @@ export function isHoYoLabCookieInput(raw: string): boolean {
 }
 
 export function hoyoLabProfileCommands(directory: string | undefined, signal: AbortSignal, {
-  viewProfile, verifyCookie = verifyHoYoLabCookie, transport = fetch,
+  viewProfile, verifyCookie = verifyHoYoLabCookie, transport = fetch, profileScope,
 }: {
+  readonly profileScope?: GameCommandIdentity;
   readonly viewProfile: (profileId: number, context: CommandContext) => CommandReply | Promise<CommandReply>;
   readonly verifyCookie?: typeof verifyHoYoLabCookie;
   readonly transport?: Parameters<typeof verifyHoYoLabCookie>[1];
 }): CommandModule {
-  const profiles = createProfileStore(directory);
+  signal = profileScope ? AbortSignal.any([signal, profileScope.signal]) : signal;
+  const profiles = accountCommandStore(directory, profileScope);
 
   async function bindCookie(message: string, context: CommandContext) {
     if (context.message_type !== "private") return $t("lib.hoyolab-profile-commands.text_7aef9938a8");
@@ -34,12 +39,13 @@ export function hoyoLabProfileCommands(directory: string | undefined, signal: Ab
     const suffix = match[1] ?? "";
     const id = Number(suffix || 1);
     if ((suffix && !/^[1-9]\d{0,2}$/u.test(suffix)) || id > MAX_PROFILE_ID) return $t("lib.hoyolab-profile-commands.text_3dd62228d2");
-    const { privateCredentialSignal: session, user_id: user } = context;
-    if (!session || session.aborted || user === undefined || !Number.isSafeInteger(user) || user < 1) {
+    const identity = accountCommandIdentity(context, profileScope);
+    const session = identity?.signal;
+    if (!session || session.aborted || !identity) {
       return $t("lib.hoyolab-profile-commands.text_1c30c48efa");
     }
     const scoped = AbortSignal.any([signal, session]);
-    const qq = String(user);
+    const qq = identity.owner;
     let saved = false;
     try {
       const current = await profiles.checkinSettings(qq, id);
@@ -53,8 +59,11 @@ export function hoyoLabProfileCommands(directory: string | undefined, signal: Ab
       await verifyProfile();
       const verified = await verifyCookie(match[2]!, transport, { signal: scoped, verifyProfile });
       await verifyProfile();
+      if (!await ensureCommonCheckinSubscription(context)) return commonCheckinSubscriptionUnavailable;
+      await identity.verify();
       await profiles.saveInternationalCookie(qq, id, current.revision, verified, scoped);
       saved = true;
+      if (profileScope && !current.enabled && !scoped.aborted) await context.reply?.(commonCheckinRegistrationHint);
       if (!scoped.aborted) return await viewProfile(id, context);
     } catch (error) {
       if (scoped.aborted) return;
@@ -74,8 +83,9 @@ export function hoyoLabProfileCommands(directory: string | undefined, signal: Ab
     if (!match || match[2]!.length > 16384) return $t("lib.hoyolab-profile-commands.stoken-usage");
     const id = Number(match[1] || 1);
     if ((match[1] && !/^[1-9]\d{0,2}$/u.test(match[1])) || id < 1 || id > MAX_PROFILE_ID) return $t("lib.hoyolab-profile-commands.text_3dd62228d2");
-    const session = context.privateCredentialSignal, user = context.user_id;
-    if (context.isDelegated || !session || session.aborted || !user || !Number.isSafeInteger(user) || user < 1)
+    const identity = accountCommandIdentity(context, profileScope);
+    const session = identity?.signal;
+    if (!identity || !session || session.aborted)
       return $t("lib.hoyolab-profile-commands.stoken-usage");
     const fields = new Map<string, string>();
     for (const pair of match[2]!.split(';')) {
@@ -98,7 +108,7 @@ export function hoyoLabProfileCommands(directory: string | undefined, signal: Ab
     const scoped = AbortSignal.any([signal, session]);
     let saved = false;
     try {
-      const slot = await profiles.openLoginSlot(String(user), id);
+      const slot = await profiles.openLoginSlot(identity.owner, id);
       const verify = async () => { scoped.throwIfAborted(); await profiles.verifyLoginSlot(slot); scoped.throwIfAborted(); };
       await verify();
       const result = await createHoYoLabLogin(transport).exchange({ accountId: accountId!, mid: mid!, stoken: stoken!,
@@ -106,6 +116,8 @@ export function hoyoLabProfileCommands(directory: string | undefined, signal: Ab
       await verify();
       const roles = await fetchHoYoLabLoginRoles(result, transport, scoped);
       await verify();
+      if (!await ensureCommonCheckinSubscription(context)) return commonCheckinSubscriptionUnavailable;
+      await identity.verify();
       await profiles.saveInternationalLogin(slot, result, roles, scoped);
       saved = true;
       if (!scoped.aborted) return await viewProfile(id, context);
@@ -115,7 +127,7 @@ export function hoyoLabProfileCommands(directory: string | undefined, signal: Ab
     }
   }
 
-  return {
+  return guardAccountCommandModule({
     name: "@lotus-yunzai/hoyolab-profile",
     commands: {},
     async fallback(_message, context) {
@@ -131,21 +143,25 @@ export function hoyoLabProfileCommands(directory: string | undefined, signal: Ab
       const suffix = sign?.[2] ?? locale?.[1] ?? "";
       const id = Number(suffix || 1);
       if ((suffix && !/^[1-9]\d{0,2}$/u.test(suffix)) || id > MAX_PROFILE_ID) return $t("lib.hoyolab-profile-commands.text_3dd62228d2");
-      const user = context.user_id;
-      if (user === undefined || !Number.isSafeInteger(user) || user < 1 || context.message_type === "terminal") {
+      const identity = accountCommandIdentity(context, profileScope);
+      if (!identity || context.message_type === "terminal") {
         return $t("lib.hoyolab-profile-commands.text_002224d14a");
       }
 
-      const qq = String(user);
+      const qq = identity.owner;
       let saved = false;
       try {
         const current = await profiles.checkinSettings(qq, id);
         if (signal.aborted) return;
         if (!current.loggedIn) return $t("lib.hoyolab-profile-commands.text_62b08191fe", { "id": id });
+        const enabled = sign && (sign[1] === "启用" || sign[1] === "开启");
+        if (enabled && !await ensureCommonCheckinSubscription(context)) return commonCheckinSubscriptionUnavailable;
+        await identity.verify();
         await profiles.setProfileCheckinSettings(qq, id, current.revision, sign
           ? { type: "international", enabled: sign[1] === "启用" || sign[1] === "开启" }
           : { type: "international-language", language: locale![2]! });
         saved = true;
+        if (profileScope && enabled && !current.enabled && !signal.aborted) await context.reply?.(commonCheckinRegistrationHint);
         if (signal.aborted) return;
         return await viewProfile(id, context);
       } catch (error) {
@@ -158,5 +174,5 @@ export function hoyoLabProfileCommands(directory: string | undefined, signal: Ab
         return $t("lib.hoyolab-profile-commands.text_2860d30205");
       }
     },
-  };
+  }, profileScope);
 }

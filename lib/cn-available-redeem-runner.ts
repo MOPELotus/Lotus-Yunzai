@@ -1,4 +1,5 @@
-import { mkdir, open, rename, rm } from 'node:fs/promises';
+import { mkdir, open, rm } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Game } from '@lotus-yunzai/account';
@@ -11,13 +12,13 @@ const t = createTranslator('core', catalog.messages);
 const names: Record<Game,string> = {gs:t('lib.redeem-code-runner.text_d1597c51ed'),sr:t('lib.redeem-code-runner.text_4548f2ad35'),zzz:t('lib.redeem-code-runner.text_b1110352c9')};
 const regions: Record<Game, readonly string[]> = {gs:['cn_gf01','cn_qd01'],sr:['prod_gf_cn','prod_qd_cn'],zzz:['prod_gf_cn','prod_qd_cn']};
 export function createCnAvailableRedeemRunner(options: {
- readonly journal:string; readonly signal:AbortSignal;
+ readonly journal:string; readonly signal:AbortSignal; readonly current?:()=>boolean;
  readonly lookup:(game:Game,signal:AbortSignal)=>Promise<{readonly codes:readonly string[]}>;
  readonly listProfiles:()=>Promise<readonly PreviewProfile[]>;
  readonly readRoles:(profile:PreviewProfile,game:Game,signal:AbortSignal)=>Promise<PreviewRoleAccess|undefined>;
  readonly now?:()=>number; readonly wait?:(ms:number,signal:AbortSignal)=>Promise<void>;
 }) {
- const ledger=createManualRedeemLedger(options.journal), now=options.now??Date.now;
+ const ledger=createManualRedeemLedger(options.journal,{current:options.current,signal:options.signal}), now=options.now??Date.now;
  const wait=options.wait??((ms:number,signal:AbortSignal)=>delay(ms,undefined,{signal}));
  const blocked=new Map<string,number>();let running:Promise<void>|undefined;
  async function initialSweepComplete() {
@@ -29,7 +30,7 @@ export function createCnAvailableRedeemRunner(options: {
   try {
    const handle=await open(temporary,'wx',0o600);
    try {await handle.writeFile(JSON.stringify({version:1,completedAt:now()}));await handle.sync();}finally{await handle.close();}
-   options.signal.throwIfAborted();await rename(temporary,marker);
+   options.signal.throwIfAborted();if(options.current&&!options.current())throw new DOMException("redeem-scope-revoked","AbortError");renameSync(temporary,marker);
   }finally{await rm(temporary,{force:true});}
  }
  async function scan(){

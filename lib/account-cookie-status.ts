@@ -1,3 +1,4 @@
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -21,13 +22,18 @@ const statusLabels = {
 } as const;
 
 export function createAccountCookieStatus(profiles: ReturnType<typeof createProfileStore>,
-  client = createProfileHoyoClient(profiles)) {
+  client = createProfileHoyoClient(profiles),
+  options: { readonly profileScope?: GameCommandIdentity } = {}) {
   return async ({ user, signal, isCurrent }: {
-    readonly user: number;
+    readonly user: number | string;
     readonly signal: AbortSignal;
     readonly isCurrent: () => boolean;
   }) => {
-    const active = () => !signal.aborted && isCurrent();
+    const scope = options.profileScope;
+    if (scope ? !isScopedBusinessIdentity(scope) || user !== scope.owner || !scope.current() || profiles !== scope.store
+      : typeof user !== "number" || !Number.isSafeInteger(user) || user < 1) return;
+    signal = scope ? AbortSignal.any([signal, scope.signal]) : signal;
+    const active = () => !signal.aborted && isCurrent() && (!scope || scope.current());
     const qq = String(user);
     if (!active()) return;
     const ids = await profiles.listIds(qq).catch(() => undefined);

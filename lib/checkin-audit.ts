@@ -49,8 +49,8 @@ function object(input: unknown): Json | undefined {
   if (input && typeof input === "object" && !Array.isArray(input)) return input as Json;
 }
 
-function validQq(value: unknown): value is string {
-  return typeof value === "string" && qqDigits.test(value);
+function validQq(value: unknown, scopedOwner?: string): value is string {
+  return typeof value === "string" && (scopedOwner === undefined ? qqDigits.test(value) : /^qqbot_[a-f0-9]{64}$/u.test(scopedOwner) && value === scopedOwner);
 }
 
 export function isStoredCheckinAuditTime(time: unknown): time is string {
@@ -80,11 +80,11 @@ export function storedCheckinAuditSource(source: unknown): CheckinAuditEntry["so
   return sources.find(value => value === source);
 }
 
-function normalizeEntry(input: unknown): CheckinAuditEntry | undefined {
+function normalizeEntry(input: unknown, scopedOwner?: string): CheckinAuditEntry | undefined {
   const value = object(input);
   if (!value) return;
   const { qq, profileId, ok, stage, source } = value;
-  if (!validQq(qq) || typeof profileId !== "number" || !Number.isInteger(profileId) ||
+  if (!validQq(qq, scopedOwner) || typeof profileId !== "number" || !Number.isInteger(profileId) ||
       profileId < 1 || profileId > MAX_PROFILE_ID || typeof ok !== "boolean" || typeof stage !== "string" ||
       !Object.hasOwn(stages, stage) || typeof source !== "string" || !sources.some((item) => item === source)) return;
   const counts = value.counts === undefined ? undefined : normalizeCounts(value.counts);
@@ -102,11 +102,11 @@ function rowFor(time: string, entry: CheckinAuditEntry): CheckinAuditRow {
   return { time, ...entry, message: names.length ? `${summary}${names.join("、")}。` : summary };
 }
 
-function decodeLine(input: Buffer, ownerQq: string | undefined): CheckinAuditRow | undefined {
+function decodeLine(input: Buffer, ownerQq: string | undefined, scopedOwner?: string): CheckinAuditRow | undefined {
   try {
     const data = object(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(input)));
     if (!data || (ownerQq !== undefined && data.qq !== ownerQq) || !isStoredCheckinAuditTime(data.time) || typeof data.message !== "string") return;
-    const entry = normalizeEntry({ ...data, source: storedCheckinAuditSource(data.source) });
+    const entry = normalizeEntry({ ...data, source: storedCheckinAuditSource(data.source) }, scopedOwner);
     if (entry) return rowFor(data.time, entry);
   } catch {
     // Old audit logs may contain malformed or interrupted lines.
@@ -155,11 +155,13 @@ async function openAudit(file: string, append: boolean): Promise<FileHandle | un
   }
 }
 
-export async function appendPrivateAuditLine(path: string, row: object): Promise<void> {
+export async function appendPrivateAuditLine(path: string, row: object, verify?: () => void): Promise<void> {
   // One O_APPEND write preserves record boundaries. A leading LF separates an interrupted write.
   const buffer = Buffer.from(`\n${JSON.stringify(row)}\n`);
+  verify?.();
   const handle = (await openAudit(resolve(path), true))!;
   try {
+    verify?.();
     const { bytesWritten } = await handle.write(buffer, 0, buffer.length, null);
     if (bytesWritten !== buffer.length) throw new Error($t("lib.checkin-audit.text_8c45f8b7b0"));
     await handle.sync();
@@ -173,7 +175,7 @@ function extendLine(prefix: Buffer, suffix: Buffer | undefined): Buffer | undefi
   return suffix.length ? Buffer.concat([prefix, suffix]) : prefix;
 }
 
-async function readRecent(handle: FileHandle, qq: string | undefined): Promise<readonly CheckinAuditRow[]> {
+async function readRecent(handle: FileHandle, qq: string | undefined, scopedOwner?: string): Promise<readonly CheckinAuditRow[]> {
   const rows: CheckinAuditRow[] = [];
   const empty = Buffer.alloc(0);
   let suffix: Buffer | undefined = empty;
@@ -181,7 +183,7 @@ async function readRecent(handle: FileHandle, qq: string | undefined): Promise<r
   let cursor = (await handle.stat()).size;
 
   function include(line: Buffer | undefined) {
-    const row = line?.length ? decodeLine(line, qq) : undefined;
+    const row = line?.length ? decodeLine(line, qq, scopedOwner) : undefined;
     if (row) rows.push(row);
   }
 
@@ -209,7 +211,12 @@ async function readRecent(handle: FileHandle, qq: string | undefined): Promise<r
   return rows;
 }
 
-export function createCheckinAudit(path: string, now = () => new Date(), history: readonly string[] = []) {
+export function createCheckinAudit(path: string, now = () => new Date(), history: readonly string[] = [],
+  { scopedOwner }: { readonly scopedOwner?: { readonly owner: string; readonly current: () => boolean; readonly signal?: AbortSignal } } = {}) {
+  if (scopedOwner && (!/^qqbot_[a-f0-9]{64}$/u.test(scopedOwner.owner) || history.length)) throw new TypeError("scoped-checkin-audit-invalid");
+  function verifyScope() {
+    if (scopedOwner && (scopedOwner.signal?.aborted || !scopedOwner.current())) throw new DOMException("scoped-checkin-audit-stale", "AbortError");
+  }
   if (typeof path !== "string" || !path.trim()) throw new TypeError($t("lib.checkin-audit.text_07324407a5"));
   const file = resolve(path);
   const sources = [...new Set([file, ...history.map(input => resolve(input))])];
@@ -218,21 +225,25 @@ export function createCheckinAudit(path: string, now = () => new Date(), history
     const handle = await openAudit(input, false);
     if (!handle) return [];
     try {
-      return await readRecent(handle, qq);
+      const rows = await readRecent(handle, qq, scopedOwner?.owner);
+      verifyScope();
+      return rows;
     } finally {
       await handle.close();
     }
   }
   return {
     async append(input: CheckinAuditEntry): Promise<void> {
-      const entry = normalizeEntry(input);
+      verifyScope();
+      const entry = normalizeEntry(input, scopedOwner?.owner);
       const time = now();
       if (!entry || !Number.isFinite(time.getTime())) throw new TypeError($t("lib.checkin-audit.text_372bffee58"));
-      await appendPrivateAuditLine(file, rowFor(time.toISOString(), entry));
+      await appendPrivateAuditLine(file, rowFor(time.toISOString(), entry), verifyScope);
     },
     async read(scope: CheckinAuditScope): Promise<readonly CheckinAuditRow[]> {
+      verifyScope();
       const qq = scope?.qq;
-      if (!(validQq(qq) && scope.owner === undefined) && !(scope?.owner === true && qq === undefined)) {
+      if (!(validQq(qq, scopedOwner?.owner) && scope.owner === undefined) && !(scopedOwner === undefined && scope?.owner === true && qq === undefined)) {
         throw new TypeError($t("lib.checkin-audit.text_4080da0ca9"));
       }
       const batches = (await Promise.all(sources.map(input => readFile(input, qq)))).filter(batch => batch.length);

@@ -61,20 +61,20 @@ async function assertDirectory(path: string, expected: Stats) {
   if (!sameInode(expected, current)) throw new Error($t("lib.checkin-schedule-store.text_45300fc505"));
 }
 
-function projected(value: unknown, date: string): CheckinSchedulePlan {
-  const plan = parseCheckinSchedulePlan(value);
+function projected(value: unknown, date: string, scopedOwner?: string): CheckinSchedulePlan {
+  const plan = parseCheckinSchedulePlan(value, { scopedOwner });
   if (plan.date !== date) throw new Error($t("lib.checkin-schedule-store.text_4ab29e14ae"));
   return plan;
 }
 
-function decoded(bytes: Uint8Array, date: string) {
+function decoded(bytes: Uint8Array, date: string, scopedOwner?: string) {
   let raw: unknown;
   try {
     raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     throw new Error($t("lib.checkin-schedule-store.text_7b3439910c"));
   }
-  const plan = projected(raw, date);
+  const plan = projected(raw, date, scopedOwner);
   const imported = (raw as { importedLegacy?: unknown }).importedLegacy;
   if (imported !== undefined && (!Array.isArray(imported) || !imported.every(id => typeof id === "string"))) {
     throw new Error($t("lib.checkin-schedule-store.text_208618b9ef"));
@@ -192,7 +192,12 @@ async function verifySnapshot(file: string, stage: string, previous: Awaited<Ret
   }
 }
 
-export function createCheckinScheduleStore(path: string, legacy: readonly { id: string; directory: string }[] = []) {
+export function createCheckinScheduleStore(path: string, legacy: readonly { id: string; directory: string }[] = [],
+  { scopedOwner }: { readonly scopedOwner?: { readonly owner: string; readonly current: () => boolean; readonly signal?: AbortSignal } } = {}) {
+  if (scopedOwner && (!/^qqbot_[a-f0-9]{64}$/u.test(scopedOwner.owner) || legacy.length)) throw new TypeError("scoped-checkin-store-invalid");
+  function verifyScope() {
+    if (scopedOwner && (scopedOwner.signal?.aborted || !scopedOwner.current())) throw new DOMException("scoped-checkin-store-stale", "AbortError");
+  }
   if (typeof path !== "string" || !path.trim()) throw new TypeError($t("lib.checkin-schedule-store.text_d386a570e1"));
   const directory = resolve(path);
 
@@ -207,6 +212,7 @@ export function createCheckinScheduleStore(path: string, legacy: readonly { id: 
   }
 
   async function readDirectory(date: string, base: string) {
+    verifyScope();
     const { file, stage } = files(date, base);
     const initial = await scheduleDirectory(base, false);
     if (!initial) return;
@@ -216,7 +222,8 @@ export function createCheckinScheduleStore(path: string, legacy: readonly { id: 
       return snapshot(file, stage);
     });
     await assertDirectory(base, initial);
-    return current && decoded(current.bytes, date);
+    verifyScope();
+    return current && decoded(current.bytes, date, scopedOwner?.owner);
   }
 
   async function withLegacy(date: string, current?: ReturnType<typeof decoded>) {
@@ -237,6 +244,7 @@ export function createCheckinScheduleStore(path: string, legacy: readonly { id: 
   }
 
   async function update<T>(date: string, change: (current: CheckinSchedulePlan | undefined) => ScheduleUpdate<T> | Promise<ScheduleUpdate<T>>): Promise<T> {
+    verifyScope();
     const { file, stage, lock } = files(date);
     const initial = (await scheduleDirectory(directory, true))!;
     const anchor = await open(directory, safeRead | constants.O_DIRECTORY);
@@ -249,20 +257,21 @@ export function createCheckinScheduleStore(path: string, legacy: readonly { id: 
         await checkLock(lock);
         await clearStage(stage, file);
         const previous = await snapshot(file, stage);
-        const current = previous && decoded(previous.bytes, date);
+        const current = previous && decoded(previous.bytes, date, scopedOwner?.owner);
         const effective = await withLegacy(date, current);
         const { plan, result } = await change(effective.plan);
-        const next = plan === undefined ? undefined : projected(plan, date);
+        const next = plan === undefined ? undefined : projected(plan, date, scopedOwner?.owner);
         if (next === undefined || (isDeepStrictEqual(next, current?.plan) && effective.imported.length === current?.imported.length)) {
           await assertDirectory(directory, initial);
           await verifySnapshot(file, stage, previous);
+          verifyScope();
           return result;
         }
         const stored = effective.imported.length ? { ...next, importedLegacy: effective.imported } : next;
         const bytes = Buffer.from(`${JSON.stringify(stored, null, 2)}\n`);
         if (bytes.length > maxPlanBytes) throw new Error($t("lib.checkin-schedule-store.text_f5e4650096"));
         // Check the exact serialization before publication, including the date.
-        decoded(bytes, date);
+        decoded(bytes, date, scopedOwner?.owner);
         await assertDirectory(directory, initial);
         const output = await open(stage, "wx", 0o600);
         try {
@@ -272,6 +281,7 @@ export function createCheckinScheduleStore(path: string, legacy: readonly { id: 
           await assertDirectory(directory, initial);
           await verifySnapshot(file, stage, previous);
           if (!sameInode(staged, await named(stage))) throw new Error($t("lib.checkin-schedule-store.text_21de430783"));
+          verifyScope();
           if (previous) {
             await rename(stage, file);
           } else {
@@ -294,6 +304,7 @@ export function createCheckinScheduleStore(path: string, legacy: readonly { id: 
   }
 
   async function withExecutionLock<T>(date: string, run: () => T | Promise<T>): Promise<{ acquired: false } | { acquired: true; value: T }> {
+    verifyScope();
     const { executionLock } = files(date);
     const initial = (await scheduleDirectory(directory, true))!;
     await checkLock(executionLock);
@@ -309,6 +320,7 @@ export function createCheckinScheduleStore(path: string, legacy: readonly { id: 
       }
       await assertDirectory(directory, initial);
       await checkLock(executionLock);
+      verifyScope();
       return { acquired: true, value: await run() };
     } finally {
       database?.close();

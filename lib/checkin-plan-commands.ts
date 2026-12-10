@@ -8,6 +8,7 @@ import type { createCheckinScheduleRuntime } from "./checkin-schedule-runtime.ts
 import { CheckinScheduleSettingsError, persistCheckinScheduleSettings, type CheckinScheduleSettingsChange } from "./checkin-schedule-settings.ts";
 import type { CommandContext, CommandModule } from "./commands.ts";
 import { isCheckinCommandOwner } from "./command-permissions.ts";
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import { segment } from "./messages.ts";
 import { accountScopePermission } from "./permissions.ts";
 
@@ -90,15 +91,20 @@ export function checkinPlanNotice(entry: CheckinScheduleEntry, date: string, tit
 export function checkinPlanCommands(profiles: Pick<ReturnType<typeof createProfileStore>, "listIds" | "checkinSettings">,
   schedule: Pick<ReturnType<typeof createCheckinScheduleRuntime>, "personalTomorrow" | "generateTomorrow" | "runDue" | "enabled">,
   signal: AbortSignal, permission: {
+    readonly profileScope?: GameCommandIdentity;
     readonly canGenerate: (context: CommandContext) => boolean;
     readonly canRunDue: (context: CommandContext) => boolean;
   }): CommandModule {
+  const profileScope = permission.profileScope;
+  if (profileScope && !isScopedBusinessIdentity(profileScope)) throw new DOMException("profile-scope-invalid", "AbortError");
+  if (profileScope) signal = AbortSignal.any([signal,profileScope.signal]);
+  const accepts = (context: CommandContext) => !context.isDelegated && (profileScope ? context.profileOwner === profileScope && profileScope.current() : context.profileOwner === undefined);
   return {
     name: "@lotus-yunzai/checkin-plan",
     commands: {
       async "#生成签到计划"(argument, context) {
         if (argument) return $t("lib.checkin-plan-commands.text_db8f60aa57");
-        if (signal.aborted) return "";
+        if (signal.aborted || !accepts(context)) return "";
         if (!permission.canGenerate(context)) return $t("lib.checkin-plan-commands.text_446c916ec9");
         try {
           const next = await schedule.generateTomorrow();
@@ -113,11 +119,11 @@ export function checkinPlanCommands(profiles: Pick<ReturnType<typeof createProfi
       },
       async "#执行到期签到"(argument, context) {
         if (argument) return $t("lib.checkin-plan-commands.text_9831ddeae2");
-        if (signal.aborted) return "";
+        if (signal.aborted || !accepts(context)) return "";
         if (!permission.canRunDue(context)) return $t("lib.checkin-plan-commands.text_0deec12361");
         if (!schedule.enabled) return $t("lib.checkin-plan-commands.text_9b30689e7c");
         try { await context.reply?.($t("lib.checkin-plan-commands.text_c04ddeae0d")); } catch { /* Keep the authorized scan running. */ }
-        if (signal.aborted) return "";
+        if (signal.aborted || !accepts(context)) return "";
         if (!permission.canRunDue(context)) return $t("lib.checkin-plan-commands.text_0deec12361");
         const result = await schedule.runDue();
         if (signal.aborted) return "";
@@ -127,15 +133,16 @@ export function checkinPlanCommands(profiles: Pick<ReturnType<typeof createProfi
         const message = result.status === "interrupted" ? $t("lib.checkin-plan-commands.text_cf5ce1c229") : result.entries.length
           ? $t("lib.checkin-plan-commands.text_22ff848bda") : $t("lib.checkin-plan-commands.text_01c0d3274d");
         const lines = result.entries.slice(0, 8).map(entry =>
-          `QQ ${entry.qq} · P${entry.profileId}：${entry.communityRetry ? $t("lib.checkin-plan-commands.text_436805db16") : entry.ok ? $t("lib.checkin-plan-commands.text_053461ce86") : $t("lib.checkin-plan-commands.text_28384d7afd")} · ${entry.stage}`);
+          `${profileScope ? "" : `QQ ${entry.qq} · `}P${entry.profileId}：${entry.communityRetry ? $t("lib.checkin-plan-commands.text_436805db16") : entry.ok ? $t("lib.checkin-plan-commands.text_053461ce86") : $t("lib.checkin-plan-commands.text_28384d7afd")} · ${entry.stage}`);
         if (result.deferred) lines.push($t("lib.checkin-plan-commands.text_149a8b1518", { "deferred": result.deferred }));
         return statusMessage($t("lib.checkin-plan-commands.text_f988617878"), `${result.date}\n${message}`, lines, signal);
       },
       async "#我的签到时间"(argument, context) {
         if (argument) return $t("lib.checkin-plan-commands.text_4f55fe9f28");
         if (signal.aborted) return "";
-        if (!context.user_id || !Number.isSafeInteger(context.user_id) || context.user_id < 1) return $t("lib.checkin-plan-commands.text_57ba35cda5");
-        const qq = String(context.user_id);
+        if (!accepts(context)) return "";
+        if (!profileScope && (!context.user_id || !Number.isSafeInteger(context.user_id) || context.user_id < 1)) return $t("lib.checkin-plan-commands.text_57ba35cda5");
+        const qq = profileScope?.owner ?? String(context.user_id);
         try {
           const targets = [];
           for (const profileId of await profiles.listIds(qq)) {
@@ -147,7 +154,7 @@ export function checkinPlanCommands(profiles: Pick<ReturnType<typeof createProfi
           if (signal.aborted) return "";
           if (!plan) return $t("lib.checkin-plan-commands.text_0cb3994d71");
           if (!plan.entries.length) return $t("lib.checkin-plan-commands.text_aa4d086a82");
-          return checkinPlanCard(plan, $t("lib.checkin-plan-commands.text_013360cfe8"), `${plan.date} · QQ ${qq}`, signal);
+          return checkinPlanCard(plan, $t("lib.checkin-plan-commands.text_013360cfe8"), profileScope ? plan.date : `${plan.date} · QQ ${qq}`, signal);
         } catch {
           return signal.aborted ? "" : $t("lib.checkin-plan-commands.text_d2d2351a0a");
         }

@@ -1,3 +1,5 @@
+import { accountCommandIdentity, accountCommandStore, guardAccountCommandModule } from "./account-command-scope.ts";
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -36,9 +38,13 @@ export function matchGameLoginRemoval(message: string): Game | undefined {
 
 export async function removeSelectedGameLogin(profiles: Pick<ReturnType<typeof createProfileStore>,
   "listIds" | "requestSelectedContext" | "clearLogin">, game: Game,
-{ user, signal, isCurrent }: { readonly user: number; readonly signal: AbortSignal; readonly isCurrent: () => boolean }) {
+{ user, signal, isCurrent, profileScope }: { readonly user: number | string; readonly signal: AbortSignal;
+  readonly isCurrent: () => boolean; readonly profileScope?: GameCommandIdentity }) {
+  if (profileScope ? !isScopedBusinessIdentity(profileScope) || user !== profileScope.owner || !profileScope.current() || profiles !== profileScope.store
+    : typeof user !== "number" || !Number.isSafeInteger(user) || user < 1) return;
+  signal = profileScope ? AbortSignal.any([signal, profileScope.signal]) : signal;
   const qq = String(user);
-  const active = () => !signal.aborted && isCurrent();
+  const active = () => !signal.aborted && isCurrent() && (!profileScope || profileScope.current());
   async function matchingProfiles() {
     const matches: { id: number; revision: string }[] = [];
     for (const id of await profiles.listIds(qq)) {
@@ -84,17 +90,25 @@ export function accountCommands(
   canRefresh: (context: CommandContext) => boolean,
   makeClient = createProfileHoyoClient,
   renderRefreshCard?: RenderRefreshCard,
+  options: { readonly profileScope?: GameCommandIdentity; readonly transport?: Parameters<typeof createProfileHoyoClient>[1] } = {},
 ): CommandModule {
-  const profiles = createProfileStore(directory);
-  const client = makeClient(profiles);
+  const profiles = accountCommandStore(directory, options.profileScope);
+  const transport = options.transport ?? fetch;
+  const client = makeClient(profiles, options.profileScope ? async (input, init) => {
+    await options.profileScope!.verify();
+    const signals = [options.profileScope!.signal, init?.signal, input instanceof Request ? input.signal : undefined]
+      .filter((signal): signal is AbortSignal => signal !== undefined && signal !== null);
+    return transport(input, { ...init, signal: AbortSignal.any(signals) });
+  } : transport);
 
   function refresh(profileId?: number): CommandHandler {
     return async (argument, context) => {
       if (argument) return $t("lib.account-commands.text_81a73575f3");
-      if (context.user_id === undefined) return $t("lib.account-commands.text_5c65a9c72f");
+      if (!accountCommandIdentity(context, options.profileScope)) return $t("lib.account-commands.text_5c65a9c72f");
       if (!canRefresh(context)) return $t("lib.account-commands.text_16e39e5f0f");
 
-      const qq = String(context.user_id);
+      const identity = accountCommandIdentity(context, options.profileScope)!;
+      const qq = identity.owner;
       const ids = profileId === undefined ? await profiles.listIds(qq) : [profileId];
       if (!ids.length) return $t("lib.account-commands.text_a08de24fa5");
       const title = $t("lib.account-commands.text_793c7f24fb");
@@ -105,8 +119,8 @@ export function accountCommands(
           const account = await profiles.checkinAccountContext(qq, id);
           const overseas = await profiles.internationalCredentials(qq, id);
           const domestic = Boolean(account.account.cookie && (account.account.stoken || account.account.stokenCookie));
-          let rolesSynced = domestic || !overseas ? (await client.refreshProfile(account)).rolesSynced : false;
-          if (overseas) rolesSynced = (await client.refreshInternationalProfile(await profiles.checkinAccountContext(qq, id))).rolesSynced && (!domestic || rolesSynced);
+          let rolesSynced = domestic || !overseas ? (await client.refreshProfile(account, identity.signal)).rolesSynced : false;
+          if (overseas) rolesSynced = (await client.refreshInternationalProfile(await profiles.checkinAccountContext(qq, id), identity.signal)).rolesSynced && (!domestic || rolesSynced);
           refreshed++;
           outcomes.push({ id, message: rolesSynced ? $t("lib.account-commands.text_83913e71fc") : $t("lib.account-commands.text_d5c4322221") });
         } catch {
@@ -121,7 +135,7 @@ export function accountCommands(
           : (refreshed ? $t("lib.account-commands.text_971af2fbe9", { "profileId": profileId }) : $t("lib.account-commands.text_074a95a269", { "profileId": profileId }));
         try {
           const contents = outcomes.map(({ id, message }) => $t("lib.account-commands.text_77102dc310", { "id": id, "message": message }));
-          const { png } = await renderRefreshCard(title, `QQ ${qq}\n${message}`, contents, new Date());
+          const { png } = await renderRefreshCard(title, (identity.kind === "qqbot" ? message : `QQ ${qq}\n${message}`), contents, new Date());
           if (png.byteLength) return segment.image(png);
         } catch {
           // The refresh results stay available if the optional card cannot be drawn.
@@ -134,16 +148,17 @@ export function accountCommands(
   function sync(id: number): CommandHandler {
     return async (argument, context) => {
       if (argument) return $t("lib.account-commands.text_6bc530d707");
-      if (context.user_id === undefined) return $t("lib.account-commands.text_41980a91d3");
+      if (!accountCommandIdentity(context, options.profileScope)) return $t("lib.account-commands.text_41980a91d3");
 
       try {
-        const qq = String(context.user_id);
+        const identity = accountCommandIdentity(context, options.profileScope)!;
+        const qq = identity.owner;
         const profile = await profiles.checkinAccountContext(qq, id);
         const overseas = await profiles.internationalCredentials(qq, id);
         const domestic = Boolean(profile.account.cookie && (profile.account.stoken || profile.account.stokenCookie));
         const roles = domestic || !overseas ? await client.syncRoles(profile, canRefresh(context)) : { gs: [], sr: [], zzz: [] };
         if (overseas) {
-          const international = await client.syncInternationalRoles(await profiles.checkinAccountContext(qq, id));
+          const international = await client.syncInternationalRoles(await profiles.checkinAccountContext(qq, id), identity.signal);
           for (const game of profileGames) roles[game] = [...roles[game], ...international[game]];
         }
         return $t("lib.account-commands.text_e623664c82", { "id": id, "length": roles.gs.length, "value3": roles.sr.length, "value4": roles.zzz.length });
@@ -156,10 +171,10 @@ export function accountCommands(
   function clear(id: number): CommandHandler {
     return async (argument, context) => {
       if (argument) return $t("lib.account-commands.text_b605222a05");
-      if (context.user_id === undefined) return $t("lib.account-commands.text_ed7488ebef");
+      if (!accountCommandIdentity(context, options.profileScope)) return $t("lib.account-commands.text_ed7488ebef");
 
       try {
-        await profiles.clearLogin(String(context.user_id), id);
+        await profiles.clearLogin(accountCommandIdentity(context, options.profileScope)!.owner, id);
         return $t("lib.account-commands.text_3db385c0e4", { "id": id });
       } catch {
         return $t("lib.account-commands.text_e959863834", { "id": id });
@@ -170,12 +185,13 @@ export function accountCommands(
   function describe(id: number): CommandHandler {
     return async (argument, context) => {
       if (argument) return $t("lib.account-commands.text_c92ad69cc2");
-      if (!context.user_id || !Number.isSafeInteger(context.user_id) || context.user_id < 1) {
+      if (!accountCommandIdentity(context, options.profileScope)) {
         return $t("lib.account-commands.text_2bc06036cf");
       }
-      const signal = context.message_type === "group" ? context.groupActivitySignal : context.privateCredentialSignal;
+      const signal = accountCommandIdentity(context, options.profileScope)?.signal;
       if (signal?.aborted) return [];
-      const qq = String(context.user_id);
+      const identity = accountCommandIdentity(context, options.profileScope)!;
+      const qq = identity.owner;
       const profile = await profiles.describe(qq, id).catch(() => undefined);
       if (signal?.aborted) return [];
       if (!profile?.loggedIn) return $t("lib.account-commands.text_5c992b438d", { "id": id });
@@ -223,7 +239,7 @@ export function accountCommands(
         { label: "SToken", value: profile.hasStoken ? $t("lib.account-commands.text_1bd91a7d0c") : $t("lib.account-commands.text_6a1be012c9") },
         { label: $t("lib.account-commands.text_6c07bb6fd4"), value: device },
       ];
-      const title = profile.nickname || `QQ ${qq}`;
+      const title = profile.nickname || (identity.kind === "qqbot" ? "Lotus-Yunzai" : `QQ ${qq}`);
       const subtitle = $t("lib.account-commands.text_89406be5fa", { "id": id, "value2": profile.name || "default" });
       const summary = $t("lib.account-commands.text_59c4758bd2", { "mode": mode, "value2": switchState(profile.notifications) });
       const warnings = [
@@ -299,9 +315,9 @@ export function accountCommands(
 
   function userInventory(action: "查看" | "刷新" | "重置", command: string): CommandHandler {
     return async (argument, context) => {
-      if (!context.isMaster || context.isDelegated) return $t("lib.account-commands.text_e52600e94c");
+      if (context.isDelegated || !(options.profileScope ? options.profileScope.allows("host-maintenance") : context.isMaster)) return $t("lib.account-commands.text_e52600e94c");
       if (argument) return $t("lib.account-commands.text_3e19d96793", { "command": command });
-      const connection = context.message_type === "group" ? context.groupActivitySignal : context.privateCredentialSignal;
+      const connection = options.profileScope?.signal ?? (context.message_type === "group" ? context.groupActivitySignal : context.privateCredentialSignal);
       if (context.message_type !== "terminal" && connection?.aborted !== false) return $t("lib.account-commands.text_0459e9382e");
       if (action === "重置") return $t("lib.account-commands.text_0559412a4e");
       try {
@@ -316,7 +332,7 @@ export function accountCommands(
     };
   }
 
-  return {
+  return guardAccountCommandModule({
     name: "@lotus-yunzai/account",
     aliases,
     commands: {
@@ -326,9 +342,10 @@ export function accountCommands(
       "#重置用户缓存": userInventory("重置", "#重置用户缓存"),
       async "#登录列表"(argument: string, context: CommandContext) {
         if (argument) return $t("lib.account-commands.text_690c0778e9");
-        if (context.user_id === undefined) return $t("lib.account-commands.text_986404ab01");
+        if (!accountCommandIdentity(context, options.profileScope)) return $t("lib.account-commands.text_986404ab01");
 
-        const qq = String(context.user_id);
+        const identity = accountCommandIdentity(context, options.profileScope)!;
+        const qq = identity.owner;
         const ids = await profiles.listIds(qq);
         const items: string[] = [];
         const lines = [$t("lib.account-commands.text_0686f985ae")];
@@ -354,7 +371,7 @@ export function accountCommands(
           }
         }
         if (renderRefreshCard) {
-          const lead = `QQ ${qq}
+          const lead = `${identity.kind === "qqbot" ? "Lotus-Yunzai" : `QQ ${qq}`}
 ${ids.length ? $t("lib.account-commands.text_9d36c8e2b8") : $t("lib.account-commands.text_09b138a3f1")}`;
           try {
             const { png } = await renderRefreshCard($t("lib.account-commands.text_0686f985ae"), lead, items, new Date());
@@ -366,5 +383,5 @@ ${ids.length ? $t("lib.account-commands.text_9d36c8e2b8") : $t("lib.account-comm
         return ids.length ? lines.join("\n") : $t("lib.account-commands.text_a08de24fa5");
       },
     },
-  };
+  }, options.profileScope);
 }

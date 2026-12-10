@@ -5,6 +5,7 @@ import { renderStatusCard } from "@lotus-yunzai/skia/status-card";
 import type { createCheckinAudit } from "./checkin-audit.ts";
 import type { CommandModule } from "./commands.ts";
 import { segment } from "./messages.ts";
+import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import { isCheckinCommandOwner } from "./command-permissions.ts";
 
 const logTime = new Intl.DateTimeFormat("zh-CN", {
@@ -18,25 +19,28 @@ function shortTime(time: string) {
 }
 
 export function checkinAuditCommands(audit: Pick<ReturnType<typeof createCheckinAudit>, "read">,
-  signal: AbortSignal): CommandModule {
+  signal: AbortSignal, { profileScope }: { readonly profileScope?: GameCommandIdentity } = {}): CommandModule {
+  if (profileScope && !isScopedBusinessIdentity(profileScope)) throw new DOMException("profile-scope-invalid", "AbortError");
+  if (profileScope) signal = AbortSignal.any([signal,profileScope.signal]);
   return {
     name: "@lotus-yunzai/checkin-admin",
     commands: {
       async "#自动签到日志"(argument, context) {
         if (argument) return $t("lib.checkin-audit-commands.text_007e8d6b13");
         if (signal.aborted) return "";
-        const qq = context.user_id;
-        const owner = isCheckinCommandOwner(context);
-        if (!owner && (!qq || !Number.isSafeInteger(qq) || qq < 1)) return $t("lib.checkin-audit-commands.text_67fa434f1a");
+        if (context.isDelegated || (profileScope ? context.profileOwner !== profileScope || !profileScope.current() : context.profileOwner !== undefined)) return "";
+        const qq = profileScope?.owner ?? context.user_id;
+        const owner = !profileScope && isCheckinCommandOwner(context);
+        if (!profileScope && !owner && (!qq || typeof qq !== "number" || !Number.isSafeInteger(qq) || qq < 1)) return $t("lib.checkin-audit-commands.text_67fa434f1a");
         try {
           const rows = await audit.read(owner ? { owner: true } : { qq: String(qq) });
           if (signal.aborted) return "";
           const title = $t("lib.checkin-audit-commands.text_48a0ef8b37");
-          const view = owner ? $t("lib.checkin-audit-commands.text_6327e152b9") : `QQ ${qq}`;
+          const view = owner ? $t("lib.checkin-audit-commands.text_6327e152b9") : profileScope ? "" : `QQ ${qq}`;
           const message = rows.length ? $t("lib.checkin-audit-commands.text_2da407c844", { "length": rows.length }) : $t("lib.checkin-audit-commands.text_2cfa9578bd");
           const lines = rows.map(row =>
             `${shortTime(row.time)} · P${row.profileId}
-${row.ok ? $t("lib.checkin-audit-commands.text_053461ce86") : $t("lib.checkin-audit-commands.text_28384d7afd")} · ${row.stage} · QQ ${row.qq}`);
+${row.ok ? $t("lib.checkin-audit-commands.text_053461ce86") : $t("lib.checkin-audit-commands.text_28384d7afd")} · ${row.stage}${profileScope ? "" : ` · QQ ${row.qq}`}`);
           try {
             const { png } = await renderStatusCard(title, `${view}\n${message}`, lines, new Date(),
               { themeDirectory: Bun.env.LOTUS_ATLAS_THEME_DIR?.trim() || undefined });
