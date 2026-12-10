@@ -56,7 +56,7 @@ test("public privacy responses remain classified and do not renew or retry a mem
   expect(requests).toBe(1); expect(renewals).toBe(0);
 });
 
-test("public StarRail panels use caller realm and target role; cross-realm and unverified overseas ZZZ are rejected before HTTP", async () => {
+test("public StarRail panels use caller realm and target role; cross-realm ZZZ targets are rejected before HTTP", async () => {
   let requests = 0;
   const sr = { ...caller, game: "sr", role: { ...caller.role, uid: "123456789", gameBiz: "hkrpg_cn" } } as ProfileRequestContext;
   const srTarget = { uid: "223456789", region: "prod_gf_cn", gameBiz: "hkrpg_cn" };
@@ -97,4 +97,51 @@ test("overseas public panel guards verify the caller's owned role rather than re
   }, async exchange() { throw new Error("no exchange expected"); } });
   expect(await client.fetchPublicStarRailPanel(source, target)).toMatchObject({ avatars: [], revision: source.revision });
   expect(guarded).toBeGreaterThan(1);
+});
+
+test("revoked public target authority stops a retry before a second HTTP attempt", async () => {
+  let requests = 0, checks = 0, allowed = true;
+  const client = createHoyoClient(async () => { requests++; allowed = false; return new Response("temporary", { status: 503 }); });
+  await expect(client.fetchPublicZzzShiyu(caller, target, { scheduleType: 1, async verifyTarget() { checks++; if (!allowed) throw new Error("target-withdrawn"); } })).rejects.toThrow("target-withdrawn");
+  expect(requests).toBe(1); expect(checks).toBeGreaterThan(1);
+});
+
+test("five overseas ZZZ public endpoints use OS Cookie and target selectors while guards retain caller ownership", async () => {
+  const own = { ...caller, role: { ...caller.role, uid: "1000000042", region: "prod_gf_us", gameBiz: "nap_global" },
+    international: { cookie: "ltuid_v2=81;ltoken_v2=os-caller", passportCookie: "", language: "zh-cn", deviceId: "fixture-device", accountId: "81", realm: "SG" } } as ProfileRequestContext;
+  const publicRole = { uid: "1000000043", region: "prod_gf_us", gameBiz: "nap_global" };
+  let current = own, guards = 0;
+  const calls: string[][] = [];
+  const client = createHoyoClient(async (url, init) => {
+    expect(url.hostname).toBe("sg-act-public-api.hoyolab.com");
+    expect(url.searchParams.get("uid") ?? url.searchParams.get("role_id")).toBe(publicRole.uid);
+    expect(url.searchParams.get("region") ?? url.searchParams.get("server")).toBe(publicRole.region);
+    const cookie = new Headers(init.headers).get("cookie")!;
+    expect(cookie).toBe(current.international!.cookie);
+    expect(cookie).not.toContain(caller.account.cookie);
+    calls.push([url.pathname, cookie]);
+    return Response.json({ retcode: 0, data: empty });
+  }, { profiles: {
+    async accountContext() { return current; }, async requestContext(owner, id, game, uid) { guards++; expect([owner, id, game, uid]).toEqual([own.qq, own.profileId, "zzz", own.role.uid]); return current; },
+    async saveRefreshedCredentials() { throw new Error("no CN renewal on OS"); }, async saveRoles() { throw new Error("no save"); },
+  }, async exchange() { throw new Error("no CN exchange on OS"); } });
+  const options = { scheduleType: 1 as const };
+  for (const read of [client.fetchPublicZzzShiyu, client.fetchPublicZzzDeadly, client.fetchPublicZzzHoloBoss, client.fetchPublicZzzVoidFront, client.fetchPublicZzzClimbingTower]) {
+    expect(await read(current, publicRole, options)).toMatchObject({ uid: publicRole.uid, region: publicRole.region });
+  }
+  expect(calls).toHaveLength(5); expect(new Set(calls.map(call => call[0])).size).toBe(5); expect(guards).toBeGreaterThan(5);
+  current = { ...own, revision: "renewed-os-revision", international: { ...own.international!, cookie: "ltuid_v2=81;ltoken_v2=os-renewed" } };
+  expect(await client.fetchPublicZzzShiyu(current, publicRole, options)).toMatchObject({ uid: publicRole.uid, region: publicRole.region, revision: current.revision });
+  expect(calls.at(-1)?.[1]).toBe(current.international!.cookie);
+  expect(() => client.fetchPublicZzzShiyu(current, target, options)).toThrow();
+  expect(() => client.fetchPublicZzzShiyu(caller, publicRole, options)).toThrow();
+});
+
+test("overseas public ZZZ privacy denial stays one classified read and never falls into CN credentials", async () => {
+  let reads = 0;
+  const source = { ...caller, role: { ...caller.role, uid: "1000000042", region: "prod_gf_us", gameBiz: "nap_global" },
+    international: { cookie: "ltuid_v2=81;ltoken_v2=os-caller", passportCookie: "", language: "zh-cn", deviceId: "fixture-device", accountId: "81", realm: "SG" } } as ProfileRequestContext;
+  const client = createHoyoClient(async (url, init) => { reads++; expect(url.hostname).toBe("sg-act-public-api.hoyolab.com"); expect(new Headers(init.headers).get("cookie")).toBe(source.international!.cookie); return Response.json({ retcode: 10102 }); });
+  await expect(client.fetchPublicZzzShiyu(source, { uid: "1000000043", region: "prod_gf_us", gameBiz: "nap_global" }, { scheduleType: 1 })).rejects.toMatchObject({ retcode: 10102, code: "api" });
+  expect(reads).toBe(1);
 });
