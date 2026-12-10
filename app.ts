@@ -3,6 +3,7 @@ import { loadConfiguredOptionalProtocols, type ConfiguredOptionalProtocols } fro
 import { startOptionalProtocols } from "./lib/adapters/optional-protocol-runtime.ts";
 import { createOptionalProtocolDispatcher } from "./lib/adapters/optional-protocol-dispatch.ts";
 import { runIcqqNativeInstance } from "./lib/adapters/icqq-native-runtime.ts";
+import { createIcqqLoginWeb } from "./lib/adapters/icqq-login-web.ts";
 import { createIcqqLoginController } from "./lib/adapters/icqq-login-control.ts";
 import { panelOriginalModules } from './lib/panel-original-routing.ts';
 import { appliedUpdateLogNodes, describeAppliedUpdates } from "./lib/update-report.ts";
@@ -533,6 +534,7 @@ if (import.meta.main) {
   const servers: Pick<ReturnType<typeof startOneBot>, "stop">[] = [];
   const root = new URL("./", import.meta.url);
   const icqqLogin = createIcqqLoginController(root);
+  const icqqLoginWeb = createIcqqLoginWeb(icqqLogin, { signal: lifecycle.signal, publicBase: () => fileBase });
   let optionalConfiguration: ConfiguredOptionalProtocols = { gateways: [], icqq: [] };
   let optionalRuntime: ReturnType<typeof startOptionalProtocols> | undefined;
   const optionalTasks: Promise<unknown>[] = [];
@@ -3831,6 +3833,7 @@ if (import.meta.main) {
         return async (...args) => { await callback(...args); console.info($t("optional-protocol.login-required")); };
       },
     });
+    legacy.httpRoutes.reserveMount(icqqLoginWeb.mount);
     if (milkyWebhookPath) legacy.httpRoutes.reserve(milkyWebhookPath);
     if (miyousheWeb) legacy.httpRoutes.reserveMount(miyousheWeb.mount);
     if (hoyolabLoginWeb) legacy.httpRoutes.reserveMount(hoyolabLoginWeb.mount);
@@ -4520,9 +4523,11 @@ if (import.meta.main) {
         if (new URL(request.url).pathname === panelTransferPath) {
           return panelTransfer?.source.serve(request) ?? new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
         }
-        const login = await icqqLogin.handle(request, () => !stopping && handoff.accepting && (
+        const authorizeLogin = () => !stopping && handoff.accepting && (
           [...auth.keys()].length > 0 && requestAuthorized(request, auth) ||
-          isDirectInternalRequest(request, server?.requestIP?.(request)?.address) && icqqLogin.authorizeLocal(request)));
+          isDirectInternalRequest(request, server?.requestIP?.(request)?.address) && icqqLogin.authorizeLocal(request));
+        const login = await icqqLoginWeb.issue(request, authorizeLogin) ??
+          await icqqLoginWeb.handle(request) ?? await icqqLogin.handle(request, authorizeLogin);
         if (login) return login;
         return await manualCaptcha?.handlePublic(request) ?? publicFiles.handle(request) ?? mediaDelivery.handle(request) ??
           await hoyolabLoginWeb?.handle(request, server) ?? await miyousheWeb?.handle(request) ?? await panel?.(request) ?? await extensions?.assets(request) ?? await assets?.(request) ??
@@ -4654,7 +4659,7 @@ if (import.meta.main) {
         legacyExitHooksRan = await legacy.exitHooks.run(legacyBot, exitReason);
       }
       await Promise.allSettled([...pending, stopPowerSchedule?.(), stopRestartSchedule?.(), stopUpdateSchedule?.(), updateNotices.stop(),
-        moduleTasks.stop(), stopMilky?.(), checkinRuntime?.stop(), dailyNoteReminders?.stop(), ...optionalTasks, icqqLogin.close(), qqBotProfiles?.close()]);
+        moduleTasks.stop(), stopMilky?.(), checkinRuntime?.stop(), dailyNoteReminders?.stop(), ...optionalTasks, icqqLoginWeb.close(), icqqLogin.close(), qqBotProfiles?.close()]);
       miyousheWeb?.close();
       hoyolabLoginWeb?.close();
       panelOwnerSession?.close();

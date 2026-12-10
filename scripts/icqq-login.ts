@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 
-const actions = new Set(["confirmQrCode", "sendSmsCode", "submitSmsCode", "submitSlider"]);
+const actions = new Set(["confirmQrCode", "sendSmsCode", "submitSmsCode", "submitSlider", "resumeAuth", "cancelLogin", "webLink"]);
 const instances = /^[a-z][a-z0-9-]{0,47}$/u;
 const uuid = /^[a-f0-9-]{36}$/u;
 async function privateFile(path: string) {
@@ -23,12 +23,13 @@ export interface LoginCliOptions {
 export async function runIcqqLogin(options: LoginCliOptions) {
  const args = new Map<string,string>();
  for (const value of options.args) {
-  const match=/^--(instance|action|url|input-file)=(.+)$/u.exec(value);
+  const match=/^--(instance|action|url|input-file|public-url)=(.+)$/u.exec(value);
   if (!match || args.has(match[1]!)) throw new Error("icqq-login-arguments");
   args.set(match[1]!,match[2]!);
  }
  const instance=args.get("instance"); const action=args.get("action");
  if (!instance || !instances.test(instance) || (action!==undefined && !actions.has(action))) throw new Error("icqq-login-arguments");
+ if(args.has("public-url")&&action!=="webLink")throw new Error("icqq-login-arguments");
  const base=resolve(options.root,"data/icqq/login");
  const baseInfo=await lstat(base);
  if(!baseInfo.isDirectory() || baseInfo.isSymbolicLink() || (baseInfo.mode & 0o077) || await realpath(base)!==base)throw new Error("icqq-login-private-path");
@@ -52,6 +53,16 @@ export async function runIcqqLogin(options: LoginCliOptions) {
  if(!current.ok)throw new Error(`icqq-login-http:${current.status}`);
  const meta=await current.json() as Record<string,unknown>;
  if(meta.generation!==value.generation)throw new Error("icqq-login-stale");
+ if(action==="webLink"){
+  const publicUrl=args.get("public-url");
+  if(publicUrl){const u=URL.parse(publicUrl);if(!u||u.username||u.password||u.pathname!=="/"||u.search||u.hash||u.protocol!=="https:"&&!(u.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(u.hostname)))throw new Error("icqq-login-public-url");}
+  const issued=await request(new URL(endpoint.href+"/web-link"),{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(publicUrl?{publicUrl}:{}),redirect:"error",signal:AbortSignal.timeout(10_000)});
+  if(!issued.ok)throw new Error(`icqq-login-http:${issued.status}`);
+  const result=await issued.json() as Record<string,unknown>;const link=typeof result.url==="string"?URL.parse(result.url):null;
+  if(!link||link.username||link.password||link.search||!/^\/icqq-login\/[a-f0-9]{32}\/$/u.test(link.pathname)||!/^#ticket=[A-Za-z0-9_-]{43}$/u.test(link.hash)||link.protocol!=="https:"&&!(link.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(link.hostname)))throw new Error("icqq-login-invalid-link");
+  if(publicUrl&&link.origin!==new URL(publicUrl).origin)throw new Error("icqq-login-invalid-link");
+  options.output(JSON.stringify({instance,url:link.href,expiresAt:result.expiresAt}));return;
+ }
  if(!action){
   options.output(JSON.stringify({instance,generation:value.generation,kind:meta.kind,url:meta.url,phone:meta.phone,
    ...(meta.hasImage?{qrPath:join(directory,"qr.png")}:{})}));return;
