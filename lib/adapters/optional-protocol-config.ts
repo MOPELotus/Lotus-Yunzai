@@ -24,7 +24,7 @@ export interface ConfiguredOptionalProtocols {
 }
 const instancePattern = /^[a-z][a-z0-9-]{0,47}$/u;
 const properties = {
-  qqbot: new Set(["appId", "appSecret", "sandbox", "groupAndPrivate", "guild", "guildDirect", "transport", "interactions", "allowedButtonSchemes", "proactive", "members", "guildDiscovery", "userInfo", "scopeOperations", "noticeGroups", "operatorPrincipals"]),
+  qqbot: new Set(["appId", "appSecret", "sandbox", "groupAndPrivate", "guild", "guildDirect", "transport", "interactions", "allowedButtonSchemes", "proactive", "members", "guildDiscovery", "userInfo", "moderationRecall", "scopeOperations", "noticeGroups", "operatorPrincipals"]),
   icqq: new Set(["account", "password", "platform", "version", "signEndpoint", "dataDirectory", "loginTimeoutMs"]),
 };
 function object(value: unknown): Record<string, unknown> | undefined {

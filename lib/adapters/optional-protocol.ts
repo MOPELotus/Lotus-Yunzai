@@ -110,6 +110,7 @@ export interface ProtocolSend {
   readActorProfile?(actorId?:string,signal?:AbortSignal):Promise<ProtocolActorProfile|undefined>;
   readMessage?(signal?:AbortSignal):Promise<ProtocolReadMessageResult>;
   (parts: readonly ProtocolReplyPart[]): Promise<ProtocolReceipt>;
+  recallModeratedMessage?(policy: ProtocolModerationPolicy, options: { readonly authority: string }): Promise<ProtocolScopeOperationResult>;
   readTargetScope?(target: ProtocolProactiveTarget, operation: ProtocolTargetReadOperation): Promise<ProtocolScopeOperationResult>;
   listMembersFromTarget?(target: ProtocolProactiveTarget): Promise<ProtocolMemberListResult>;
   readModerationPolicy?(policy: ProtocolModerationPolicy, options: ProtocolModerationReadOptions): Promise<ProtocolScopeOperationResult>;
@@ -139,6 +140,7 @@ export type ProtocolReceipt =
   | { readonly status: "rejected" | "unknown" | "unsupported" };
 
 export interface ProtocolGateway {
+  recallModeratedMessage?(policy: ProtocolModerationPolicy, route: ProtocolRoute, options: { readonly authority: string }, signal: AbortSignal): Promise<ProtocolScopeOperationResult>;
   readTargetScope?(target: ProtocolProactiveTarget, operation: ProtocolTargetReadOperation, signal: AbortSignal): Promise<ProtocolScopeOperationResult>;
   listMembersFromTarget?(target: ProtocolProactiveTarget, signal: AbortSignal): Promise<ProtocolMemberListResult>;
   readModerationPolicy?(policy: ProtocolModerationPolicy, options: ProtocolModerationReadOptions, signal: AbortSignal): Promise<ProtocolScopeOperationResult>;

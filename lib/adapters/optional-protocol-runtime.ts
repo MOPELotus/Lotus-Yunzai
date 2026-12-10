@@ -86,6 +86,17 @@ export function startOptionalProtocols(registrations: readonly OptionalProtocolR
     emitReceipt(target.scope, receipt, active);
     return receipt;
   }
+  async function recallModeratedMessage(policy: ProtocolModerationPolicy, route: ProtocolRoute, options: {readonly authority:string}, callerSignal?: AbortSignal): Promise<ProtocolScopeOperationResult> {
+    const rejected = (): ProtocolScopeOperationResult => ({status:"rejected",failure:{stage:"authorization",reason:"scope"}});
+    if (!policy?.scope || !policy.conversation || !route?.scope || !route.conversation || !route.replyTo || protocolConversationKey(policy) !== protocolConversationKey(route)) return rejected();
+    const registration = lookup.get(uniqueKey(route.scope.adapter, route.scope.instance));
+    const lifecycle = registration && sessions.get(registration);
+    const active = lifecycle && (callerSignal ? AbortSignal.any([lifecycle, callerSignal]) : lifecycle);
+    if (!registration || !active || active.aborted || !live.has(registration)) return rejected();
+    if (!registration.gateway.recallModeratedMessage) return {status:"unsupported"};
+    // The SDK accepts only a currently observed incoming message, never an arbitrary recall ID.
+    return registration.gateway.recallModeratedMessage(policy, route, options, active).catch(() => ({status:"unknown"} as const));
+  }
   async function readTargetScope(target: ProtocolProactiveTarget, operation: ProtocolTargetReadOperation, callerSignal?: AbortSignal): Promise<ProtocolScopeOperationResult> {
     const rejected = (): ProtocolScopeOperationResult => ({status:"rejected",failure:{stage:"authorization",reason:"scope"}});
     if (!target?.scope || !target.conversation) return rejected();
@@ -299,6 +310,7 @@ export function startOptionalProtocols(registrations: readonly OptionalProtocolR
             if(profile) { profiles.set(cacheKey,{at:Date.now(),profile}); if(profiles.size>rememberLimit) profiles.delete(profiles.keys().next().value!); }
             return profile ?? remembered;
           };
+          if (gateway.recallModeratedMessage) send.recallModeratedMessage = (policy, options) => recallModeratedMessage(policy, {scope, conversation, replyTo:messageId}, options, active);
           if (gateway.readTargetScope) send.readTargetScope = async (target, operation) => {
             if (!target?.scope || !target.conversation || protocolConversationKey(target) !== protocolConversationKey(message)) return {status:"rejected"};
             return readTargetScope(target, operation, active);
@@ -391,6 +403,7 @@ export function startOptionalProtocols(registrations: readonly OptionalProtocolR
     issueGuildMuteGrant,
     issueModerationPolicy,
     readTargetScope,
+    recallModeratedMessage,
     listMembersFromTarget,
     readModerationPolicy,
     deriveModerationGrant,

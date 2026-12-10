@@ -155,3 +155,24 @@ test('moderation policy derives from durable consent at due time and never repla
   c2.abort();await restored.done;expect(await restored.deriveModerationGrant(policy!,options)).toBeUndefined();expect((await restored.executeModerationGrant(grant!,options)).status).toBe('rejected');
  }finally{c2.abort();await restored.done;}
 });
+
+test('moderated recall uses current observed incoming ID and keeps unknown DELETE one-shot',async()=>{
+ const config=parseQqBotConfig({instance:'recall',appId:'123',appSecret:'synthetic-moderated-recall',transport:'webhook',moderationRecall:true,scopeOperations:['group.bot-state','group.member']});const deletes:string[]=[];
+ const request=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+  const path=new URL(String(input)).pathname;if(path.includes('getAppAccessToken'))return Response.json({access_token:'synthetic',expires_in:7200});
+  if(path.endsWith('/bot_state'))return Response.json({member_openid:'bot',member_role:'admin',allow_proactive_msg:false});
+  if(path.includes('/members/')){const id=path.split('/').at(-1)!;return Response.json({member_openid:id,member_role:id==='operator'?'admin':'member',username:'synthetic'});}
+  if(init?.method==='DELETE'){deletes.push(path);return Response.json({},{status:503});}throw Error('unexpected route');
+ }) as typeof fetch;
+ const c=new AbortController();const senders=new Map<string,ProtocolSend>();const runtime=startOptionalProtocols([{adapter:'qqbot',instance:'recall',gateway:createQqBotGateway(config,{request})}],{signal:c.signal,dispatch:async(m,_s,s)=>{senders.set(m.messageId,s);return undefined;}});
+ async function deliver(id:string,actor:string){const raw=JSON.stringify({op:0,t:'GROUP_AT_MESSAGE_CREATE',d:{id,timestamp:new Date().toISOString(),group_openid:'group',author:{member_openid:actor},content:'synthetic'}}),ts=String(Math.floor(Date.now()/1000));await runtime.handleWebhook(new Request('http://localhost/adapters/qqbot/recall/webhook',{method:'POST',body:raw,headers:{'x-bot-appid':'123','x-signature-timestamp':ts,'x-signature-ed25519':sign(null,Buffer.from(ts+raw),webhookKeys(config.appSecret).privateKey).toString('hex')}}));for(let i=0;i<100&&!senders.has(id);i++)await Bun.sleep(2);}
+ try{
+  await deliver('policy-trigger','operator');const policy=await senders.get('policy-trigger')!.issueModerationPolicy!({actions:[{type:'recall'}],authority:'current-authority',expiresAt:Date.now()+60000});expect(policy).toBeDefined();
+  await deliver('actual-incoming','subject');const sender=senders.get('actual-incoming')!;
+  expect((await sender.recallModeratedMessage!({...policy!,conversation:{...policy!.conversation,id:'foreign'}},{authority:'current-authority'})).status).toBe('rejected');
+  expect((await runtime.recallModeratedMessage(policy!,{scope:policy!.scope,conversation:policy!.conversation,replyTo:'not-observed'},{authority:'current-authority'})).status).toBe('rejected');
+  expect((await sender.recallModeratedMessage!(policy!,{authority:'wrong'})).status).toBe('rejected');expect(deletes).toEqual([]);
+  expect((await sender.recallModeratedMessage!(policy!,{authority:'current-authority'})).status).toBe('unknown');expect((await sender.recallModeratedMessage!(policy!,{authority:'current-authority'})).status).toBe('unknown');expect(deletes).toEqual(['/v2/groups/group/messages/actual-incoming']);
+  c.abort();await runtime.done;expect((await sender.recallModeratedMessage!(policy!,{authority:'current-authority'})).status).toBe('rejected');expect(deletes).toHaveLength(1);
+ }finally{c.abort();await runtime.done;}
+});
