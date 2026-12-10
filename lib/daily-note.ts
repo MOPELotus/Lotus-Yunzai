@@ -1,9 +1,11 @@
+import { matchesQqBotDelegatedExecution } from "./adapters/qqbot-execute.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import { createProfileStore, loadOfficialArtwork, MAX_PROFILE_ID, ProfileError, profileGames, type Game } from "@lotus-yunzai/account";
 import { createProfileHoyoClient, DailyNoteRequestError, HoyoRequestError, type DailyNoteSnapshot } from "@lotus-yunzai/hoyo-client";
 import type { DailyNoteCardItem, DailyNoteCardModel } from "@lotus-yunzai/skia/daily-note";
+import { isScopedBusinessIdentity, matchesScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import type { CommandModule } from "./commands.ts";
 import type { MessageReply } from "./messages.ts";
 
@@ -137,9 +139,21 @@ function textReply(groups: DailyNoteCardModel["groups"]) {
 }
 
 export function dailyNoteCommands(directory: string | undefined, signal: AbortSignal,
-  transport: Parameters<typeof createProfileHoyoClient>[1] = fetch): CommandModule {
-  const profiles = createProfileStore(directory);
-  const client = createProfileHoyoClient(profiles, transport);
+  transport: Parameters<typeof createProfileHoyoClient>[1] = fetch, options: {
+    readonly profileScope?: GameCommandIdentity;
+    readonly profiles?: ReturnType<typeof createProfileStore>;
+    readonly makeClient?: typeof createProfileHoyoClient;
+    readonly renderPage?: (page: DailyNoteCardModel, options: { readonly signal: AbortSignal; readonly inlineImageByteLimit?: number }) => Promise<MessageReply | undefined>;
+  } = {}): CommandModule {
+  const scope=options.profileScope;
+  if(scope&&(!isScopedBusinessIdentity(scope)||!scope.current()))throw new DOMException("daily-note-scope-invalid","AbortError");
+  if(scope)signal=AbortSignal.any([signal,scope.signal]);
+  const profiles = scope?.store ?? options.profiles ?? createProfileStore(directory);
+  const scopedTransport:typeof transport=scope?async(url,init)=>{
+    await scope.verify();signal.throwIfAborted();
+    return transport(url,{...init,signal:AbortSignal.any([signal,...(init.signal?[init.signal]:[])])});
+  }:transport;
+  const client = (options.makeClient ?? createProfileHoyoClient)(profiles, scopedTransport);
   return {
     name: "@lotus-yunzai/daily-note",
     commands: {},
@@ -149,20 +163,26 @@ export function dailyNoteCommands(directory: string | undefined, signal: AbortSi
       const { profileId, games } = command;
       if (profileId !== undefined && profileId > MAX_PROFILE_ID) return;
       const { user_id } = context;
-      if (!user_id || !Number.isSafeInteger(user_id) || user_id < 1) return $t("lib.daily-note.text_6de6dd8244");
+      if(scope){
+        if((context.isDelegated&&!matchesQqBotDelegatedExecution(context))||context.profileOwner!==scope||!scope.current()||
+          (context.message_type!=="private"&&context.message_type!=="group")||
+          (context.protocolMessage!==undefined&&!matchesScopedBusinessIdentity(scope,context.protocolMessage)))return;
+      } else if(context.profileOwner!==undefined)return;
+      if (!scope && (!user_id || !Number.isSafeInteger(user_id) || user_id < 1)) return $t("lib.daily-note.text_6de6dd8244");
       const privateSession = context.message_type === "private" && !context.isDelegated
-        ? context.privateCredentialSignal : undefined;
-      const session = context.isDelegated ? context.delegationSignal : context.message_type === "group"
-        ? context.groupActivitySignal : privateSession;
+        ? scope?.signal ?? context.privateCredentialSignal : undefined;
+      const session = scope?.signal ?? (context.isDelegated ? context.delegationSignal : context.message_type === "group"
+        ? context.groupActivitySignal : privateSession);
       const active = session ? AbortSignal.any([signal, session]) : signal;
-      if (active.aborted) return [];
-      const qq = String(user_id);
+      const current=()=>!active.aborted&&(!scope||scope.current());
+      if (!current()) return [];
+      const qq = scope?.owner ?? String(user_id);
       await context.reply(profileId
         ? $t("lib.daily-note.text_090231938a", { "profileId": profileId })
         : $t("lib.daily-note.text_be5ceef54e"));
-      if (active.aborted) return [];
+      if (!current()) return [];
       const ids = profileId ? [profileId] : await profiles.listIds(qq).catch(() => undefined);
-      if (active.aborted) return [];
+      if (!current()) return [];
       if (!ids) return $t("lib.daily-note.text_2327128c50");
       if (!ids.length) return $t("lib.daily-note.text_11d48323b3");
 
@@ -170,7 +190,7 @@ export function dailyNoteCommands(directory: string | undefined, signal: AbortSi
       const verifyDelivery: (() => Promise<void>)[] = [];
       const changed = $t("lib.daily-note.text_ab45f18d43");
       for (const id of ids) {
-        if (active.aborted) return [];
+        if (!current()) return [];
         const items: DailyNoteCardItem[] = [];
         try {
           const { sources: saved, verifyReadOnly } = await profiles.requestContextsForRead(qq, id, games);
@@ -183,7 +203,7 @@ export function dailyNoteCommands(directory: string | undefined, signal: AbortSi
             includeStarRailCheckin: true,
             onCredentialRefresh(refreshed) { revision = refreshed.revision; },
           });
-          if (active.aborted) return [];
+          if (!current()) return [];
           if (revision && results.some(result => result.status === "fulfilled")) {
             verifyDelivery.push(verifyReadOnly ?? (async () => {
               if ((await profiles.checkinSettings(qq, id)).revision !== revision) {
@@ -227,7 +247,7 @@ export function dailyNoteCommands(directory: string | undefined, signal: AbortSi
             if (items.length === start) items.push({ game, gameName: names[game], ok: false, error: $t("lib.daily-note.text_058b19d469") });
           }
         } catch (error) {
-          if (active.aborted) return [];
+          if (!current()) return [];
           if ((error instanceof HoyoRequestError && error.code === "profile-changed") ||
               (error instanceof ProfileError && error.code === "changed")) {
             return changed;
@@ -239,27 +259,31 @@ export function dailyNoteCommands(directory: string | undefined, signal: AbortSi
 
       const fallbackRenderer = await import("@lotus-yunzai/skia/daily-note").catch(() => undefined);
       for (const page of pagesOf(groups)) {
-        if (active.aborted) return [];
+        if (!current()) return [];
         let reply: MessageReply;
         try {
-          const item = page.groups[0]?.items[0];
-          const renderer = item?.ok && item.game === "sr" ? await import("../plugins/starrail/daily-note-card.ts")
-            : item?.ok && item.game === "zzz" ? await import("../plugins/zzz/daily-note-card.ts")
-            : item?.game === "gs" ? await import("../plugins/genshin/daily-note-card.ts") : fallbackRenderer;
-          const avatarArtwork = renderer && await loadOfficialArtwork(page.groups.flatMap(({ items }) =>
-            items.flatMap(({ avatar, expeditions }) => [avatar, ...(expeditions?.flatMap(({ avatars }) => avatars) ?? [])])), { signal: active });
-          const image = await renderer?.renderDailyNoteCard(page, { resourceDirectory: Bun.env.LOTUS_DAILY_NOTE_RESOURCES || undefined,
-            avatarArtwork, signal: active, inlineImageByteLimit: context.inlineImageByteLimit });
-          reply = image ? { type: "image", file: image.png } : textReply(page.groups);
+          if(options.renderPage){
+            reply=await options.renderPage(page,{signal:active,inlineImageByteLimit:context.inlineImageByteLimit})??textReply(page.groups);
+          }else{
+            const item = page.groups[0]?.items[0];
+            const renderer = item?.ok && item.game === "sr" ? await import("../plugins/starrail/daily-note-card.ts")
+              : item?.ok && item.game === "zzz" ? await import("../plugins/zzz/daily-note-card.ts")
+              : item?.game === "gs" ? await import("../plugins/genshin/daily-note-card.ts") : fallbackRenderer;
+            const avatarArtwork = renderer && await loadOfficialArtwork(page.groups.flatMap(({ items }) =>
+              items.flatMap(({ avatar, expeditions }) => [avatar, ...(expeditions?.flatMap(({ avatars }) => avatars) ?? [])])), { signal: active });
+            const image = await renderer?.renderDailyNoteCard(page, { resourceDirectory: Bun.env.LOTUS_DAILY_NOTE_RESOURCES || undefined,
+              avatarArtwork, signal: active, inlineImageByteLimit: context.inlineImageByteLimit });
+            reply = image ? { type: "image", file: image.png } : textReply(page.groups);
+          }
         } catch {
           reply = textReply(page.groups);
         }
         try {
           await Promise.all(verifyDelivery.map(verify => verify()));
         } catch {
-          return active.aborted ? [] : changed;
+          return !current() ? [] : changed;
         }
-        if (active.aborted) return [];
+        if (!current()) return [];
         if (await context.reply(reply) === false) break;
       }
       return [];

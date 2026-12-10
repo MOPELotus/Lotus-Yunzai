@@ -1,3 +1,4 @@
+import { dailyNoteCommands } from "../daily-note.ts";
 import { createTranslator } from "../../packages/i18n/index.ts";
 import commonMessageCatalog from "../../i18n/zh-CN.json";
 const $t = createTranslator("core", commonMessageCatalog.messages);
@@ -35,7 +36,7 @@ import { createPreviewRedeemRunner } from '../redeem-code-runner.ts';
 import { createInternationalRedeemRunner } from '../international-redeem-runner.ts';
 import { createCnAvailableRedeemRunner } from '../cn-available-redeem-runner.ts';
 import { createRedeemProfileAccess } from '../redeem-profile-access.ts';
-import { isScopedBusinessIdentity, type ScopedBusinessIdentity } from '../scoped-business-identity.ts';
+import { isScopedBusinessIdentity, matchesScopedBusinessIdentity, type ScopedBusinessIdentity } from '../scoped-business-identity.ts';
 import type { MessageReply } from '../messages.ts';
 
 export interface QqBotCommonBusinessOptions {
@@ -47,6 +48,7 @@ export interface QqBotCommonBusinessOptions {
   readonly notify?: (input: { readonly profileId: number; readonly reply: MessageReply; readonly signal: AbortSignal; readonly verify: () => Promise<void> }) => Promise<unknown>;
   readonly checkinConfig?: CheckinScheduleConfig;
   readonly checkin?: Pick<NonNullable<Parameters<typeof gameCheckinCommands>[2]>, 'makeClient' | 'renderReceipt' | 'manualRelay' | 'prepareDevice' | 'waitForReadRetry'>;
+  readonly dailyNote?: Pick<NonNullable<Parameters<typeof dailyNoteCommands>[3]>, 'makeClient' | 'renderPage'>;
   readonly makeAccountClient?: Parameters<typeof accountCommands>[2];
   readonly renderAccountCard?: Parameters<typeof accountCommands>[3];
 }
@@ -64,7 +66,8 @@ export function createQqBotCommonBusiness(options: QqBotCommonBusinessOptions) {
   };
   const current = () => scope.current() && !signal.aborted && !taskContext.getStore()?.signal.aborted;
   const verify = async () => { signal.throwIfAborted(); taskContext.getStore()?.signal.throwIfAborted(); await scope.verify(); };
-  const accepts = (context: CommandContext) => context.profileOwner === scope && !context.isDelegated && scope.current() && !signal.aborted;
+  const accepts = (context: CommandContext) => context.profileOwner === scope && !context.isDelegated && scope.current() && !signal.aborted &&
+    (context.protocolMessage === undefined || matchesScopedBusinessIdentity(scope, context.protocolMessage));
   const notify = async (profileId: number, reply: MessageReply, active: AbortSignal = signal, check: () => Promise<void> = verify) => {
     await verify(); await check(); active.throwIfAborted();
     const settings = await profiles.checkinSettings(scope.owner, profileId);
@@ -188,6 +191,7 @@ export function createQqBotCommonBusiness(options: QqBotCommonBusinessOptions) {
     },
   };
   const modules: readonly CommandModule[] = [taskModule, personal, accounts,
+    dailyNoteCommands(undefined, signal, transport, { ...options.dailyNote, profileScope: scope }),
     checkinRegistrationCommands(undefined, signal, { profileScope: scope, canRegister: accepts,
       addRegisteredProfile: scheduler.addRegisteredProfile, viewProfile }),
     checkinProfileCommands(undefined, signal, { profileScope: scope, reconcilePlans: scheduler.reconcileExistingPlans, viewProfile }),

@@ -43,7 +43,17 @@ export interface MusicCard {
 
 export type ReadCurrentGroupMembers = () => Promise<readonly { id: number; name?: string }[] | undefined>;
 
+export interface ProtocolQuotedMessage {
+  readonly actor:string; readonly actorProfile?: import("./adapters/optional-protocol.ts").ProtocolActorProfile;
+  readonly messageId:string; readonly conversationKey:string; readonly message:readonly InboundSegment[];
+  readonly attachment?: IncomingChatFile;
+}
+
 export interface MessageEvent extends DelegatedPanelOriginalContext {
+  readonly protocolExecute?: import("./adapters/qqbot-execute.ts").QqBotExecuteSession;
+  readonly protocolDelegation?: import("./adapters/qqbot-execute.ts").QqBotDelegatedLease;
+  readonly protocolAvatar?: (actorId?:string,signal?:AbortSignal)=>Promise<Uint8Array|undefined>;
+  readonly protocolQuote?: (signal:AbortSignal)=>Promise<ProtocolQuotedMessage|undefined>;
   readonly profileOwner?: ScopedBusinessIdentity;
   readonly protocolDelivery?: ProtocolBusinessDelivery;
   readonly protocolMessage?: ProtocolIncomingMessage;

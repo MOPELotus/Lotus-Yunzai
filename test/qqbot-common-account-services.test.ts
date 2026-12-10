@@ -27,7 +27,7 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "lotus-qqbot-common-account-"));
   const store = createProfileStore(root, { scopedOwner: owner });
   await store.saveLogin(await store.openLoginSlot(owner), login);
-  const makeScope = (conversationKey = "private") => issueScopedBusinessIdentity({ principal, realmKey: "b".repeat(64),
+  const makeScope = (conversationKey = "private") => issueScopedBusinessIdentity({protocolActor:"fixture", principal, realmKey: "b".repeat(64),
     conversationKey, authRevision: "fixture-revision", store, dataRoot: root, storageOwnerKey: owner, current: () => true, signal: new AbortController().signal });
   return { root, store, makeScope, scope: makeScope(), close: () => rm(root, { recursive: true, force: true }) };
 }

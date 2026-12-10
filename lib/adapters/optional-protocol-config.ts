@@ -1,6 +1,10 @@
+import { qqBotNoticeSupports, type QqBotNoticeCapabilities } from "./qqbot-notice-support.ts";
+import type { ProtocolIncomingMessage } from "./optional-protocol.ts";
+import type { QqBotNoticeCategory } from "./qqbot-notices.ts";
 import { fileURLToPath } from "node:url";
 import { isAbsolute, join } from "node:path";
 import { readOptionalConfigFile } from "../config.ts";
+import { createQqBotOperatorPermissions, parseQqBotOperatorPrincipals, type QqBotOperatorPolicy } from "./qqbot-operator-policy.ts";
 import type { ProtocolGateway } from "./optional-protocol.ts";
 import type { OptionalProtocolRegistration } from "./optional-protocol-runtime.ts";
 import type { QqBotDependencies } from "../../adapters/qqbot/index.ts";
@@ -13,12 +17,14 @@ export interface ConfiguredIcqqInstance {
   readonly factory: IcqqNativeSdkFactory;
 }
 export interface ConfiguredOptionalProtocols {
+  readonly qqBotOperatorPermissions?: ReturnType<typeof createQqBotOperatorPermissions>;
   readonly gateways: readonly OptionalProtocolRegistration[];
   readonly icqq: readonly ConfiguredIcqqInstance[];
+  readonly qqBotNoticeSupports?: (source: ProtocolIncomingMessage, category: QqBotNoticeCategory) => boolean;
 }
 const instancePattern = /^[a-z][a-z0-9-]{0,47}$/u;
 const properties = {
-  qqbot: new Set(["appId", "appSecret", "sandbox", "groupAndPrivate", "guild", "guildDirect", "transport", "interactions"]),
+  qqbot: new Set(["appId", "appSecret", "sandbox", "groupAndPrivate", "guild", "guildDirect", "transport", "interactions", "allowedButtonSchemes", "proactive", "members", "guildDiscovery", "userInfo", "scopeOperations", "noticeGroups", "operatorPrincipals"]),
   icqq: new Set(["account", "password", "platform", "version", "signEndpoint", "dataDirectory", "loginTimeoutMs"]),
 };
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -37,6 +43,7 @@ export function parseOptionalProtocolSettings(adapter: OptionalProtocolId, input
     if (!instancePattern.test(instance) || !options || Object.keys(options).some(key => !properties[adapter].has(key))) {
       throw new Error(`optional-protocol:${adapter}:instance`);
     }
+    if (adapter === "qqbot") parseQqBotOperatorPrincipals(options.operatorPrincipals);
     return { instance, options };
   });
 }
@@ -48,12 +55,16 @@ export interface OptionalProtocolLoadOptions {
   readonly signal: AbortSignal;
   readonly loadModule?: <T extends OptionalProtocolId>(adapter: T) => Promise<Modules[T]>;
   readonly onQqBotInteraction?: (instance: string) => QqBotDependencies["onInteraction"];
+  readonly onQqBotNotice?: (instance: string) => QqBotDependencies["onNotice"];
+  readonly onQqBotLifecycle?: (instance: string) => QqBotDependencies["onLifecycle"];
   readonly onIcqqChallenge?: (instance: string) => IcqqSdkOptions["onLoginChallenge"];
 }
 /** Only explicitly enabled adapters are imported. Package credentials stay in the package manager. */
 export async function loadConfiguredOptionalProtocols(root: URL, options: OptionalProtocolLoadOptions): Promise<ConfiguredOptionalProtocols> {
   const gateways: OptionalProtocolRegistration[] = [];
   const icqq: ConfiguredIcqqInstance[] = [];
+  const operatorPolicies: QqBotOperatorPolicy[] = [];
+  const noticeCapabilities: QqBotNoticeCapabilities[] = [];
   const load = options.loadModule ?? (async (adapter: OptionalProtocolId) => adapter === "qqbot"
     ? import("../../adapters/qqbot/index.ts") : import("../../adapters/icqq/src/index.ts"));
   for (const adapter of ["qqbot", "icqq"] as const) {
@@ -65,7 +76,13 @@ export async function loadConfiguredOptionalProtocols(root: URL, options: Option
       if (adapter === "qqbot") {
         const mod = await load("qqbot") as Modules["qqbot"];
         for (const { instance, options: settings } of instances) {
-          const gateway: ProtocolGateway = mod.createQqBotGateway(mod.parseQqBotConfig({ ...settings, instance }), {onInteraction: options.onQqBotInteraction?.(instance)});
+          const { operatorPrincipals, ...sdkSettings } = settings;
+          const parsed = mod.parseQqBotConfig({ ...sdkSettings, instance });
+          noticeCapabilities.push({ instance, appId: parsed.appId, groupAndPrivate: parsed.groupAndPrivate !== false,
+            guild: parsed.guild !== undefined && parsed.guild !== "off", noticeGroups: Object.freeze([...(parsed.noticeGroups ?? [])]) });
+          const principals = parseQqBotOperatorPrincipals(operatorPrincipals);
+          if (principals.length) operatorPolicies.push({ instance, appId: parsed.appId, principals });
+          const gateway: ProtocolGateway = mod.createQqBotGateway(parsed, {onInteraction: options.onQqBotInteraction?.(instance), onNotice: options.onQqBotNotice?.(instance), onLifecycle: options.onQqBotLifecycle?.(instance)});
           gateways.push({ adapter, instance, gateway });
         }
       } else {
@@ -94,5 +111,5 @@ export async function loadConfiguredOptionalProtocols(root: URL, options: Option
       throw new Error(`optional-protocol:${adapter}:load-failed`);
     }
   }
-  return { gateways, icqq };
+  return { gateways, icqq, ...(noticeCapabilities.length ? { qqBotNoticeSupports: (source: ProtocolIncomingMessage, category: QqBotNoticeCategory) => noticeCapabilities.some(config => qqBotNoticeSupports(config, source, category)) } : {}), ...(operatorPolicies.length && { qqBotOperatorPermissions: createQqBotOperatorPermissions(operatorPolicies) }) };
 }

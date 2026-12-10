@@ -146,6 +146,7 @@
         "@lotus-yunzai/http": "workspace:*",
         "@lotus-yunzai/skia": "workspace:*",
         "cheerio": "1.0.0",
+        "cron-parser": "4.9.0",
         "qrcode": "1.5.4",
         "skia-canvas": "4.0.2",
         "sm-crypto": "0.4.0",

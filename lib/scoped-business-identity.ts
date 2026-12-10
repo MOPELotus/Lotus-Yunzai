@@ -33,6 +33,7 @@ export function issueScopedBusinessIdentity(options:{
   readonly dataRoot:string;readonly storageOwnerKey:string;
   readonly current:()=>boolean;readonly signal:AbortSignal;
   readonly permissions?:readonly ScopedBusinessPermission[];
+  readonly verify?:()=>Promise<void>;
 }):ScopedBusinessIdentity {
   if(!/^[a-f0-9]{64}$/u.test(options.realmKey)||!/^[a-f0-9]{64}$/u.test(options.principal)||
     options.storageOwnerKey!==`qqbot_${options.principal}`||!isAbsolute(options.dataRoot)||typeof options.conversationKey!=="string"||!options.conversationKey.length||options.conversationKey.length>16384||typeof options.authRevision!=="string"||!options.authRevision.length||options.authRevision.length>256||/[\p{Cc}\p{Cf}]/u.test(options.authRevision)||typeof options.protocolActor!=="string"||!options.protocolActor.length||options.protocolActor.length>512||/[\p{Cc}\p{Cf}]/u.test(options.protocolActor))throw invalid();
@@ -42,7 +43,7 @@ export function issueScopedBusinessIdentity(options:{
     let valid=false;try{valid=!signal.aborted&&options.current();}catch{}
     if(!valid&&!cancelled.signal.aborted)cancelled.abort(invalid());return valid;
   };
-  const verify=async()=>{if(!current())throw invalid();};
+  const verify=async()=>{if(!current())throw invalid();await options.verify?.();if(!current())throw invalid();};
   const store=Object.freeze(Object.fromEntries(Object.entries(options.store).map(([key,original])=>[key,
     typeof original!=="function"?original:async(...args:unknown[])=>{
       await verify();const value=await Reflect.apply(original,options.store,args);await verify();return value;

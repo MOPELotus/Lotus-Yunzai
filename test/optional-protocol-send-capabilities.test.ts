@@ -1,0 +1,119 @@
+import {expect,test} from 'bun:test';
+import {sign} from 'node:crypto';
+import {createQqBotGateway,parseQqBotConfig} from '../adapters/qqbot/index.ts';
+import {webhookKeys} from '../adapters/qqbot/webhook.ts';
+import {startOptionalProtocols} from '../lib/adapters/optional-protocol-runtime.ts';
+import type {ProtocolGateway,ProtocolIncomingMessage,ProtocolSend,ProtocolProactiveTarget} from '../lib/adapters/optional-protocol.ts';
+
+test('runtime batch and signed proactive reach child REST; abort revokes captured sends',async()=>{
+ const c=new AbortController();const calls:Record<string,unknown>[]=[];let sender:ProtocolSend|undefined;
+ const config=parseQqBotConfig({instance:'notify',appId:'123',appSecret:'synthetic-capabilities',transport:'webhook',proactive:['group']});
+ const request=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+  if(String(input).includes('getAppAccessToken'))return Response.json({access_token:'synthetic-access',expires_in:7200});
+  calls.push(JSON.parse(String(init?.body)));return Response.json({id:`real-mock-${calls.length}`});
+ }) as typeof fetch;
+ const gateway=createQqBotGateway(config,{request});const receipts:string[]=[];
+ const runtime=startOptionalProtocols([{adapter:'qqbot',instance:'notify',gateway}],{signal:c.signal,dispatch:async(_m,_s,send)=>{sender=send;return undefined;},onReceipt:(_s,r)=>receipts.push(r.status)});
+ try{
+  const raw=JSON.stringify({op:0,t:'GROUP_AT_MESSAGE_CREATE',d:{id:'origin',timestamp:new Date().toISOString(),group_openid:'opaque-group',author:{member_openid:'opaque-user'},content:'#subscribe'}});
+  const ts=String(Math.floor(Date.now()/1000));
+  await runtime.handleWebhook(new Request('http://localhost/adapters/qqbot/notify/webhook',{method:'POST',body:raw,headers:{'x-bot-appid':'123','x-signature-timestamp':ts,'x-signature-ed25519':sign(null,Buffer.from(ts+raw),webhookKeys(config.appSecret).privateKey).toString('hex')}}));
+  for(let i=0;i<100&&!sender;i++)await Bun.sleep(2);
+  expect(sender).toBeDefined();
+  expect(await sender!.many!([[{type:'text',text:'one'}],[{type:'text',text:'two'}]])).toMatchObject({status:'complete',completed:2,remaining:0,receipts:[{messageId:'real-mock-1'},{messageId:'real-mock-2'}]});
+  expect(calls.map(x=>x.msg_id)).toEqual(['origin','origin']);
+  const target=sender!.createProactiveTarget!()!;expect(target.token).toBeTruthy();
+  expect(await sender!.proactive!(target,[{type:'text',text:'scheduled'}])).toEqual({status:'accepted',messageId:'real-mock-3'});
+  expect(calls[2]!.msg_id).toBeUndefined();expect(calls[2]!.event_id).toBeUndefined();
+  expect((await sender!.proactive!({...target,conversation:{...target.conversation,id:'foreign'}},[{type:'text',text:'no'}])).status).toBe('rejected');
+  expect((await runtime.proactive(JSON.parse(JSON.stringify(target)),[{type:'text',text:'durable'}])).status).toBe('accepted');
+  expect(receipts).toEqual(['accepted','accepted','accepted','accepted']);
+  c.abort();await runtime.done;
+  expect(sender!.createProactiveTarget!()).toBeUndefined();
+  expect((await sender!.sendProactive!(target,[{type:'text',text:'late'}])).status).toBe('rejected');
+  expect((await runtime.proactive(target,[{type:'text',text:'late'}])).status).toBe('rejected');
+  expect(await sender!.many!([[{type:'text',text:'late'}]])).toEqual({status:'rejected',receipts:[],completed:0,remaining:1});
+  expect(calls).toHaveLength(4);
+ }finally{c.abort();await runtime.done;}
+});
+
+test('batch transport uncertainty is returned once without fabricated receipts or replay',async()=>{
+ const c=new AbortController();let receive!:(m:ProtocolIncomingMessage)=>Promise<void>;let send:ProtocolSend|undefined;let attempts=0;
+ const gateway:ProtocolGateway={start:async(fn,signal)=>{receive=fn;await new Promise<void>(r=>signal.addEventListener('abort',()=>r(),{once:true}));},send:async()=>({status:'unsupported'}),sendMany:async()=>{attempts++;throw Error('uncertain');}};
+ const runtime=startOptionalProtocols([{adapter:'qqbot',instance:'uncertain',gateway}],{signal:c.signal,dispatch:async(_m,_s,s)=>{send=s;return undefined;}});
+ try{
+  await receive({scope:{adapter:'qqbot',instance:'uncertain',account:'123'},conversation:{kind:'group',id:'opaque'},actor:'actor',messageId:'msg',parts:[]});
+  expect(send!.createProactiveTarget).toBeUndefined();
+  expect(await runtime.listJoinedGuilds({scope:{adapter:'qqbot',instance:'uncertain',account:'123'},conversation:{kind:'group',id:'opaque'},replyTo:'msg'})).toEqual({status:'unsupported',guilds:[],pages:0});
+  expect(await send!.many!([[{type:'text',text:'one'}],[{type:'text',text:'two'}]])).toEqual({status:'unknown',receipts:[],completed:0,remaining:0});
+  expect(attempts).toBe(1);
+ }finally{c.abort();await runtime.done;}
+});
+
+test('members and management bind observed scope, preserve provider domain and never replay unknown writes',async()=>{
+ const c=new AbortController();const calls:string[]=[];let sender:ProtocolSend|undefined;let route:ProtocolIncomingMessage|undefined;
+ const config=parseQqBotConfig({instance:'manage',appId:'123',appSecret:'synthetic-manage',transport:'webhook',members:true,proactive:['group'],scopeOperations:['group.info','group.member','group.remove-members']});
+ const request=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+  const path=new URL(String(input)).pathname;
+  if(path.includes('getAppAccessToken'))return Response.json({access_token:'synthetic-access',expires_in:7200});calls.push(path);
+  if(path.endsWith('/members'))return Response.json({members:[{member_openid:'opaque-user',member_role:'member'}],next_cursor:''});
+  if(path.endsWith('/members/opaque-user'))return Response.json({member_openid:'opaque-user',member_role:'admin',username:'synthetic'});
+  if(path.endsWith('/info'))return Response.json({group_openid:'opaque-group',group_name:'synthetic',group_member_num:1});
+  if(path.endsWith('/batch_remove_members'))return Response.json({},{status:503});
+  throw Error('unexpected path');
+ }) as typeof fetch;
+ const gateway=createQqBotGateway(config,{request});const runtime=startOptionalProtocols([{adapter:'qqbot',instance:'manage',gateway}],{signal:c.signal,dispatch:async(m,_s,s)=>{sender=s;route={...m,replyTo:m.messageId};return undefined;}});
+ try{
+  const raw=JSON.stringify({op:0,t:'GROUP_AT_MESSAGE_CREATE',d:{id:'origin',timestamp:new Date().toISOString(),group_openid:'opaque-group',author:{member_openid:'opaque-user'},content:'#manage'}}),ts=String(Math.floor(Date.now()/1000));
+  await runtime.handleWebhook(new Request('http://localhost/adapters/qqbot/manage/webhook',{method:'POST',body:raw,headers:{'x-bot-appid':'123','x-signature-timestamp':ts,'x-signature-ed25519':sign(null,Buffer.from(ts+raw),webhookKeys(config.appSecret).privateKey).toString('hex')}}));
+  for(let i=0;i<100&&!sender;i++)await Bun.sleep(2);
+  expect(await sender!.listMembers!()).toMatchObject({status:'complete',pages:1,membership:{kind:'group',id:'opaque-group'},members:[{id:'opaque-user',role:'member'}],scope:route!.scope,conversation:route!.conversation});
+  expect(await sender!.scopeOperation!({type:'group.info'})).toEqual({status:'ok',data:{group_openid:'opaque-group',group_name:'synthetic',group_member_num:1}});
+  const foreign={...route!,conversation:{...route!.conversation,id:'foreign'}};
+  expect((await runtime.scopeOperation(foreign,{type:'group.info'})).status).toBe('rejected');
+  expect((await runtime.listMembers(foreign)).status).toBe('rejected');
+  expect((await runtime.scopeOperation(route!,{type:'group.remove-members',members:['opaque-user']})).status).toBe('unknown');
+  expect(calls.filter(x=>x.endsWith('/batch_remove_members'))).toHaveLength(1);
+  const target=sender!.createProactiveTarget!()!;
+  expect(await sender!.readMemberFromTarget!(target,'opaque-user')).toEqual({status:'ok',data:{member_openid:'opaque-user',member_role:'admin',username:'synthetic'}});
+  expect((await runtime.readMemberFromTarget({...target,conversation:{...target.conversation,id:'foreign'}},'opaque-user')).status).toBe('rejected');
+  const c2=new AbortController();const restored=startOptionalProtocols([{adapter:'qqbot',instance:'manage',gateway:createQqBotGateway(config,{request})}],{signal:c2.signal,dispatch:async()=>undefined});
+  try{expect((await restored.readMemberFromTarget(JSON.parse(JSON.stringify(target)),'opaque-user')).status).toBe('ok');}finally{c2.abort();await restored.done;}
+
+  const cancelled=new AbortController();cancelled.abort();expect((await runtime.scopeOperation(route!,{type:'group.info'},cancelled.signal)).status).toBe('rejected');
+  c.abort();await runtime.done;expect((await sender!.listMembers!()).status).toBe('rejected');expect((await sender!.scopeOperation!({type:'group.info'})).status).toBe('rejected');expect(calls).toHaveLength(5);
+ }finally{c.abort();await runtime.done;}
+});
+
+test('guild mute grant binds observed actor and survives restart with no write replay',async()=>{
+ const config=parseQqBotConfig({instance:'schedule',appId:'123',appSecret:'synthetic-host-grant',transport:'webhook',guild:'public',guildDiscovery:true,scopeOperations:['guild.self','guild.member','guild.mute-all']});
+ let writes=0;const request=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+  const path=new URL(String(input)).pathname;if(path.includes('getAppAccessToken'))return Response.json({access_token:'synthetic',expires_in:7200});
+  if(path==='/users/@me/guilds')return Response.json(new URL(String(input)).searchParams.has('after')?[]:[{id:'bot-other-guild',name:'synthetic guild'}]);
+  if(path==='/users/@me')return Response.json({id:'bot',bot:true});
+  if(path.includes('/members/'))return Response.json({user:{id:path.endsWith('/bot')?'bot':'operator'},roles:['2']});
+  if(init?.method==='PATCH'){writes++;return Response.json({},{status:503});}throw Error('unexpected mock route');
+ }) as typeof fetch;
+ const c=new AbortController();let sender:ProtocolSend|undefined;let message:ProtocolIncomingMessage|undefined;
+ const runtime=startOptionalProtocols([{adapter:'qqbot',instance:'schedule',gateway:createQqBotGateway(config,{request})}],{signal:c.signal,dispatch:async(m,_s,s)=>{message=m;sender=s;return undefined;}});
+ let grant:Awaited<ReturnType<NonNullable<ProtocolSend['issueGuildMuteGrant']>>>;const options={seconds:86400 as const,authority:'host-scope-revision'};
+ try{
+  const raw=JSON.stringify({op:0,t:'AT_MESSAGE_CREATE',d:{id:'trigger',timestamp:new Date().toISOString(),guild_id:'guild',channel_id:'channel',author:{id:'operator'},content:'schedule'}}),ts=String(Math.floor(Date.now()/1000));
+  await runtime.handleWebhook(new Request('http://localhost/adapters/qqbot/schedule/webhook',{method:'POST',body:raw,headers:{'x-bot-appid':'123','x-signature-timestamp':ts,'x-signature-ed25519':sign(null,Buffer.from(ts+raw),webhookKeys(config.appSecret).privateKey).toString('hex')}}));for(let i=0;i<100&&!sender;i++)await Bun.sleep(2);
+  expect(await runtime.issueGuildMuteGrant({...message!,replyTo:'unobserved'},options)).toBeUndefined();
+  expect(await sender!.listJoinedGuilds!()).toEqual({status:'complete',guilds:[{id:'bot-other-guild',name:'synthetic guild'}],pages:2});
+  expect((await runtime.listJoinedGuilds({...message!,scope:{...message!.scope,account:'foreign'},replyTo:message!.messageId})).status).toBe('rejected');
+  const cancelledDiscovery=new AbortController();cancelledDiscovery.abort();expect((await runtime.listJoinedGuilds({...message!,replyTo:message!.messageId},cancelledDiscovery.signal)).status).toBe('rejected');
+  grant=await sender!.issueGuildMuteGrant!(options);expect(grant?.actor).toBe('operator');expect(writes).toBe(0);
+  expect((await sender!.executeGuildMuteGrant!({...grant!,actor:'other'},options)).status).toBe('rejected');expect(writes).toBe(0);
+ }finally{c.abort();await runtime.done;}
+ expect((await sender!.listJoinedGuilds!()).status).toBe('rejected');
+ const c2=new AbortController();const restored=startOptionalProtocols([{adapter:'qqbot',instance:'schedule',gateway:createQqBotGateway(config,{request})}],{signal:c2.signal,dispatch:async()=>undefined});
+ try{
+  expect((await restored.executeGuildMuteGrant({...grant!,conversation:{...grant!.conversation,parentId:'bot-other-guild'}},options)).status).toBe('rejected');
+  expect((await restored.executeGuildMuteGrant(JSON.parse(JSON.stringify(grant)),{...options,authority:'changed'})).status).toBe('rejected');
+  expect((await restored.executeGuildMuteGrant(JSON.parse(JSON.stringify(grant)),options)).status).toBe('unknown');expect(writes).toBe(1);
+  const cancelled=new AbortController();cancelled.abort();expect((await restored.executeGuildMuteGrant(grant!,options,cancelled.signal)).status).toBe('rejected');expect(writes).toBe(1);
+  c2.abort();await restored.done;expect((await restored.executeGuildMuteGrant(grant!,options)).status).toBe('rejected');expect(await runtime.issueGuildMuteGrant({...message!,replyTo:'trigger'},options)).toBeUndefined();expect(writes).toBe(1);
+ }finally{c2.abort();await restored.done;}
+});

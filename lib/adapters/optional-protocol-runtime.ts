@@ -1,6 +1,6 @@
 import type { ProtocolGateway, ProtocolIncomingMessage, ProtocolPeer, ProtocolReceipt, ProtocolReplyPart, ProtocolScope,
-  ReverseProtocolGateway } from "./optional-protocol.ts";
-import type { ProtocolSend } from "./optional-protocol.ts";
+  ReverseProtocolGateway, ProtocolProactiveTarget, ProtocolBatchReceipt, ProtocolRoute, ProtocolMemberListResult, ProtocolScopeOperation, ProtocolScopeOperationResult, ProtocolActorProfile } from "./optional-protocol.ts";
+import type { ProtocolGuildDiscoveryResult, ProtocolSend, ProtocolGuildMuteGrant, ProtocolGuildMuteOptions } from "./optional-protocol.ts";
 import { protocolConversationKey } from "./optional-protocol.ts";
 
 export interface OptionalProtocolRegistration {
@@ -52,6 +52,16 @@ function validMessage(message: ProtocolIncomingMessage, registration: OptionalPr
     });
 }
 
+function actorProfile(value: unknown): ProtocolActorProfile | undefined {
+  if (!value || typeof value !== "object") return;
+  const source = value as Record<string,unknown>;
+  const url = typeof source.avatar === "string" && source.avatar.length <= 2048 ? URL.parse(source.avatar) : null;
+  const avatar = url && url.protocol === "https:" && !url.username && !url.password && !url.port && !url.hash ? url.href : undefined;
+  const username = typeof source.username === "string" && source.username.length <= 256 && !/[\p{Cc}\p{Cf}]/u.test(source.username) ? source.username : undefined;
+  const bot = typeof source.bot === "boolean" ? source.bot : undefined;
+  return avatar || username || bot !== undefined ? {avatar,username,bot} : undefined;
+}
+
 function reverseGateway(gateway: ProtocolGateway): gateway is ReverseProtocolGateway {
   return "accept" in gateway && typeof gateway.accept === "function";
 }
@@ -61,6 +71,87 @@ export function startOptionalProtocols(registrations: readonly OptionalProtocolR
   const { signal, dispatch, onReceipt, onStopped } = options;
   const lookup = new Map<string, OptionalProtocolRegistration>();
   const live = new Set<OptionalProtocolRegistration>();
+  const sessions = new Map<OptionalProtocolRegistration, AbortSignal>();
+  const emitReceipt = (scope: ProtocolScope, receipt: ProtocolReceipt, active: AbortSignal) => {
+    if (!active.aborted) { try { onReceipt?.(scope, receipt); } catch {} }
+  };
+  async function proactive(target: ProtocolProactiveTarget, parts: readonly ProtocolReplyPart[], callerSignal?: AbortSignal): Promise<ProtocolReceipt> {
+    if (!target?.scope || !target.conversation || typeof target.token !== "string" || !target.token.length || target.token.length > 8192) return {status:"rejected"};
+    const registration = lookup.get(uniqueKey(target.scope.adapter, target.scope.instance));
+    const sessionSignal = registration && sessions.get(registration);
+    const active = sessionSignal && (callerSignal ? AbortSignal.any([sessionSignal, callerSignal]) : sessionSignal);
+    if (!registration || !active || active.aborted || !live.has(registration)) return {status:"rejected"};
+    if (!registration.gateway.sendProactive) return {status:"unsupported"};
+    const receipt = await registration.gateway.sendProactive(target, parts, active).catch(() => ({status:"unknown"} as const));
+    emitReceipt(target.scope, receipt, active);
+    return receipt;
+  }
+  async function issueGuildMuteGrant(route: ProtocolRoute, options: ProtocolGuildMuteOptions, callerSignal?: AbortSignal): Promise<ProtocolGuildMuteGrant | undefined> {
+    if (!route?.scope || !route.conversation || !route.replyTo) return;
+    const registration = lookup.get(uniqueKey(route.scope.adapter, route.scope.instance));
+    const lifecycle = registration && sessions.get(registration);
+    const active = lifecycle && (callerSignal ? AbortSignal.any([lifecycle, callerSignal]) : lifecycle);
+    if (!registration || !active || active.aborted || !live.has(registration) || !registration.gateway.issueGuildMuteGrant) return;
+    const grant = await registration.gateway.issueGuildMuteGrant(route, options, active).catch(() => undefined);
+    if (!active.aborted && grant && protocolConversationKey(grant) === protocolConversationKey(route)) return grant;
+  }
+  async function executeGuildMuteGrant(grant: ProtocolGuildMuteGrant, options: ProtocolGuildMuteOptions, callerSignal?: AbortSignal): Promise<ProtocolScopeOperationResult> {
+    const rejected = (): ProtocolScopeOperationResult => ({status:"rejected",failure:{stage:"authorization",reason:"scope"}});
+    if (!grant?.scope || !grant.conversation) return rejected();
+    const registration = lookup.get(uniqueKey(grant.scope.adapter, grant.scope.instance));
+    const lifecycle = registration && sessions.get(registration);
+    const active = lifecycle && (callerSignal ? AbortSignal.any([lifecycle, callerSignal]) : lifecycle);
+    if (!registration || !active || active.aborted || !live.has(registration)) return rejected();
+    if (!registration.gateway.executeGuildMuteGrant) return {status:"unsupported"};
+    return registration.gateway.executeGuildMuteGrant(grant, options, active).catch(() => ({status:"unknown"} as const));
+  }
+  async function readMemberFromTarget(target: ProtocolProactiveTarget, memberId: string, callerSignal?: AbortSignal): Promise<ProtocolScopeOperationResult> {
+    const rejected = (): ProtocolScopeOperationResult => ({status:"rejected",failure:{stage:"authorization",reason:"scope"}});
+    if (!target?.scope || !target.conversation || !providerId(memberId)) return rejected();
+    const registration = lookup.get(uniqueKey(target.scope.adapter, target.scope.instance));
+    const lifecycle = registration && sessions.get(registration);
+    const active = lifecycle && (callerSignal ? AbortSignal.any([lifecycle, callerSignal]) : lifecycle);
+    if (!registration || !active || active.aborted || !live.has(registration)) return rejected();
+    if (!registration.gateway.readMemberFromTarget) return {status:"unsupported"};
+    const result = await registration.gateway.readMemberFromTarget(target, memberId, active).catch(() => ({status:"unknown"} as const));
+    return active.aborted ? rejected() : result;
+  }
+  async function scopeOperation(route: ProtocolRoute, operation: ProtocolScopeOperation, callerSignal?: AbortSignal): Promise<ProtocolScopeOperationResult> {
+    const rejected = (): ProtocolScopeOperationResult => ({status:"rejected",failure:{stage:"authorization",reason:"scope"}});
+    if (!route?.scope || !route.conversation) return rejected();
+    const registration = lookup.get(uniqueKey(route.scope.adapter, route.scope.instance));
+    const lifecycle = registration && sessions.get(registration);
+    const active = lifecycle && (callerSignal ? AbortSignal.any([lifecycle, callerSignal]) : lifecycle);
+    if (!registration || !active || active.aborted || !live.has(registration)) return rejected();
+    if (!registration.gateway.scopeOperation) return {status:"unsupported"};
+    // Never retry: even a thrown request can have performed a moderation write.
+    return registration.gateway.scopeOperation(route, operation, active).catch(() => ({status:"unknown"} as const));
+  }
+  async function listJoinedGuilds(route: ProtocolRoute, callerSignal?: AbortSignal): Promise<ProtocolGuildDiscoveryResult> {
+    const empty = (status: "rejected" | "unknown" | "unsupported"): ProtocolGuildDiscoveryResult => ({status, guilds:[], pages:0});
+    if (!route?.scope || !route.conversation || !route.replyTo) return empty("rejected");
+    const registration = lookup.get(uniqueKey(route.scope.adapter, route.scope.instance));
+    const lifecycle = registration && sessions.get(registration);
+    const active = lifecycle && (callerSignal ? AbortSignal.any([lifecycle, callerSignal]) : lifecycle);
+    if (!registration || !active || active.aborted || !live.has(registration)) return empty("rejected");
+    if (!registration.gateway.listJoinedGuilds) return empty("unsupported");
+    const result = await registration.gateway.listJoinedGuilds(route, active).catch(() => empty("unknown"));
+    return active.aborted ? empty("rejected") : result;
+  }
+  async function listMembers(route: ProtocolRoute, callerSignal?: AbortSignal): Promise<ProtocolMemberListResult> {
+    const empty = (status: "rejected" | "unknown" | "unsupported"): ProtocolMemberListResult => ({status, members:[], pages:0});
+    if (!route?.scope || !route.conversation) return empty("rejected");
+    const registration = lookup.get(uniqueKey(route.scope.adapter, route.scope.instance));
+    const lifecycle = registration && sessions.get(registration);
+    const active = lifecycle && (callerSignal ? AbortSignal.any([lifecycle, callerSignal]) : lifecycle);
+    if (!registration || !active || active.aborted || !live.has(registration)) return empty("rejected");
+    if (!registration.gateway.listMembers) return empty("unsupported");
+    const result = await registration.gateway.listMembers(route, active).catch(() => empty("unknown"));
+    if (active.aborted) return empty("rejected");
+    if ((result.scope || result.conversation) && (!result.scope || !result.conversation ||
+      protocolConversationKey({scope:result.scope,conversation:result.conversation}) !== protocolConversationKey(route))) return empty("rejected");
+    return result;
+  }
   const uniqueKey = (adapter: string, instance: string) => `${adapter}/${instance}`;
   for (const registration of registrations) {
     const { adapter, instance } = registration;
@@ -74,18 +165,29 @@ export function startOptionalProtocols(registrations: readonly OptionalProtocolR
   function run(registration: OptionalProtocolRegistration) {
     const { adapter, instance, gateway } = registration;
     const recent = new Set<string>();
+    const profiles = new Map<string,{at:number;profile:ProtocolActorProfile}>();
+    const rememberProfile = (origin:ProtocolIncomingMessage) => {
+      const profile = actorProfile(origin.actorProfile);
+      if (!profile) return;
+      const key = JSON.stringify([protocolConversationKey(origin),origin.actor]);
+      profiles.delete(key); profiles.set(key,{at:Date.now(),profile});
+      if(profiles.size > rememberLimit) profiles.delete(profiles.keys().next().value!);
+    };
     const session = new AbortController();
     const active = AbortSignal.any([signal, session.signal]);
     const report = (reason: "ended" | "failed") => {
       if (!signal.aborted) { try { onStopped?.({ adapter, instance }, reason); } catch {} }
     };
     live.add(registration);
+    sessions.set(registration, active);
     return (async () => {
       try {
         if (active.aborted) return;
         await gateway.start(async (message) => {
           if (active.aborted || !validMessage(message, registration)) return;
+          message = {...message, actorProfile:actorProfile(message.actorProfile)};
           const { scope, conversation, messageId } = message;
+          rememberProfile(message);
           const key = JSON.stringify([protocolConversationKey(message), messageId]);
           if (recent.has(key)) return;
           recent.add(key);
@@ -94,9 +196,84 @@ export function startOptionalProtocols(registrations: readonly OptionalProtocolR
             if (active.aborted || !live.has(registration)) return { status: "rejected" };
             const receipt = await gateway.send({ scope, conversation, replyTo: messageId }, parts, active)
               .catch(() => ({ status: "unknown" } as const));
-            if (!active.aborted) { try { onReceipt?.(scope, receipt); } catch {} }
+            emitReceipt(scope, receipt, active);
             return receipt;
           };
+          const allowedActors = new Set([message.actor,...message.parts.filter(part=>part.type === "mention").map(part=>part.id)]);
+          send.readMessage = async callerSignal => {
+            const readSignal = callerSignal ? AbortSignal.any([active,callerSignal]) : active;
+            if(readSignal.aborted || !live.has(registration)) return {status:"rejected"};
+            if(!message.replyTo || !gateway.readMessage) return {status:"unsupported"};
+            const result = await gateway.readMessage({scope,conversation,replyTo:messageId},message.replyTo,readSignal).catch(()=>({status:"unknown" as const}));
+            if(readSignal.aborted || !live.has(registration)) return {status:"rejected"};
+            if(result.status !== "ok") return result;
+            if(!validMessage(result.message,registration) || result.message.messageId !== message.replyTo ||
+              protocolConversationKey(result.message) !== protocolConversationKey(message)) return {status:"rejected"};
+            rememberProfile(result.message); allowedActors.add(result.message.actor);
+            return {status:"ok",message:{...result.message,actorProfile:actorProfile(result.message.actorProfile)}};
+          };
+          send.readActorProfile = async (actorId=message.actor,callerSignal) => {
+            const readSignal = callerSignal ? AbortSignal.any([active,callerSignal]) : active;
+            if(readSignal.aborted || !live.has(registration) || !allowedActors.has(actorId)) return;
+            const cacheKey=JSON.stringify([protocolConversationKey(message),actorId]);
+            const cached=profiles.get(cacheKey);
+            const remembered=cached && Date.now()-cached.at <= 3_600_000 ? {...cached.profile} : undefined;
+            if(remembered?.avatar) return remembered;
+            if(!remembered) profiles.delete(cacheKey);
+            let profile:ProtocolActorProfile|undefined;
+            if(conversation.transportKind === "guild" && gateway.scopeOperation) {
+              const result=await gateway.scopeOperation({scope,conversation,replyTo:messageId},{type:"guild.member",memberId:actorId},readSignal).catch(()=>({status:"unknown" as const}));
+              if(readSignal.aborted || !live.has(registration)) return;
+              if(result.status === "ok" && "data" in result) {
+                const data=result.data as {user?:{id?:unknown;avatar?:unknown;username?:unknown;bot?:unknown}};
+                if(data?.user?.id === actorId) profile=actorProfile(data.user);
+              }
+            } else if(conversation.transportKind === "c2c" && gateway.readActorProfile) {
+              // user_openid is an observed C2C identity, never inferred from a group member_openid or guild user ID.
+              const result=await gateway.readActorProfile({scope,conversation,replyTo:messageId},actorId,readSignal).catch(()=>({status:"unknown" as const}));
+              if(readSignal.aborted || !live.has(registration)) return;
+              if(result.status === "ok") profile=actorProfile(result.actorProfile);
+            }
+            if(profile) { profiles.set(cacheKey,{at:Date.now(),profile}); if(profiles.size>rememberLimit) profiles.delete(profiles.keys().next().value!); }
+            return profile ?? remembered;
+          };
+          if (gateway.issueGuildMuteGrant) send.issueGuildMuteGrant = async options => {
+            const grant = await issueGuildMuteGrant({scope, conversation, replyTo:messageId}, options, active);
+            if (grant?.actor === message.actor) return grant;
+          };
+          if (gateway.executeGuildMuteGrant) send.executeGuildMuteGrant = async (grant, options) => {
+            if (!grant?.scope || !grant.conversation || grant.actor !== message.actor || protocolConversationKey(grant) !== protocolConversationKey(message)) return {status:"rejected"};
+            return executeGuildMuteGrant(grant, options, active);
+          };
+          if (gateway.readMemberFromTarget) send.readMemberFromTarget = async (target, memberId) => {
+            if (!target?.scope || !target.conversation || protocolConversationKey(target) !== protocolConversationKey(message)) return {status:"rejected"};
+            return readMemberFromTarget(target, memberId, active);
+          };
+          if (gateway.scopeOperation) send.scopeOperation = operation => scopeOperation({scope, conversation, replyTo:messageId}, operation, active);
+          if (gateway.listJoinedGuilds) send.listJoinedGuilds = () => listJoinedGuilds({scope, conversation, replyTo:messageId}, active);
+          if (gateway.listMembers) send.listMembers = () => listMembers({scope, conversation, replyTo:messageId}, active);
+          if (gateway.sendMany) send.many = async (messages): Promise<ProtocolBatchReceipt> => {
+            if (active.aborted || !live.has(registration)) return {status:"rejected", receipts:[], completed:0, remaining:messages.length};
+            // A thrown batch may have posted an unknown prefix: do not claim any item is safe to replay.
+            const result = await gateway.sendMany!({scope, conversation, replyTo:messageId}, messages, active)
+              .catch(() => ({status:"unknown" as const, receipts:[], completed:0, remaining:0}));
+            for (const receipt of result.receipts) emitReceipt(scope, receipt, active);
+            return result;
+          };
+          if (gateway.createProactiveTarget && gateway.sendProactive) {
+            send.createProactiveTarget = () => {
+              if (active.aborted || !live.has(registration)) return;
+              try {
+                const target = gateway.createProactiveTarget!({scope, conversation, replyTo:messageId});
+                if (target && protocolConversationKey(target) === protocolConversationKey(message)) return target;
+              } catch {}
+            };
+            send.proactive = send.sendProactive = async (target, parts) => {
+              if (active.aborted || !live.has(registration) || !target?.scope || !target.conversation ||
+                protocolConversationKey(target) !== protocolConversationKey(message)) return {status:"rejected"};
+              return proactive(target, parts, active);
+            };
+          }
           if (gateway.recall) send.recall = async messageId => {
             if (active.aborted || !live.has(registration)) return "rejected";
             return gateway.recall!({ scope, conversation, replyTo: message.messageId }, messageId, active).catch(() => "unknown");
@@ -110,6 +287,7 @@ export function startOptionalProtocols(registrations: readonly OptionalProtocolR
         report("failed");
       } finally {
         live.delete(registration);
+        sessions.delete(registration);
         session.abort();
       }
     })();
@@ -118,6 +296,14 @@ export function startOptionalProtocols(registrations: readonly OptionalProtocolR
   const done = Promise.all([...lookup.values()].map(run));
   return {
     done,
+    proactive,
+    sendProactive: proactive,
+    listMembers,
+    listJoinedGuilds,
+    scopeOperation,
+    readMemberFromTarget,
+    issueGuildMuteGrant,
+    executeGuildMuteGrant,
     async handleWebhook(request: Request) {
       const match = /^\/adapters\/(qqbot)\/([a-z][a-z0-9-]{0,47})\/webhook$/u.exec(new URL(request.url).pathname);
       if (!match) return;

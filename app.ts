@@ -1,7 +1,16 @@
+import { createQqBotGuildNotify } from "./lib/adapters/qqbot-guild-notify.ts";
+import { createQqBotExecute } from "./lib/adapters/qqbot-execute.ts";
+import { createQqBotNotices } from "./lib/adapters/qqbot-notices.ts";
+import { protocolBusinessSession } from "./lib/protocol-business-session.ts";
+import { createQqBotGroupProfiles } from "./lib/adapters/qqbot-group-profiles.ts";
+import { createQqBotGroupActions } from "./lib/adapters/qqbot-group-actions.ts";
+import { readQqBotAttachment } from "./lib/adapters/qqbot-attachments.ts";
+import { createQqBotBusinessRuntime } from "./lib/adapters/qqbot-business-runtime.ts";
+import { createQqBotTaskRuntime } from "./lib/adapters/qqbot-task-runtime.ts";
 import { createQqBotProfileCommands } from "./lib/adapters/qqbot-profiles.ts";
 import { loadConfiguredOptionalProtocols, type ConfiguredOptionalProtocols } from "./lib/adapters/optional-protocol-config.ts";
 import { startOptionalProtocols } from "./lib/adapters/optional-protocol-runtime.ts";
-import { createOptionalProtocolDispatcher } from "./lib/adapters/optional-protocol-dispatch.ts";
+import { optionalProtocolReplyParts, createOptionalProtocolDispatcher } from "./lib/adapters/optional-protocol-dispatch.ts";
 import { runIcqqNativeInstance } from "./lib/adapters/icqq-native-runtime.ts";
 import { createIcqqLoginWeb } from "./lib/adapters/icqq-login-web.ts";
 import { createIcqqLoginController } from "./lib/adapters/icqq-login-control.ts";
@@ -353,6 +362,7 @@ if (import.meta.main) {
   const legacy = new LegacyPlugins(() => handoff.accepting);
   const publicFiles = createPublicFiles();
   let fileBase: URL | undefined;
+  let icqqPublicBase: URL | undefined;
   const chatMediaLinks = createChatMediaLinks(createFileToUrl(publicFiles, {}, () => stopping ? undefined : fileBase),
     () => fileBase !== undefined && !stopping);
   const quotedImageTools = createQuotedImageTools();
@@ -534,10 +544,24 @@ if (import.meta.main) {
   const servers: Pick<ReturnType<typeof startOneBot>, "stop">[] = [];
   const root = new URL("./", import.meta.url);
   const icqqLogin = createIcqqLoginController(root);
-  const icqqLoginWeb = createIcqqLoginWeb(icqqLogin, { signal: lifecycle.signal, publicBase: () => fileBase });
+  const icqqLoginWeb = createIcqqLoginWeb(icqqLogin, { signal: lifecycle.signal, publicBase: () => icqqPublicBase });
   let optionalConfiguration: ConfiguredOptionalProtocols = { gateways: [], icqq: [] };
   let optionalRuntime: ReturnType<typeof startOptionalProtocols> | undefined;
   const optionalTasks: Promise<unknown>[] = [];
+  let qqBotBusiness: ReturnType<typeof createQqBotBusinessRuntime> | undefined;
+  let qqBotExecute: ReturnType<typeof createQqBotExecute> | undefined;
+  let qqBotTasks: ReturnType<typeof createQqBotTaskRuntime> | undefined;
+  let qqBotNotices: ReturnType<typeof createQqBotNotices> | undefined;
+  const qqBotActiveSends = new WeakMap<import("./lib/adapters/optional-protocol.ts").ProtocolIncomingMessage, import("./lib/adapters/optional-protocol.ts").ProtocolSend>();
+  const qqBotGuildNotify = createQqBotGuildNotify({ signal: lifecycle.signal,
+    operation: (message, operation, signal) => optionalRuntime?.scopeOperation({ ...message, replyTo: message.messageId }, operation, signal) ?? Promise.resolve({ status: "unsupported" }),
+    send: async (message, parts, signal) => {
+      const send = qqBotActiveSends.get(message);
+      return !signal.aborted && send ? send(parts) : { status: "rejected" };
+    },
+  });
+  const qqBotGroupActions = createQqBotGroupActions({ signal: lifecycle.signal,
+    operation: (message, operation, signal) => optionalRuntime?.scopeOperation({ ...message, replyTo: message.messageId }, operation, signal) ?? Promise.resolve({ status: "rejected" }) });
   let qqBotProfiles: ReturnType<typeof createQqBotProfileCommands> | undefined;
   const botConfig = withDefaultUpdateSchedule(await readLocalConfig(root, "bot"));
   configureOutboundProxy(botConfig.proxyAddress);
@@ -3144,7 +3168,8 @@ if (import.meta.main) {
       : undefined;
     if (legacyPause) dispatchPower.restorePaused(legacyPause.pausedAt);
     const hoyoTransport = hoyoTransportForBot(botConfig.proxyAddress);
-    if (!probingUpdate) qqBotProfiles = createQqBotProfileCommands({ directory: fileURLToPath(new URL("data/qqbot-profiles", root)), transport: hoyoTransport });
+    if (!probingUpdate) qqBotProfiles = createQqBotProfileCommands({ directory: fileURLToPath(new URL("data/qqbot-profiles", root)), transport: hoyoTransport,
+      permissions: message => optionalConfiguration.qqBotOperatorPermissions?.(message) ?? [] });
     profileTransport = hoyoTransport;
     const accounts = accountCommands(Bun.env.LOTUS_PROFILE_DIR || undefined, canRefresh,
       profiles => createProfileHoyoClient(profiles, hoyoTransport), async (...args) => {
@@ -3828,11 +3853,60 @@ if (import.meta.main) {
     const milkyWs = milky?.connection === "ws" ? createMilkyWs(milky, milkyOptions) : undefined;
     const milkyTransport = milkyWebhook ?? milkyWs;
     if (!probingUpdate) optionalConfiguration = await loadConfiguredOptionalProtocols(root, {
-      signal: lifecycle.signal, onIcqqChallenge: instance => {
+      signal: lifecycle.signal,
+      onQqBotLifecycle: () => async (notice, signal) => {
+        if (stopping || !qqBotNotices) return;
+        const handling = (async () => {
+          await qqBotNotices!.onLifecycle(notice, signal);
+          if (signal.aborted || !qqBotProfiles) return;
+          const eventId = notice.eventId ?? (notice.timestamp === undefined ? undefined : "lifecycle:" + createHash("sha256").update(JSON.stringify([
+            notice.scope, notice.type, notice.conversation ?? null, notice.guildId ?? null, notice.subjectId ?? null, notice.timestamp,
+          ])).digest("hex"));
+          if (notice.type === "GROUP_DEL_ROBOT" && notice.conversation) {
+            await qqBotProfiles.revokeProtocolScope(notice.scope, notice.conversation, undefined, { eventId });
+          } else if (notice.type === "GROUP_MEMBER_REMOVE" && notice.conversation && notice.subjectId) {
+            await qqBotProfiles.revokeProtocolScope(notice.scope, notice.conversation, notice.subjectId, { eventId });
+          } else if (notice.type === "FRIEND_DEL" && notice.conversation && notice.subjectId) {
+            await qqBotProfiles.revokeProtocolScope(notice.scope, notice.conversation, notice.subjectId, { eventId });
+          } else if (notice.type === "GUILD_DELETE" && notice.guildId) {
+            await qqBotProfiles.revokeProtocolGuild(notice.scope, notice.guildId, undefined, { eventId });
+          } else if (notice.type === "GUILD_MEMBER_REMOVE" && notice.guildId && notice.subjectId) {
+            await qqBotProfiles.revokeProtocolGuild(notice.scope, notice.guildId, notice.subjectId, { eventId });
+          } else if (notice.type === "CHANNEL_DELETE" && notice.guildId && notice.subjectId) {
+            await qqBotProfiles.revokeProtocolChannel(notice.scope, notice.guildId, notice.subjectId, { eventId });
+          }
+        })().catch(() => { console.warn("qqbot-lifecycle", { stage: "persist-failed" }); });
+        pending.add(handling); try { await handling; } finally { pending.delete(handling); }
+      },
+      onQqBotNotice: () => async (notice, signal) => {
+        if (stopping || !handoff.accepting || !qqBotNotices) return;
+        const handling = qqBotNotices.onNotice(notice, signal).then(result => {
+          console.info("qqbot-notice", { stage: result.status, delivered: result.delivered, unknown: result.unknown,
+            rejected: result.rejected, unattempted: result.unattempted });
+        }, () => { console.warn("qqbot-notice", { stage: "failed" }); });
+        pending.add(handling); try { await handling; } finally { pending.delete(handling); }
+      },
+      onIcqqChallenge: instance => {
         const callback = icqqLogin.onChallenge(instance);
         return async (...args) => { await callback(...args); console.info($t("optional-protocol.login-required")); };
       },
     });
+    if (!probingUpdate && optionalConfiguration.gateways.some(entry => entry.adapter === "qqbot")) {
+      qqBotNotices = createQqBotNotices({ file: new URL("data/qqbot-notices/registry.json", root), signal: lifecycle.signal,
+        isOperator: source => optionalConfiguration.qqBotOperatorPermissions?.(source).includes("host-maintenance") ?? false,
+        supports: (source, category) => optionalConfiguration.qqBotNoticeSupports?.(source, category) ?? false,
+        deliver: async (target, parts, signal, source) => {
+          const receipt = await (optionalRuntime?.proactive(target, parts, signal) ?? Promise.resolve({ status: "rejected" as const }));
+          if (receipt.status === "accepted" && !signal.aborted) {
+            const write = counts.protocol.record("send", source, parts).catch(() => {});
+            pendingCounts.add(write); void write.then(() => pendingCounts.delete(write));
+          }
+          return receipt;
+        },
+        readMember: (target, actor, signal) => optionalRuntime?.readMemberFromTarget(target, actor, signal) ?? Promise.resolve({ status: "rejected" }),
+      });
+      await qqBotNotices.ready;
+    }
     legacy.httpRoutes.reserveMount(icqqLoginWeb.mount);
     if (milkyWebhookPath) legacy.httpRoutes.reserve(milkyWebhookPath);
     if (miyousheWeb) legacy.httpRoutes.reserveMount(miyousheWeb.mount);
@@ -3918,6 +3992,7 @@ if (import.meta.main) {
     if (http) {
       const server = shared && socketServer ? socketServer : listenHttp(http.port, httpHandler(http.auth));
       if (updateProbeToken && hostname === "127.0.0.1" && server.url.hostname === "127.0.0.1") updateProbePort = server.port;
+      icqqPublicBase = network.publicUrl;
       fileBase = network.publicUrl ?? listenerFileBase(server.url.hostname, server.port);
       for (const origin of listenerOrigins(hostname, server.port, "http"))
         listenerMessages.push($t("app.text_711c38353a", { "origin": origin }));
@@ -3938,6 +4013,7 @@ if (import.meta.main) {
             : listenHttp(port, fetch, tls);
           tlsListener = oneBotAuth ? "wss" : "https";
           tlsPort = port;
+          icqqPublicBase = https.publicUrl ?? icqqPublicBase;
           fileBase = https.publicUrl ?? fileBase ?? network.publicUrl ?? listenerFileBase(server.url.hostname, server.port, "https");
           for (const origin of listenerOrigins(hostname, server.port, "https"))
             listenerMessages.push($t("app.text_82bd220a04", { "origin": origin }));
@@ -4020,12 +4096,18 @@ if (import.meta.main) {
             seconds: Math.max(0, Math.floor((performance.now() - online.startedAt) / 1_000)) }];
         },
         readCounts: counts.read,
+        readProtocolCounts: counts.protocol.read,
         countImages: segmentCounts,
         readRedisStatus: valkey === undefined ? undefined : (signal) =>
           globalThis.redis ? readStorageCommand<string>(globalThis.redis, ["INFO"], signal) : Promise.resolve(""),
         loadedNames: () => plugins?.records.filter(record => record.status === "loaded").map(record => record.name),
       }),
       runtimeDiagnostics(context: CommandContext) {
+        if (context.protocolMessage) {
+          const session = protocolBusinessSession(context);
+          if (!session?.current() || !context.profileOwner?.allows("host-maintenance")) return { accounts: [], plugins: [] };
+          return { accounts: [], plugins: plugins?.timings ?? [] };
+        }
         const online = milkyOnline;
         const terminal = context.message_type === "terminal";
         const milkyDiagnostics = context.runtimeDiagnosticsScope === "milky";
@@ -4559,10 +4641,125 @@ if (import.meta.main) {
       for (const start of pendingModuleTasks) start();
       pendingModuleTasks.clear();
       milkyTransport?.start();
+      if (qqBotProfiles && optionalConfiguration.gateways.some(entry => entry.adapter === "qqbot")) {
+        const profiles = qqBotProfiles;
+        const resolveScope = (message: Parameters<typeof profiles.resolveProfileScope>[0], signal?: AbortSignal, requirements?: { requireLinked?: boolean }) =>
+          signal?.aborted ? Promise.resolve(undefined) : profiles.resolveProfileScope(message, lifecycle.signal, requirements);
+        const loadedPlugins = plugins;
+        const enabled = (name: string) => loadedPlugins.records.some(plugin => (plugin.name === name || plugin.name === `plugins/${name}`) && plugin.status === "loaded");
+        if (enabled("execute")) qqBotExecute = createQqBotExecute({ signal: lifecycle.signal, lockFile, resolveScope,
+          readMembers: async (message, signal) => {
+            const result = await optionalRuntime?.listMembers({ ...message, replyTo: message.messageId }, signal);
+            if (!result || result.status !== "complete" && result.status !== "partial") return;
+            return { members: result.members.map(member => ({ actor: member.id, name: member.name })), complete: result.status === "complete" };
+          },
+          dispatch: (command, event, lease, bind) => qqBotBusiness?.handleDelegated(command, event, lease, bind) ?? Promise.resolve(false),
+        });
+        qqBotBusiness = createQqBotBusinessRuntime({ signal: lifecycle.signal, resolveScope, transport: hoyoTransport, lockFile,
+          execute: qqBotExecute,
+          runtimeVersion, enabled: { genshin: enabled("genshin"), starrail: enabled("starrail"), zzz: enabled("zzz"), planet: enabled("planet") },
+          groupBusinessDirectory: fileURLToPath(new URL("data/qqbot-group-business", root)),
+          moduleFactories: {
+            ...(qqBotExecute ? { execute: () => qqBotExecute!.createModule() } : {}),
+            ...(enabled("group") ? { guildSchedule: async (options: import("./lib/adapters/qqbot-business-runtime.ts").QqBotBusinessModuleOptions) => {
+              const { createQqBotGuildSchedule, qqBotGuildScheduleAuthority } = await import("./lib/adapters/qqbot-guild-schedule.ts");
+              const scope = options.profileScope;
+              const authorized = (message: import("./lib/adapters/optional-protocol.ts").ProtocolIncomingMessage, signal: AbortSignal) =>
+                !signal.aborted && protocolBusinessSession({ protocolMessage: message, profileOwner: scope, calculationSignal: signal })?.current() === true &&
+                scope.allows("host-maintenance") && (optionalConfiguration.qqBotOperatorPermissions?.(message).includes("host-maintenance") ?? false);
+              const manager = (data: unknown) => !!data && typeof data === "object" && "roles" in data && Array.isArray(data.roles) &&
+                data.roles.some(role => role === "2" || role === "4");
+              const schedule = createQqBotGuildSchedule({ profileScope: scope, signal: options.signal, lockFile: options.lockFile,
+                authorize: async (message, signal) => {
+                  if (!authorized(message, signal) || !optionalRuntime) return false;
+                  const route = { ...message, replyTo: message.messageId };
+                  const actor = await optionalRuntime.scopeOperation(route, { type: "guild.member", memberId: message.actor }, signal);
+                  if (actor.status !== "ok" || !manager(actor.data)) return false;
+                  const self = await optionalRuntime.scopeOperation(route, { type: "guild.self" }, signal);
+                  const botId = self.status === "ok" && self.data && typeof self.data === "object" && "id" in self.data ? self.data.id : undefined;
+                  if (typeof botId !== "string" || !botId || botId.length > 512 || /[\p{Cc}\p{Cf}]/u.test(botId)) return false;
+                  const bot = await optionalRuntime.scopeOperation(route, { type: "guild.member", memberId: botId }, signal);
+                  return bot.status === "ok" && manager(bot.data) && authorized(message, signal);
+                },
+                issueGrant: (message, operation, signal) => authorized(message, signal) && optionalRuntime
+                  ? optionalRuntime.issueGuildMuteGrant({ ...message, replyTo: message.messageId }, operation, signal) : Promise.resolve(undefined),
+                executeGrant: (grant, operation, signal) => {
+                  const source = { scope: grant.scope, conversation: grant.conversation, actor: grant.actor, messageId: "scheduled-guild-mute", parts: [] };
+                  if (!authorized(source, signal) || operation.authority !== qqBotGuildScheduleAuthority(scope) || !optionalRuntime) return Promise.resolve({ status: "rejected" });
+                  return optionalRuntime.executeGuildMuteGrant(grant, operation, signal);
+                },
+              });
+              return { ...schedule.module, dispose: schedule.close };
+            } } : {}),
+            ...(enabled("media") ? { media: async (options: import("./lib/adapters/qqbot-business-runtime.ts").QqBotBusinessModuleOptions) =>
+              (await import("./plugins/media/index.ts")).createScopedModule(options) } : {}),
+            ...(enabled("notice") ? { notice: async (options: import("./lib/adapters/qqbot-business-runtime.ts").QqBotBusinessModuleOptions) =>
+              (await import("./plugins/notice/scoped-module.ts")).createScopedNoticeModule(options.profileScope, options) } : {}),
+          },
+          groupProfiles: (origin, profileScope) => createQqBotGroupProfiles({ origin, profileScope, signal: profileScope.signal, resolveScope,
+            stateDirectory: fileURLToPath(new URL("data/qqbot-group-state", root)), lockFile,
+            readMembers: async (message, signal) => {
+              const result = await optionalRuntime?.listMembers({ ...message, replyTo: message.messageId }, signal);
+              if (!result || result.status !== "complete" && result.status !== "partial") return;
+              return { members: result.members.map(member => ({ actor: member.id, name: member.name, bot: member.bot })),
+                complete: result.status === "complete", scope: result.scope, conversation: result.conversation, membership: result.membership };
+            } }),
+        });
+        qqBotTasks = createQqBotTaskRuntime({ directory: fileURLToPath(new URL("data/qqbot-tasks", root)), signal: lifecycle.signal, resolveScope,
+          worker: (scope, type) => qqBotBusiness?.worker(scope, type),
+          authorizeConversationTask: async (origin, scope, signal, target) => {
+            if (!scope.current() || !scope.allows("game-settings") && !scope.allows("host-maintenance")) return false;
+            const result = await optionalRuntime?.readMemberFromTarget(target, origin.actor, signal);
+            if (!result || result.status !== "ok" || !result.data || typeof result.data !== "object" || Array.isArray(result.data)) return "unknown";
+            const member = result.data as Record<string, unknown>;
+            if (origin.conversation.transportKind === "group") {
+              if (member.member_role !== "member" && member.member_role !== "admin" && member.member_role !== "owner") return "unknown";
+              return member.member_role === "admin" || member.member_role === "owner";
+            }
+            if (!Array.isArray(member.roles) || !member.roles.every(role => typeof role === "string")) return "unknown";
+            return member.roles.includes("2") || member.roles.includes("4");
+          },
+          send: async (target, reply, signal, origin) => {
+            const parts = optionalProtocolReplyParts(reply);
+            if (!parts || !optionalRuntime) return { status: "unsupported" };
+            if (qqBotNotices && !await qqBotNotices.canDeliver(target)) return { status: "rejected" };
+            const receipt = await optionalRuntime.proactive(target, parts, signal);
+            if (receipt.status === "accepted" && !signal.aborted) {
+              const write = counts.protocol.record("send", origin, parts).catch(() => {});
+              pendingCounts.add(write); void write.then(() => pendingCounts.delete(write));
+            }
+            return receipt;
+          },
+          onStatus: status => console.info($t("optional-protocol.receipt", { adapter: "qqbot", instance: status.stage, status: status.status })),
+        });
+        await qqBotTasks.ready;
+      }
       optionalRuntime = startOptionalProtocols(optionalConfiguration.gateways, {
         signal: lifecycle.signal,
         dispatch: createOptionalProtocolDispatcher(commands, () => !stopping && handoff.accepting && !dispatchPower.paused,
-          { privateCommands: qqBotProfiles }),
+          { privateCommands: qqBotProfiles, readAttachment: readQqBotAttachment,
+            count: (direction, message, parts) => {
+              const write = counts.protocol.record(direction, message, parts).catch(() => {});
+              pendingCounts.add(write); void write.then(() => pendingCounts.delete(write));
+            },
+            context: async (message, _signal, send) => {
+              const scope = await qqBotProfiles?.resolveProfileScope(message, lifecycle.signal);
+              return scope ? { profileOwner: scope, protocolDelivery: qqBotTasks?.bind(message, scope, send) } : undefined;
+            },
+            business: async (_message, event, _signal, send, bindContinuation) => {
+              const notice = await qqBotNotices?.dispatch(event.msg, event, send);
+              if (notice !== undefined) { await event.reply(notice); return true; }
+              if (commands.hasModule("@lotus-yunzai/group")) {
+                qqBotActiveSends.set(_message, send);
+                try {
+                  const notification = await qqBotGuildNotify.dispatch(event.msg, event);
+                  if (notification !== undefined) { await event.reply(notification); return true; }
+                } finally { qqBotActiveSends.delete(_message); }
+              }
+              const reply = commands.hasModule("@lotus-yunzai/group") ? await qqBotGroupActions.dispatch(event.msg, event) : undefined;
+              if (reply !== undefined) { await event.reply(reply); return true; }
+              return qqBotBusiness?.handle(event.msg, event, bindContinuation) ?? false;
+            } }),
         onReceipt(scope, receipt) {
           console.info($t("optional-protocol.receipt", { adapter: scope.adapter, instance: scope.instance, status: receipt.status }));
         },
@@ -4659,7 +4856,7 @@ if (import.meta.main) {
         legacyExitHooksRan = await legacy.exitHooks.run(legacyBot, exitReason);
       }
       await Promise.allSettled([...pending, stopPowerSchedule?.(), stopRestartSchedule?.(), stopUpdateSchedule?.(), updateNotices.stop(),
-        moduleTasks.stop(), stopMilky?.(), checkinRuntime?.stop(), dailyNoteReminders?.stop(), ...optionalTasks, icqqLoginWeb.close(), icqqLogin.close(), qqBotProfiles?.close()]);
+        moduleTasks.stop(), stopMilky?.(), checkinRuntime?.stop(), dailyNoteReminders?.stop(), ...optionalTasks, qqBotNotices?.close(), qqBotGuildNotify.close(), qqBotGroupActions.close(), qqBotTasks?.close(), qqBotExecute?.close(), qqBotBusiness?.close(), icqqLoginWeb.close(), icqqLogin.close(), qqBotProfiles?.close()]);
       miyousheWeb?.close();
       hoyolabLoginWeb?.close();
       panelOwnerSession?.close();

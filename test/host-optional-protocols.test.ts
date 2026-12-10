@@ -13,7 +13,7 @@ test("isolated full host boots optional QQBot, verifies Webhook and sends actual
   try{
     await copyHost(root);disableMemberPrewarm(root);
     await mkdir(join(root,"adapters/qqbot"),{recursive:true});
-    for(const name of ["index.ts","protocol.ts","host.ts","gateway.ts","api.ts","rich-content.ts","webhook.ts","package.json"])
+    for(const name of ["index.ts","protocol.ts","protocol-values.ts","notices.ts","host.ts","gateway.ts","api.ts","rich-content.ts","webhook.ts","members.ts","scope-operations.ts","group-operations.ts","guild-operations.ts","guild-mute-grants.ts","guild-discovery.ts","package.json"])
       await cp(new URL("../adapters/qqbot/"+name,import.meta.url),join(root,"adapters/qqbot",name));
     await mkdir(join(root,"config/optional-protocols"),{recursive:true});
     await writeFile(join(root,"config/optional-protocols/qqbot.yaml"),JSON.stringify({enable:true,instances:{fixture:{appId:"123",appSecret:"fixture-only-secret",transport:"webhook"}}}));
@@ -22,7 +22,7 @@ test("isolated full host boots optional QQBot, verifies Webhook and sends actual
       globalThis.fetch=async(input,init)=>{
         const url=String(input);
         if(url.includes('getAppAccessToken'))return Response.json({access_token:'fixture-access-token',expires_in:7200});
-        if(url.startsWith('https://api.sgroup.qq.com/v2/groups/')){
+        if(url.startsWith('https://api.sgroup.qq.com/v2/groups/') || url.startsWith('https://api.bot.qq.com/v2/groups/')){
           await appendFile(${JSON.stringify(join(root,"outbound.jsonl"))},JSON.stringify(JSON.parse(String(init?.body)))+'\\n');
           return Response.json({id:'fixture-provider-id'});
         }
