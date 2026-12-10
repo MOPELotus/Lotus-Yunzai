@@ -165,6 +165,23 @@ interface CookieRevision {
 
 const sharedRevisions = new Map<string, CookieRevision>();
 
+export type PublicGameRecordRole = Readonly<Pick<GameRole, "uid" | "region" | "gameBiz"> & { nickname?: string; avatar?: string }>;
+
+function publicRecordTarget(source: ProfileRequestContext, target: PublicGameRecordRole, game: "sr" | "zzz"): GameRole {
+  const overseas = Boolean(source.international);
+  const gameBiz = game === "sr" ? overseas ? "hkrpg_global" : "hkrpg_cn" : "nap_cn";
+  if (source.game !== game || (game === "zzz" && overseas) || source.role.gameBiz !== gameBiz || target.gameBiz !== gameBiz ||
+      typeof target.uid !== "string" || typeof target.region !== "string" ||
+      (overseas ? !/^prod_official_(?:usa|eur|asia|cht)$/u.test(target.region) : !/^prod_(?:gf|qd)_cn$/u.test(target.region))) {
+    throw new HoyoRequestError("invalid-input", "公开战绩的调用者与目标必须属于已核验的相同游戏和服务区域。");
+  }
+  return Object.freeze({ ...source.role, uid: target.uid, region: target.region, gameBiz: target.gameBiz,
+    nickname: target.nickname ?? "", ...(target.avatar && { avatar: target.avatar }) });
+}
+
+const isPublicRecordCookieExpired = (error: unknown) => isGameRecordCookieExpired(error) &&
+  !(error instanceof GameRecordRequestError && (error.retcode === 10101 || error.retcode === 10102));
+
 export function createHoyoClient(
   baseTransport: HoyoTransport = fetch,
   recovery?: CookieRecovery,
@@ -883,6 +900,11 @@ export function createHoyoClient(
     fetchStarRailPanel(source: ProfileRequestContext, options: StarRailPanelOptions = {}) {
       return readForProfile(source, options, readStarRailPanel, isGameRecordCookieExpired);
     },
+    fetchPublicStarRailPanel(source: ProfileRequestContext, target: PublicGameRecordRole, options: StarRailPanelOptions = {}) {
+      const role = publicRecordTarget(source, target, "sr");
+      return readForProfile(source, options, (current, request, settings, guard) =>
+        readStarRailPanel({ ...current, role }, request, settings, guard), isPublicRecordCookieExpired);
+    },
     fetchStarRailGacha(source: ProfileRequestContext, options: StarRailGachaOptions = {}) {
       if (source.international) unsupportedHoYoLab();
       return readForProfile(source, options, async (current, request, sameOptions, guard) => {
@@ -939,8 +961,18 @@ export function createHoyoClient(
     fetchZzzShiyu(source: ProfileRequestContext, options: Parameters<typeof readZzzShiyu>[2]) {
       return readForProfile(source, options, readZzzShiyu, isGameRecordCookieExpired);
     },
+    fetchPublicZzzShiyu(source: ProfileRequestContext, target: PublicGameRecordRole, options: Parameters<typeof readZzzShiyu>[2]) {
+      const role = publicRecordTarget(source, target, "zzz");
+      return readForProfile(source, options, (current, request, settings, guard) =>
+        readZzzShiyu({ ...current, role }, request, settings, guard), isPublicRecordCookieExpired);
+    },
     fetchZzzDeadly(source: ProfileRequestContext, options: Parameters<typeof readZzzDeadly>[2]) {
       return readForProfile(source, options, readZzzDeadly, isGameRecordCookieExpired);
+    },
+    fetchPublicZzzDeadly(source: ProfileRequestContext, target: PublicGameRecordRole, options: Parameters<typeof readZzzDeadly>[2]) {
+      const role = publicRecordTarget(source, target, "zzz");
+      return readForProfile(source, options, (current, request, settings, guard) =>
+        readZzzDeadly({ ...current, role }, request, settings, guard), isPublicRecordCookieExpired);
     },
     async fetchZzzChallengeStatus(source: ProfileRequestContext, { signal, skipShiyu, skipDeadly }: {
       readonly signal?: AbortSignal; readonly skipShiyu?: boolean; readonly skipDeadly?: boolean;
@@ -973,11 +1005,26 @@ export function createHoyoClient(
     fetchZzzHoloBoss(source: ProfileRequestContext, options: Parameters<typeof readZzzHoloBoss>[2]) {
       return readForProfile(source, options, readZzzHoloBoss, isGameRecordCookieExpired);
     },
+    fetchPublicZzzHoloBoss(source: ProfileRequestContext, target: PublicGameRecordRole, options: Parameters<typeof readZzzHoloBoss>[2]) {
+      const role = publicRecordTarget(source, target, "zzz");
+      return readForProfile(source, options, (current, request, settings, guard) =>
+        readZzzHoloBoss({ ...current, role }, request, settings, guard), isPublicRecordCookieExpired);
+    },
     fetchZzzVoidFront(source: ProfileRequestContext, options: Parameters<typeof readZzzVoidFront>[2]) {
       return readForProfile(source, options, readZzzVoidFront, isGameRecordCookieExpired);
     },
+    fetchPublicZzzVoidFront(source: ProfileRequestContext, target: PublicGameRecordRole, options: Parameters<typeof readZzzVoidFront>[2]) {
+      const role = publicRecordTarget(source, target, "zzz");
+      return readForProfile(source, options, (current, request, settings, guard) =>
+        readZzzVoidFront({ ...current, role }, request, settings, guard), isPublicRecordCookieExpired);
+    },
     fetchZzzClimbingTower(source: ProfileRequestContext, options: Parameters<typeof readZzzClimbingTower>[2]) {
       return readForProfile(source, options, readZzzClimbingTower, isGameRecordCookieExpired);
+    },
+    fetchPublicZzzClimbingTower(source: ProfileRequestContext, target: PublicGameRecordRole, options: Parameters<typeof readZzzClimbingTower>[2]) {
+      const role = publicRecordTarget(source, target, "zzz");
+      return readForProfile(source, options, (current, request, settings, guard) =>
+        readZzzClimbingTower({ ...current, role }, request, settings, guard), isPublicRecordCookieExpired);
     },
     fetchZzzHollowZero(source: ProfileRequestContext, options: Parameters<typeof readZzzHollowZero>[2]) {
       return readForProfile(source, options, readZzzHollowZero, isGameRecordCookieExpired);
