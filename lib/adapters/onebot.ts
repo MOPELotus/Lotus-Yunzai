@@ -4,7 +4,7 @@ const $t = createTextTranslator("core", messageCatalog.messages);
 import { authorizedProtocolRequest } from "../network-access.ts";
 import { sanitizeRuntimeLog } from "../runtime-logs.ts";
 import { createHash } from "node:crypto";
-import { chatFileRelaySource, isChatFileName, maxChatFileBytes, qqChatFileUrl, readQqChatFile, type ChatFileRelaySource, type IncomingChatFile } from "../chat-files.ts";
+import { chatFileRelaySource, isChatFileName, maxChatFileBytes, qqChatFileUrl, readQqChatFile, type ChatFileRelaySource, type ChatFileResult, type IncomingChatFile } from "../chat-files.ts";
 import { sendSessionMedia } from "../media-delivery.ts";
 import { delegationSession } from "../command-delegation.ts";
 import { groupExportSession } from "../group-member-export.ts";
@@ -14,7 +14,7 @@ import { createQuotedRecall, quotedRecallSessions } from "../quoted-recall.ts";
 import { findQuotedGroupFile, quotedGroupFile } from "./quoted-group-file.ts";
 import { bindQuotedOwnerFriendReply, friendMessageNoticeSession, type FriendMessageReceipts, type NativeFriendRelationshipNotice } from "../friend-message-notice.ts";
 import { notifyOwnReply, notifyReplyDelivery, replyRecallSeconds, segment, type BotEvent, type FileUploadNotice, type FriendPoke, type FriendRequest, type GroupNotice, type GroupPoke,
-  type GroupRequest, type MessageEvent, type MessageRecallNotice, type MessageReply, type OneBotGroupCompatibilityNotice, type OneBotLegacySignal,
+  type GroupRequest, type MessageEvent, type MusicCard, type MessageRecallNotice, type MessageReply, type OneBotGroupCompatibilityNotice, type OneBotLegacySignal,
   type OneBotPokeRecallNotice, type OneBotProfileLikeNotice, type QuotedMessage } from "../messages.ts";
 import { bindGroupCard } from "./group-card.ts";
 import { bindGroupName } from "./group-name.ts";
@@ -53,6 +53,8 @@ function oneBotMessageId(value: unknown): number | undefined {
   const id = typeof value === "string" && /^-?\d+$/u.test(value) ? Number(value) : value;
   if (typeof id === "number" && Number.isInteger(id) && id !== 0 && id >= -2_147_483_648 && id <= 2_147_483_647) return id;
 }
+
+type LocalMusicSender = (target: { group_id: number } | { user_id: number }, card: MusicCard, signal: AbortSignal) => Promise<ChatFileResult>;
 
 type LocalMediaResolver = (target: {group_id:number}|{user_id:number}, type: "image"|"record"|"video", handle:string,
   signal:AbortSignal) => Promise<string|undefined>;
@@ -103,11 +105,14 @@ async function readOneBotQuote(
 }
 
 export interface LocalOneBotCapabilities {
+  readonly groupRequests?: boolean;
+  readonly groupAnnouncements?: boolean;
   readonly groupAvatar?: boolean;
   readonly ownerAccount?: readonly import("./owner-account.ts").OwnerAccountOperation["kind"][];
 }
 
 interface ConnectionData {
+  readonly sendMusicCard?: LocalMusicSender;
   readonly localCapabilities?: LocalOneBotCapabilities;
   readonly resolveMedia?: LocalMediaResolver;
   readonly calls: OneBotCalls;
@@ -1077,16 +1082,23 @@ async function dispatchMessage(
       if (active()) return list;
     } : undefined,
     listPendingFriendRequests: privateGroupSignal && attachmentSession && selfId !== undefined && !noticeAttachment ? async () => {
-      if (!privateGroupSignal.aborted && !attachmentSession.signal.aborted && isMaster(selfId, userId)) return calls.listObservedFriendRequests();
+      const signal = AbortSignal.any([privateGroupSignal, attachmentSession.signal]);
+      if (signal.aborted || !isMaster(selfId, userId)) return;
+      await calls.refreshLocalRequests(send, signal);
+      if (!signal.aborted && isMaster(selfId, userId)) return calls.listObservedFriendRequests();
     } : undefined,
-    reviewAllPendingFriendRequests: ownerSignal && ownerRequestActive && messageId !== undefined && friendRequestReviewClaim && selfId !== undefined ? approve =>
-      calls.reviewObservedOwnerRequests("friend", ownerRequestActive, ownerSignal, (flag, pending) =>
+    reviewAllPendingFriendRequests: ownerSignal && ownerRequestActive && messageId !== undefined && friendRequestReviewClaim && selfId !== undefined ? async approve => {
+      if (!ownerRequestActive()) return { status: "unavailable" as const };
+      await calls.refreshLocalRequests(send, ownerSignal);
+      return calls.reviewObservedOwnerRequests("friend", ownerRequestActive, ownerSignal, (flag, pending) =>
         decideOneBotRequest(friendRequestReviewClaim, selfId, flag, () => ownerRequestActive() && pending(),
-          () => calls.reviewFriendRequest(send, flag, approve, undefined, ownerSignal))) : undefined,
-    reviewAllPendingGroupInvitations: ownerSignal && ownerRequestActive && messageId !== undefined && invitationReviewClaim && selfId !== undefined ? approve =>
-      calls.reviewObservedOwnerRequests("invite", ownerRequestActive, ownerSignal, (flag, pending) =>
+          () => calls.reviewFriendRequest(send, flag, approve, undefined, ownerSignal))); } : undefined,
+    reviewAllPendingGroupInvitations: ownerSignal && ownerRequestActive && messageId !== undefined && invitationReviewClaim && selfId !== undefined ? async approve => {
+      if (!ownerRequestActive()) return { status: "unavailable" as const };
+      await calls.refreshLocalRequests(send, ownerSignal);
+      return calls.reviewObservedOwnerRequests("invite", ownerRequestActive, ownerSignal, (flag, pending) =>
         decideOneBotRequest(invitationReviewClaim, selfId, flag, () => ownerRequestActive() && pending(),
-          () => calls.reviewGroupRequest(send, flag, "invite", approve, undefined, ownerSignal))) : undefined,
+          () => calls.reviewGroupRequest(send, flag, "invite", approve, undefined, ownerSignal))); } : undefined,
     sendOwnerFriendReply: ownerFriendReply,
     sendQuotedOwnerFriendReply: friendNoticeReceipts && ownerFriendReply && ownerSignal && quotedId !== undefined && selfId !== undefined
       ? bindQuotedOwnerFriendReply(friendNoticeReceipts, { adapter: "onebot", account: selfId, owner: userId, message: quotedId },
@@ -1172,6 +1184,7 @@ async function dispatchMessage(
     } : undefined,
     sendMusicCard: boundAccount && attachmentSession && display?.closed === false ? async (card) => {
       if (display.closed || attachmentSession.signal.aborted) return "rejected";
+      if (connection?.sendMusicCard) return connection.sendMusicCard(target, card, attachmentSession.signal);
       const message = encodeOneBotMusicCard(card);
       return message ? calls.sendConfirmed(send, target, message) : "rejected";
     } : undefined,
@@ -1677,6 +1690,7 @@ export function createOneBotLocalSession(account: number, dispatch: (event: BotE
   options: Omit<OneBotTransportOptions, "hostname" | "port" | "auth" | "tls" | "http"> & {
     readonly signal: AbortSignal;
     readonly resolveMedia?: LocalMediaResolver;
+    readonly sendMusicCard?: LocalMusicSender;
     readonly localCapabilities?: LocalOneBotCapabilities;
     readonly execute: (action: string, params: Readonly<Record<string, unknown>>, signal: AbortSignal) => Promise<LocalOneBotActionResult>;
   }) {
@@ -1685,9 +1699,9 @@ export function createOneBotLocalSession(account: number, dispatch: (event: BotE
   }
   const session = new AbortController();
   const signal = AbortSignal.any([options.signal, session.signal]);
-  const data: ConnectionData = { calls: new OneBotCalls(), mutes: new OneBotMutes(), botId: account,
-    localCapabilities: options.localCapabilities && Object.freeze({ groupAvatar: options.localCapabilities.groupAvatar,
-      ownerAccount: options.localCapabilities.ownerAccount && Object.freeze([...options.localCapabilities.ownerAccount]) }), resolveMedia: options.resolveMedia,
+  const data: ConnectionData = { calls: new OneBotCalls(options.localCapabilities), mutes: new OneBotMutes(), botId: account,
+    localCapabilities: options.localCapabilities && Object.freeze({ groupRequests: options.localCapabilities.groupRequests, groupAnnouncements: options.localCapabilities.groupAnnouncements, groupAvatar: options.localCapabilities.groupAvatar,
+      ownerAccount: options.localCapabilities.ownerAccount && Object.freeze([...options.localCapabilities.ownerAccount]) }), resolveMedia: options.resolveMedia, sendMusicCard: options.sendMusicCard,
     attachmentSession: new AbortController() };
   const transport = createOneBotTransport(dispatch, { ...options, hostname: "127.0.0.1", port: 0, auth: new Headers() });
   let closed = false;

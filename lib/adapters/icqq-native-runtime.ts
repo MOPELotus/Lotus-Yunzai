@@ -44,9 +44,10 @@ export async function runIcqqNativeInstance(config: ConfiguredIcqqInstance,
       const ownerMethods = { nickname: "setNickname", signature: "setSignature", status: "setOnlineStatus",
         gender: "setGender", avatar: "setAvatar", deleteFriend: "deleteFriend" } as const;
       local = createOneBotLocalSession(account, dispatch, { ...options, signal: active, execute: bridge.execute,
-        localCapabilities: { groupAvatar: typeof native.setGroupPortrait === "function",
+        localCapabilities: { groupRequests: typeof native.getSystemMsg === "function", groupAnnouncements: typeof native.pickGroup === "function", groupAvatar: typeof native.setGroupPortrait === "function",
           ownerAccount: (Object.keys(ownerMethods) as (keyof typeof ownerMethods)[]).filter(kind =>
             typeof native[ownerMethods[kind]] === "function" && (kind !== "gender" || typeof native.getStrangerInfo === "function")) },
+        sendMusicCard: (target, card, signal) => bridge.sendMusicCard(target, card, AbortSignal.any([active, signal])),
         resolveMedia: (target, _type, handle, signal) => bridge.resolveMedia("group_id" in target ? "group" : "private",
           "group_id" in target ? target.group_id : target.user_id, handle, AbortSignal.any([active,signal]),_type) });
       const session = local;

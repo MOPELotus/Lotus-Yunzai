@@ -1204,6 +1204,7 @@
     "qqbot-profile.role-selected": "档案 {id} 已切换{game}角色。",
     "qqbot-profile.title": "QQBot 独立档案 {id}",
     "optional-protocol.unsupported-identity": "QQ 官方 Bot 使用独立 OpenID，当前尚未接入游戏档案绑定，不能读取现有 QQ 档案。可使用帮助、公开资料、天气和期望计算。",
+    "optional-protocol.request-risk-unknown": "风险状态未知",
     "optional-protocol.unsupported-media": "当前平台暂不支持这类消息，未发送。",
     "optional-protocol.dispatch-failed": "本次请求处理失败，请稍后再试。",
     "optional-protocol.stopped": "[协议] {adapter}/{instance} 已停止，阶段：{stage}。",

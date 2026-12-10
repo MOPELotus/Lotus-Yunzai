@@ -48,7 +48,35 @@ function isPositiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
+export interface OneBotTrustedLocalCapabilities { readonly groupRequests?: boolean; readonly groupAnnouncements?: boolean }
 export class OneBotCalls {
+  readonly #local: Readonly<OneBotTrustedLocalCapabilities>;
+  constructor(local: OneBotTrustedLocalCapabilities = {}) { this.#local = Object.freeze({ groupRequests: local.groupRequests === true, groupAnnouncements: local.groupAnnouncements === true }); }
+
+  async refreshLocalRequests(send: Send, signal: AbortSignal) {
+    if (!this.#local.groupRequests || signal.aborted) return;
+    try {
+      const snapshot = await this.#request(send, "get_group_system_msg", { count: 100 }, signal);
+      if (signal.aborted || !isRecord(snapshot)) return;
+      for (const value of Array.isArray(snapshot.unavailable_request_ids) ? snapshot.unavailable_request_ids : []) {
+        if (!isPositiveInteger(value)) continue;
+        for (const registry of [this.#friendRequests, this.#groupInvitations]) {
+          const existing = registry.get(String(value)); if (existing) existing.settled = true;
+        }
+      }
+      for (const value of Array.isArray(snapshot.friend_requests) ? snapshot.friend_requests : []) {
+        if (isRecord(value) && value.checked === false && isPositiveInteger(value.request_id) && isPositiveInteger(value.invitor_uin))
+          this.observeFriendRequest(String(value.request_id), { userId: value.invitor_uin, nickname: memberDisplayName(value.invitor_nick),
+            comment: typeof value.message === "string" ? value.message : undefined });
+      }
+      for (const value of Array.isArray(snapshot.invited_requests) ? snapshot.invited_requests : []) {
+        if (isRecord(value) && value.checked === false && isPositiveInteger(value.request_id) && isPositiveInteger(value.invitor_uin) && isPositiveInteger(value.group_id))
+          this.observeGroupInvitation(String(value.request_id), { groupId: value.group_id, groupName: memberDisplayName(value.group_name),
+            inviterId: value.invitor_uin, nickname: memberDisplayName(value.invitor_nick) });
+      }
+      return snapshot;
+    } catch { return; }
+  }
   readonly #requests = new Map<string, (response: ResponseValue) => void>();
   readonly #recalls = new Set<ReturnType<typeof setTimeout>>();
   readonly #friendRequests = new Map<string, ObservedRequest<PendingFriendRequest>>();
@@ -270,6 +298,7 @@ export class OneBotCalls {
 
   async verifyPendingGroupJoin(send: Send, origin: Extract<JoinRequestOrigin, { adapter: "onebot" }>, signal: AbortSignal) {
     try {
+      if (this.#local.groupRequests) { await this.refreshLocalRequests(send, signal); return "unavailable" as const; }
       if (!await this.isNapCat(send, signal) || signal.aborted) return "unavailable" as const;
       const choose = (rows: unknown) => Array.isArray(rows) ? rows.filter((item: unknown): item is Record<string, unknown> =>
         isRecord(item) && item.group_id === origin.groupId && item.invitor_uin === origin.userId &&
@@ -287,10 +316,10 @@ export class OneBotCalls {
   }
 
   async listPendingGroupJoin(send: Send, groupId: number, signal: AbortSignal): Promise<PendingGroupJoinList | undefined> {
-    if (!await this.isNapCat(send, signal) || signal.aborted) return;
+    if ((!this.#local.groupRequests && !await this.isNapCat(send, signal)) || signal.aborted) return;
     const [normal, filtered] = await Promise.all([
-      this.#request(send, "get_group_system_msg", { count: 100 }, signal).catch(() => undefined),
-      this.#request(send, "get_group_ignore_add_request", {}, signal).catch(() => undefined),
+      this.#local.groupRequests ? this.refreshLocalRequests(send, signal) : this.#request(send, "get_group_system_msg", { count: 100 }, signal).catch(() => undefined),
+      this.#local.groupRequests ? undefined : this.#request(send, "get_group_ignore_add_request", {}, signal).catch(() => undefined),
     ]);
     const normalRows = isRecord(normal) && Array.isArray(normal.join_requests) ? normal.join_requests : undefined;
     const filteredRows = Array.isArray(filtered) ? filtered : undefined;
@@ -310,7 +339,8 @@ export class OneBotCalls {
           continue;
         }
         entries.set(row.request_id, { userId: row.invitor_uin, nickname: memberDisplayName(row.invitor_nick),
-          comment: typeof row.message === "string" ? row.message : undefined, risk });
+          comment: this.#local.groupRequests ? [$t("optional-protocol.request-risk-unknown"), typeof row.message === "string" ? row.message : ""].filter(Boolean).join(" · ") : typeof row.message === "string" ? row.message : undefined,
+          ...(!this.#local.groupRequests && { risk }) });
       }
     }
     // NapCat exposes bounded screens and omits third-party join notifications.
@@ -318,8 +348,8 @@ export class OneBotCalls {
   }
 
   async listPendingGroupInvitations(send: Send, account: number, signal: AbortSignal): Promise<PendingGroupInvitationList | undefined> {
-    if (!await this.isNapCat(send, signal) || signal.aborted) return;
-    const data = await this.#request(send, "get_group_system_msg", { count: 100 }, signal).catch(() => undefined);
+    if ((!this.#local.groupRequests && !await this.isNapCat(send, signal)) || signal.aborted) return;
+    const data = this.#local.groupRequests ? await this.refreshLocalRequests(send, signal) : await this.#request(send, "get_group_system_msg", { count: 100 }, signal).catch(() => undefined);
     if (signal.aborted || !isRecord(data) || !Array.isArray(data.invited_requests)) return;
 
     const entries = new Map<string, PendingGroupInvitation>();
@@ -346,7 +376,7 @@ export class OneBotCalls {
 
   async listGroupAnnouncements(send: Send, groupId: number, signal: AbortSignal) {
     try {
-      if (!await this.isNapCat(send, signal) || signal.aborted) return;
+      if ((!this.#local.groupAnnouncements && !await this.isNapCat(send, signal)) || signal.aborted) return;
       const rows = await this.#request(send, "_get_group_notice", { group_id: String(groupId) }, signal);
       return readGroupAnnouncements(rows, row => {
         if (!isRecord(row) || ("group_id" in row && row.group_id !== groupId && row.group_id !== String(groupId))) return;

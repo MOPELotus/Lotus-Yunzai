@@ -124,14 +124,17 @@ test("native request approvals require observed account-bound flags and never re
     setFriendAddRequest:async (...args:unknown[])=>{approvals.push(args);return true;},
     setGroupAddRequest:async (...args:unknown[])=>{approvals.push(args);throw new Error("uncertain");} };
   const bridge=createIcqqNativeBridge(20001,native,()=>true), signal=new AbortController().signal;
-  expect(bridge.incoming({post_type:"request",request_type:"friend",sub_type:"add",user_id:20002,flag:"friend-test",comment:"hello"})).toMatchObject({post_type:"request",self_id:20001,flag:"friend-test"});
-  expect((await bridge.execute("set_friend_add_request",{flag:"friend-test",approve:true,remark:"fixture"},signal)).status).toBe("ok");
-  expect((await bridge.execute("set_friend_add_request",{flag:"friend-test",approve:true},signal)).status).toBe("failed");
+  const friend = bridge.incoming({post_type:"request",request_type:"friend",sub_type:"add",user_id:20002,flag:"friend-test",comment:"hello"})!;
+  expect(friend).toMatchObject({post_type:"request",self_id:20001});
+  expect(String(friend.flag)).toMatch(/^[1-9]\d*$/u);
+  expect((await bridge.execute("set_friend_add_request",{flag:friend.flag,approve:true,remark:"fixture"},signal)).status).toBe("ok");
+  expect((await bridge.execute("set_friend_add_request",{flag:friend.flag,approve:true},signal)).status).toBe("failed");
   expect((await bridge.execute("set_friend_add_request",{flag:"unseen",approve:true},signal)).status).toBe("failed");
-  expect(bridge.incoming({post_type:"request",request_type:"group",sub_type:"invite",group_id:12,user_id:20002,flag:"group-test"})).toMatchObject({request_type:"group",sub_type:"invite"});
-  await expect(bridge.execute("set_group_add_request",{flag:"group-test",sub_type:"invite",approve:true},signal)).rejects.toThrow("uncertain");
-  expect((await bridge.execute("set_group_add_request",{flag:"group-test",sub_type:"invite",approve:true},signal)).status).toBe("failed");
-  expect(approvals).toHaveLength(2);
+  const group = bridge.incoming({post_type:"request",request_type:"group",sub_type:"invite",group_id:12,user_id:20002,flag:"group-test"})!;
+  expect(group).toMatchObject({request_type:"group",sub_type:"invite"});
+  expect((await bridge.execute("set_group_add_request",{flag:group.flag,sub_type:"invite",approve:true},signal)).status).toBe("unknown");
+  expect((await bridge.execute("set_group_add_request",{flag:group.flag,sub_type:"invite",approve:true},signal)).status).toBe("failed");
+  expect(approvals).toEqual([["friend-test",true,"fixture",false],["group-test",true,"",false]]);
   expect(bridge.incoming({post_type:"notice",notice_type:"group",sub_type:"admin",group_id:12,user_id:20002,set:true})).toMatchObject({notice_type:"group_admin",sub_type:"set"});
   expect(bridge.incoming({post_type:"notice",notice_type:"group",sub_type:"ban",group_id:12,user_id:20002,operator_id:20003,duration:60})).toMatchObject({notice_type:"group_ban",sub_type:"ban",duration:60});
   const original=bridge.incoming({message_type:"group",group_id:12,user_id:20002,message_id:"recall-test",message:[{type:"text",text:"fixture"}]});
@@ -173,4 +176,24 @@ test("native fundamental inbound formats preserve typed payloads and discard loc
   const invoke=()=>{throw new Error("must-not-invoke-getter");};
   const data=Object.defineProperty({},"getter",{enumerable:true,get:invoke});
   expect(bridge.incoming({...base,message_id:"bad-json",message:[{type:"json",data}]})).toBeUndefined();
+});
+
+test("native forwards preserve mentions, JSON and XML through the same payload restrictions as ordinary messages", async () => {
+  const { createIcqqNativeBridge } = await import("../lib/adapters/icqq-native-bridge.ts");
+  const nodes: unknown[] = []; let sends = 0;
+  const target = { makeForwardMsg: async (value: unknown[]) => { nodes.push(...value); return { type: "json", data: "forward" }; },
+    sendMsg: async () => { sends++; return { message_id: "forwarded" }; } };
+  const native = { uin: 10001, getFriendList: () => new Map(), getGroupList: () => new Map(), getGroupInfo: async () => ({}),
+    getGroupMemberInfo: async () => ({}), pickFriend: () => target, pickGroup: () => target };
+  const bridge = createIcqqNativeBridge(10001, native, () => true), signal = new AbortController().signal;
+  const params = { group_id: 10002, messages: [{ type: "node", data: { user_id: 10003, nickname: "fixture", content: [
+    { type: "at", data: { qq: "10004" } }, { type: "json", data: { data: '{"app":"fixture","meta":{"n":1}}' } },
+    { type: "xml", data: { data: '<msg>fixture</msg>', id: "35" } },
+  ] } }] };
+  expect((await bridge.execute("send_group_forward_msg", params, signal)).status).toBe("ok");
+  expect(nodes).toEqual([{ user_id: 10003, nickname: "fixture", message: [ { type: "at", qq: 10004 },
+    { type: "json", data: { app: "fixture", meta: { n: 1 } } }, { type: "xml", data: "<msg>fixture</msg>", id: 35 } ] }]);
+  params.messages[0]!.data.content = [{ type: "json", data: { data: "invalid-json" } }];
+  expect((await bridge.execute("send_group_forward_msg", params, signal)).status).toBe("failed");
+  expect(sends).toBe(1);
 });
