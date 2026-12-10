@@ -1,12 +1,15 @@
+import { protocolCountScopes, type createProtocolMessageCounts, type ProtocolCountScope } from "./protocol-message-counts.ts";
+import { protocolBusinessSession } from "./protocol-business-session.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import type { CommandContext } from "./commands.ts";
 import { formatShanghaiDate } from "./shanghai-date.ts";
 
-type Scope = "total" | "user:*" | "group:*" | `bot:${number}` | `user:${number}` | `group:${number}`;
+type Scope = "total" | "user:*" | "group:*" | `bot:${number}` | `user:${number}` | `group:${number}` | ProtocolCountScope;
 
 interface Counts {
+  readonly protocol?: ReturnType<typeof createProtocolMessageCounts>;
   available(): boolean;
   read(kind: string, scope: Scope, bucket: string): Promise<{ receive: string; send: string }>;
 }
@@ -111,12 +114,26 @@ export function createMessageStatistics(counts: Counts, now: () => Date = () => 
   return async (argument: string, context: CommandContext): Promise<string> => {
     const input = options(argument);
     if (!input) return usage;
-    const master = context.isMaster === true;
+    const protocolMessage = context.protocolMessage;
+    if (context.profileOwner !== undefined && !protocolMessage) return unavailable;
+    const session = protocolMessage ? protocolBusinessSession(context) : undefined;
+    if (protocolMessage && !session) return unavailable;
+    const protocol = protocolMessage && protocolCountScopes(protocolMessage);
+    const master = protocol ? context.profileOwner?.allows("host-maintenance") === true : context.isMaster === true;
     const selected: Target[] = [];
     for (const [label, scope] of objectFields) {
       const value = input.get(label);
       if (value === undefined) continue;
       if (!master) return $t("lib.message-statistics.text_9084de6d92");
+      if (protocol && protocolMessage) {
+        const actor = value === "本人" || value === "当前" ? protocolMessage.actor : value;
+        const selectedScopes = scope === "user" ? protocolCountScopes({...protocolMessage,actor}) :
+          scope === "group" ? protocolCountScopes({...protocolMessage,conversation:{...protocolMessage.conversation,id:value === "本群" || value === "当前" ? protocolMessage.conversation.id : value}}) : protocol;
+        const selectedScope = scope === "user" ? selectedScopes?.user : scope === "group" ? selectedScopes?.group :
+          value === protocolMessage.scope.account || value === "当前" || value === "本机" ? protocol.bot : undefined;
+        if (!selectedScope) return $t("lib.message-statistics.text_e6609be577", {label});
+        selected.push({scope:selectedScope,label:`${label} ${value}`}); continue;
+      }
       const id = readId(value);
       if (!id) return $t("lib.message-statistics.text_e6609be577", { "label": label });
       selected.push(target(label, scope, id));
@@ -125,7 +142,10 @@ export function createMessageStatistics(counts: Counts, now: () => Date = () => 
     const kind = input.get("消息") ?? "msg";
     if (!/^[A-Za-z0-9_-]{1,32}$/u.test(kind)) return $t("lib.message-statistics.text_480c357504");
 
-    const targets = selected.length > 0 ? selected : [
+    const targets = selected.length > 0 ? selected : protocol ? [
+      ...(master ? [{scope:protocol.total,label:$t("lib.message-statistics.text_ce5d801f57")},{scope:protocol.users,label:$t("lib.message-statistics.text_de2d918d39")},{scope:protocol.groups,label:$t("lib.message-statistics.text_98126c1dbe")},{scope:protocol.bot,label:$t("lib.message-statistics.text_a4d1441486")}] : []),
+      {scope:protocol.user,label:$t("lib.message-statistics.text_0d0e1a86b3")},...(protocol.group?[{scope:protocol.group,label:$t("lib.message-statistics.text_0df737cb62")}]:[]),
+    ] : [
       ...(master ? [
         { scope: "total", label: $t("lib.message-statistics.text_ce5d801f57") },
         { scope: "user:*", label: $t("lib.message-statistics.text_de2d918d39") },
@@ -144,13 +164,15 @@ export function createMessageStatistics(counts: Counts, now: () => Date = () => 
       const selectedDay = day === undefined ? undefined : requestedDay(day, anchor);
       if (day !== undefined && selectedDay === undefined) return $t("lib.message-statistics.text_d6c68b3caa");
       const buckets = selectedDay ? [selectedDay] : defaultBuckets(anchor);
-      if (!counts.available()) return unavailable;
+      if (protocol ? !counts.protocol?.available() : !counts.available()) return unavailable;
 
       const sections = [kind === "msg" ? $t("lib.message-statistics.text_9b83b34d89") : $t("lib.message-statistics.text_8316a49002", { "kind": kind })];
       for (const { scope, label } of targets) {
         const rows = [label];
         for (const bucket of buckets) {
-          const { receive, send } = await counts.read(kind, scope, bucket);
+          await session?.verify();
+          const { receive, send } = protocol ? await counts.protocol!.read(kind, scope as ProtocolCountScope, bucket) : await counts.read(kind, scope, bucket);
+          await session?.verify();
           const date = bucket === "total" ? $t("lib.message-statistics.text_e8dc871a7f") : bucket.replaceAll(":", "-");
           rows.push($t("lib.message-statistics.text_5393023bef", { "date": date, "value2": countText(receive), "value3": countText(send) }));
         }

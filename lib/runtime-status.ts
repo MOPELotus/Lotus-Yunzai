@@ -1,3 +1,5 @@
+import { protocolBusinessSession } from "./protocol-business-session.ts";
+import { protocolCountScopes, type ProtocolCountScope } from "./protocol-message-counts.ts";
 import type { RuntimeStatusAccount, RuntimeStatusSnapshot } from "../plugins/system/index.ts";
 import type { RuntimeStatusRedis } from "../plugins/system/status-card-data.ts";
 import type { CommandContext } from "./commands.ts";
@@ -77,10 +79,28 @@ export function createRuntimeStatus(options: {
   readonly accounts: () => readonly OnlineAccount[];
   readonly readCounts: (kind: "msg" | "image", scope: string, bucket: "total") => Promise<{ send: string; receive: string }>;
   readonly countImages: boolean;
+  readonly readProtocolCounts?: (kind: "msg" | "image", scope: ProtocolCountScope, bucket: "total") => Promise<{ send: string; receive: string }>;
   readonly loadedNames: () => readonly string[] | undefined;
   readonly readRedisStatus?: (signal: AbortSignal) => Promise<string>;
 }) {
   return async (context: CommandContext, pro: boolean): Promise<RuntimeStatusSnapshot | undefined> => {
+    if (context.protocolMessage) {
+      const session = protocolBusinessSession(context), scopes = protocolCountScopes(context.protocolMessage);
+      if (!session || !session.current() || !scopes || context.isDelegated) return;
+      const countScope = scopes.group ?? scopes.user;
+      const [messages, images, redis] = await Promise.all([
+        options.readProtocolCounts?.("msg", countScope, "total").catch(() => undefined),
+        options.countImages ? options.readProtocolCounts?.("image", countScope, "total").catch(() => undefined) : undefined,
+        pro && context.profileOwner?.allows("host-maintenance") && options.readRedisStatus
+          ? readRedisInfo(options.readRedisStatus, session.signal).then(info => info === undefined ? undefined : parseRuntimeStatusRedis(info)) : undefined,
+      ]);
+      if (!session.current()) return;
+      const accounts: RuntimeStatusAccount[] = [{ name: "QQBot", adapter: "qqbot", seconds: Math.floor(process.uptime()), uptimeScope: "host",
+        ...(messages && { sent: messages.send, received: messages.receive }), ...(images && { images: images.send }) }];
+      const loaded = pro ? options.loadedNames() : undefined;
+      const scriptCount = loaded?.filter(name => /\.(?:[cm]?[jt]s)$/u.test(name)).length ?? 0;
+      return { accounts, ...(redis && { redis }), ...(loaded && { pluginCount: loaded.length - scriptCount, scriptCount }) };
+    }
     const { runtimeStatusScope: scope, self_id: id, message_type, privateCredentialSignal } = context;
     if (!scope || context.isDelegated || privateCredentialSignal?.aborted) return;
     const terminal = scope === "terminal" && message_type === "terminal";

@@ -1,3 +1,4 @@
+import { createProtocolMessageCounts } from "./protocol-message-counts.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -103,5 +104,5 @@ export function createMessageCounts(client: () => RedisClient | undefined, count
     }
   }
 
-  return { available: () => client()?.isReady === true, record, read };
+  return { available: () => client()?.isReady === true, record, read, protocol: createProtocolMessageCounts(client, countSegments, now) };
 }
