@@ -1,29 +1,32 @@
 import {createHash} from "node:crypto";
 import type {connectStorage} from "@lotus-yunzai/storage";
-import {protocolBusinessSession} from "./protocol-business-session.ts";
+import {protocolConversationKey} from "./adapters/optional-protocol.ts";
 import type {ProtocolIncomingMessage} from "./adapters/optional-protocol.ts";
 import {formatShanghaiDate} from "./shanghai-date.ts";
 type Redis=Awaited<ReturnType<typeof connectStorage>>;
+export type ProtocolCountSource=Pick<ProtocolIncomingMessage,"scope"|"conversation"|"actor">;
 export type ProtocolCountDirection="receive"|"send";
 export type ProtocolCountScope=`qqbot:${string}`;
 const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const kindPattern=/^[A-Za-z0-9_-]{1,32}$/u;
 const scopePattern=/^qqbot:[a-f0-9]{64}:(?:total|bot|(?:user|group):(?:[a-f0-9]{64}|\*))$/u;
 const bucketPattern=/^(?:total|\d{4}(?::\d{2}(?::\d{2})?)?)$/u;
-export function protocolCountScopes(message:ProtocolIncomingMessage){
- const session=protocolBusinessSession({protocolMessage:message});if(!session)return;
+export function protocolCountScopes(message:ProtocolCountSource){
+ const valid=(v:unknown)=>typeof v==="string"&&v.length>0&&v.length<=16384&&!/[\p{Cc}\p{Cf}]/u.test(v);
+ if(message.scope.adapter!=="qqbot"||!valid(message.scope.instance)||!valid(message.scope.account)||!valid(message.actor)||!valid(message.conversation.id)||!["private","group","channel","temporary"].includes(message.conversation.kind))return;
+ const conversationKey=protocolConversationKey(message);
  const realm=hash([message.scope.adapter,message.scope.instance,message.scope.platform??null,message.scope.account]);
  const base=`qqbot:${realm}` as const;
  return {total:`${base}:total` as ProtocolCountScope,bot:`${base}:bot` as ProtocolCountScope,
   users:`${base}:user:*` as ProtocolCountScope,groups:`${base}:group:*` as ProtocolCountScope,
-  user:`${base}:user:${hash([session.conversationKey,message.actor])}` as ProtocolCountScope,
-  ...(message.conversation.kind==="group"||message.conversation.kind==="channel"?{group:`${base}:group:${hash(session.conversationKey)}` as ProtocolCountScope}:{})};
+  user:`${base}:user:${hash([conversationKey,message.actor])}` as ProtocolCountScope,
+  ...(message.conversation.kind==="group"||message.conversation.kind==="channel"?{group:`${base}:group:${hash(conversationKey)}` as ProtocolCountScope}:{})};
 }
 function key(direction:ProtocolCountDirection,kind:string,scope:string,bucket:string){return `Lotus:protocol-count:${direction}:${kind}:${scope}:${bucket}`;}
 export function createProtocolMessageCounts(client:()=>Redis|undefined,countSegments:boolean,now=()=>new Date()){
  const available=()=>client()?.isReady===true;
  return {available,
-  async record(direction:ProtocolCountDirection,message:ProtocolIncomingMessage,parts?:unknown){
+  async record(direction:ProtocolCountDirection,message:ProtocolCountSource,parts?:unknown){
    const redis=client(),scopes=protocolCountScopes(message);if(!redis?.isReady||!scopes)return;
    const date=now();if(!Number.isFinite(date.getTime()))throw new TypeError("invalid-protocol-count-date");
    const day=formatShanghaiDate(date).replaceAll("-",":"),buckets=[day,day.slice(0,7),day.slice(0,4),"total"];

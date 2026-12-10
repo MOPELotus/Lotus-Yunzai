@@ -44,3 +44,11 @@ test("real QQBot dispatcher receive and accepted send hooks feed the native syst
  await dispatch({...input,messageId:"stats-2"},life.signal,send);expect(output[1]).toContain("总计 收 2 发 1");
  expect([...store.keys()].every(key=>key.startsWith("Lotus:protocol-count:"))).toBe(true);life.abort();
 });
+
+test("accepted destination sends count their actual approved route without fabricating an incoming message",async()=>{
+ const {counts}=fixture();const destination={scope:message.scope,conversation:{kind:"channel" as const,id:"approved-channel",parentId:"guild",transportKind:"guild"},actor:"approved-destination-actor"};
+ await counts.protocol.record("send",destination,[{type:"image"}]);const scopes=protocolCountScopes(destination)!;
+ expect(await counts.protocol.read("msg",scopes.group!,"total")).toEqual({send:"1",receive:"0"});
+ expect(await counts.protocol.read("msg",protocolCountScopes(message)!.group!,"total")).toEqual({send:"0",receive:"0"});
+ expect(protocolCountScopes({...destination,actor:""})).toBeUndefined();
+});
