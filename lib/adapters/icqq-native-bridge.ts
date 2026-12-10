@@ -158,6 +158,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     const temporaryGroup = value.message_type === "private" && value.sub_type === "group" && object(value.sender) && id(value.sender.group_id) ? value.sender.group_id : undefined;
     if (temporaryGroup && value.group_id !== undefined && value.group_id !== temporaryGroup) return;
     if (value.message_type === "private" && value.sub_type === "group" && !temporaryGroup) return;
+    const privatePeer=value.message_type==="private" && value.user_id===account && id(value.target_id)?value.target_id:value.user_id;
     const parts: unknown[] = [];
     if (value.message.length > 128) return;
     for (const segment of value.message) {
@@ -170,7 +171,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       else if (["image","record","video","flash"].includes(type)) {
         const mediaType = type === "flash" ? "image" : type as "image" | "record" | "video";
         const handle = mediaResolver.observe(mediaType, value.message_type === "group" ? "group" : "private",
-          value.message_type === "group" ? Number(value.group_id) : Number(value.user_id), data, temporaryGroup);
+          value.message_type === "group" ? Number(value.group_id) : Number(privatePeer), data, temporaryGroup);
         if (!handle) continue;
         const url = icqqMediaUrl(data.url);
         const media: RecordValue = { file: handle, ...(url ? {url} : {}) };
@@ -191,7 +192,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
         const fid=data.fid ?? data.file_id;
         const name=typeof data.name === "string"?data.name:typeof data.file === "string"?data.file:undefined;
         const handle = files.observe(value.message_type === "group" ? "group" : "private",
-          value.message_type === "group" ? Number(value.group_id) : Number(value.user_id), fid, name, data.size);
+          value.message_type === "group" ? Number(value.group_id) : Number(privatePeer), fid, name, data.size);
         if (handle) parts.push({type,data:{file:name,file_id:handle,file_size:data.size}});
       } else if (type === "reply" && typeof data.id === "string") {
         const source=identifiers.get(data.id);
@@ -205,7 +206,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     if (source) {
       const entry = [...messages.entries()].find(([, frame]) => frame.message_type === value.message_type &&
         frame.group_id === (value.group_id??temporaryGroup) && frame.user_id === source.user_id && frame.seq === source.seq &&
-        frame.rand === source.rand && frame.time === source.time);
+        (source.rand===undefined || frame.rand === source.rand) && frame.time === source.time);
       if (entry) parts.unshift({type: "reply", data: {id: String(entry[0])}});
     }
     const sender: RecordValue = {user_id: value.user_id};
@@ -393,6 +394,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     return ok({ message_id: local });
     } finally { await Promise.allSettled(prepared.map(lease => lease.release())); }
   }
+  let quotedHistory: Promise<(raw:unknown,signal:AbortSignal)=>Promise<RecordValue|undefined>> | undefined;
   const historyLookups = new Map<string, Promise<void>>();
   async function normalizeIncoming(value: unknown, signal: AbortSignal): Promise<RecordValue | undefined> {
     if (!active(signal)) return;
@@ -420,6 +422,15 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
         historyLookups.set(key,pending);
       }
       await pending;
+    }
+    if(active(signal) && object(value) && object(value.source) && (value.message_type==="group" || value.message_type==="private")) {
+      const source=value.source,temporary=object(value.sender)?value.sender.group_id:undefined;
+      const cached=[...messages.values()].some(frame=>frame.message_type===value.message_type && frame.group_id===(value.group_id??temporary) &&
+        frame.user_id===source.user_id && frame.seq===source.seq && (source.rand===undefined || frame.rand===source.rand) && frame.time===source.time);
+      if(!cached){
+        quotedHistory??=import('../../adapters/icqq/src/quoted-history.ts').then(module=>module.createIcqqQuotedHistory(account,native,isOnline));
+        const read=await quotedHistory,quoted=await read(value,signal);if(quoted && active(signal))incoming(quoted);
+      }
     }
     return active(signal)?incoming(value):undefined;
   }
