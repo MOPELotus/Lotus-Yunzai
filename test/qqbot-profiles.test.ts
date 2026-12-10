@@ -28,7 +28,7 @@ test("opaque profiles isolate app, instance, actor and unproven identity domains
   await handle(m,"#绑定星布谷地 100000003",c.signal,send);expect(output.at(-1)).toContain("不属于");
   await handle(m,"#体力",c.signal,send);expect(output.at(-1)).toContain("120/200");
   expect(output.join("")).not.toContain("fixture-cookie");
-  const file=join(root,"profiles",qqBotProfilePrincipal(m),"1.yaml");expect(await readFile(file,"utf8")).toContain("fixture-cookie");
+  const file=join(root,"profiles",qqBotProfilePrincipal(m),`qqbot_${qqBotProfilePrincipal(m)}.yaml`);expect(await readFile(file,"utf8")).toContain("fixture-cookie");
   await handle(m,"#删除登录",c.signal,send);await handle(m,"#档案",c.signal,send);expect(output.at(-1)).toContain("未登录");
  }finally{await rm(root,{recursive:true,force:true});}
 });
@@ -48,7 +48,7 @@ test("confirmed group identity reads only linked private profile; unconfirmed ac
  const root=await mkdtemp(join(tmpdir(),"qqbot-linked-profiles-"));const out:string[]=[];const c=new AbortController();
  const send=async(parts:readonly ProtocolReplyPart[])=>{out.push(JSON.stringify(parts));return{status:"accepted" as const};};
  let block=false;const ready=Promise.withResolvers<void>();let release!:()=>void;
- const h=createQqBotProfileCommands({directory:join(root,"profiles"),login:async()=>result,notes:async p=>{if(block){ready.resolve();await new Promise<void>(r=>release=r);}return (await p.describe("1",1)).loggedIn?"bound-note":"not-bound";}});
+ const h=createQqBotProfileCommands({directory:join(root,"profiles"),login:async()=>result,notes:async (p,_id,_signal,owner)=>{if(block){ready.resolve();await new Promise<void>(r=>release=r);}return (await p.describe(owner,1)).loggedIn?"bound-note":"not-bound";}});
  try{
   const p=message(),g=message("groupactor","group");
   await h(p,"#登录",c.signal,send);await h(p,"#关联档案",c.signal,send);
@@ -86,7 +86,7 @@ test("default QR login executes create, poll, exchange, catalog and persistence;
   await h(message(),"#登录",new AbortController().signal,send);
   expect(rendered).toBe(1);expect(poll).toBe(1);expect(recalled).toEqual(["qr-receipt"]);expect(output.at(-1)).toContain("登录成功");
   expect(routes.filter(r=>r.endsWith("/exchange")).length).toBeGreaterThan(0);
-  expect(await readFile(join(root,"profiles",qqBotProfilePrincipal(message()),"1.yaml"),"utf8")).toContain("100000001");
+  expect(await readFile(join(root,"profiles",qqBotProfilePrincipal(message()),`qqbot_${qqBotProfilePrincipal(message())}.yaml`),"utf8")).toContain("100000001");
   await h(message(),"#原神体力",new AbortController().signal,send);
   expect(notes).toBe(1);expect(output.at(-1)).toContain("原神 体力 120/200");expect(output.join("")).not.toContain("v2_fixture");
   await h(message(),"#档案",new AbortController().signal,send);expect(output.at(-1)).toContain("原神 旅行者");

@@ -6,6 +6,7 @@ import { gameCommandProfileId, MAX_PROFILE_ID, ProfileError, type GameRole } fro
 const importTimeoutMs = 120_000;
 
 export interface GachaFileImportContext {
+  readonly profileOwner?: unknown;
   readonly adapter?: string;
   readonly self_id?: number;
   readonly user_id?: number;
@@ -21,6 +22,7 @@ interface PendingImport {
   readonly profileId: number;
   readonly role: Promise<GameRole>;
   readonly expires: number;
+  readonly verifyOwner: () => Promise<void>;
 }
 
 interface ImportRole {
@@ -36,8 +38,10 @@ function validId(id: unknown): id is number {
   return typeof id === "number" && Number.isSafeInteger(id) && id > 0;
 }
 
-export function createGachaFileImport({ prefix, gameName, signal, savedRole, importDocument, failure }: {
-  readonly prefix: "#" | "*";
+export interface GachaImportOwner { readonly owner: string; readonly scopeKey: string; readonly signal: AbortSignal; verify(): Promise<void> }
+export function createGachaFileImport({ prefix, gameName, signal, savedRole, importDocument, failure, resolveOwner }: {
+  readonly prefix: "#" | "*" | "%";
+  readonly resolveOwner?: (context: GachaFileImportContext) => GachaImportOwner | undefined;
   readonly gameName: string;
   readonly signal: AbortSignal;
   readonly savedRole: (qq: string, profileId: number) => Promise<GameRole>;
@@ -54,32 +58,41 @@ export function createGachaFileImport({ prefix, gameName, signal, savedRole, imp
 
   return async (context: GachaFileImportContext, command: RegExpExecArray | null) => {
     const { adapter, self_id, user_id, group_id, message_type, attachment } = context;
+    let opaque: GachaImportOwner | undefined;
+    if (context.profileOwner !== undefined) {
+      try { opaque = resolveOwner?.(context); } catch { return; }
+      if (!opaque || !/^qqbot_[a-f0-9]{64}$/u.test(opaque.owner) || !opaque.scopeKey || opaque.signal.aborted) return;
+      try { await opaque.verify(); } catch { return; }
+    }
+    const activeSignal = opaque ? AbortSignal.any([signal, opaque.signal]) : signal;
+    const verifyOwner = async () => { activeSignal.throwIfAborted(); await opaque?.verify(); activeSignal.throwIfAborted(); };
     const target = message_type === "group" && validId(group_id) ? `group:${group_id}`
       : message_type === "private" ? "private" : undefined;
-    if (!target || !validId(self_id) || !validId(user_id)) {
+    if (!opaque && (!target || !validId(self_id) || !validId(user_id))) {
       if (command) return $t("file-import.text_63b1e8c9be", { "gameName": gameName });
       return;
     }
-    if (signal.aborted) return;
-    const qq = String(user_id);
-    const scope = `${adapter ?? "onebot"}:${self_id}:${qq}:${target}`;
+    if (activeSignal.aborted) return;
+    const qq = opaque?.owner ?? String(user_id);
+    const scope = opaque ? `opaque:${opaque.scopeKey}:${opaque.owner}` : `${adapter ?? "onebot"}:${self_id}:${qq}:${target}`;
     if (command) {
-      const profileId = gameCommandProfileId(prefix === "*" ? "sr" : "gs", command[2]);
+      const profileId = gameCommandProfileId(prefix === "*" ? "sr" : prefix === "%" ? "zzz" : "gs", command[2]);
       if (profileId > MAX_PROFILE_ID) return;
       if (message_type === "group" && !command[1]) {
         return $t("file-import.text_8434f7549f", { "prefix": prefix, "profileId": profileId });
       }
       if (context.canReadAttachments !== true) return $t("file-import.text_ca33136ba3");
-      const request: PendingImport = { owner, profileId, role: savedRole(qq, profileId), expires: performance.now() + importTimeoutMs };
+      const request: PendingImport = { owner, profileId, role: savedRole(qq, profileId), verifyOwner, expires: performance.now() + importTimeoutMs };
       pending.set(scope, request);
       try {
         await request.role;
-        if (pending.get(scope) === request && !signal.aborted) {
+        await verifyOwner();
+        if (pending.get(scope) === request && !activeSignal.aborted) {
           setTimeout(async () => {
             if (pending.get(scope) !== request) return;
             pending.delete(scope);
-            if (!signal.aborted) {
-              try { await context.reply($t("file-import.text_f011502428", { "value1": retry(profileId) })); }
+            if (!activeSignal.aborted) {
+              try { await verifyOwner(); await context.reply($t("file-import.text_f011502428", { "value1": retry(profileId) })); }
               catch { /* The original session may have closed. */ }
             }
           }, importTimeoutMs).unref();
@@ -87,7 +100,7 @@ export function createGachaFileImport({ prefix, gameName, signal, savedRole, imp
         }
       } catch (error) {
         if (pending.get(scope) === request) pending.delete(scope);
-        if (!signal.aborted) return failure(error, profileId) ?? $t("file-import.text_9bcf841c71", { "gameName": gameName });
+        if (!activeSignal.aborted) return failure(error, profileId) ?? $t("file-import.text_9bcf841c71", { "gameName": gameName });
       }
       return;
     }
@@ -97,26 +110,33 @@ export function createGachaFileImport({ prefix, gameName, signal, savedRole, imp
     if (!request || request.owner !== owner) return;
     pending.delete(scope);
     const { profileId } = request;
+    const verifyPendingOwner = request.verifyOwner;
     if (request.expires <= performance.now()) return $t("file-import.text_f011502428", { "value1": retry(profileId) });
     try {
+      await verifyPendingOwner();
       const role = await request.role;
       async function verifyProfile() {
-        signal.throwIfAborted();
+        await verifyPendingOwner();
+        await verifyOwner();
+        activeSignal.throwIfAborted();
         const current = await savedRole(qq, profileId).catch(() => undefined);
         if (current?.uid !== role.uid) throw new ProfileError("changed", $t("file-import.text_2db803a269"));
-        signal.throwIfAborted();
+        await verifyOwner();
       }
       await verifyProfile();
-      const bytes = await attachment.read(signal);
-      if (signal.aborted) return;
+      const bytes = await attachment.read(activeSignal);
+      if (activeSignal.aborted) return;
       if (!bytes) return $t("file-import.text_a003cbb555", { "value1": retry(profileId) });
       let input: unknown;
       try { input = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
       catch { return $t("file-import.text_f079d2ae58"); }
+      await verifyPendingOwner();
+      await verifyOwner();
       const summary = await importDocument(input, { qq, profileId, role, verifyProfile });
-      if (!signal.aborted) return summary;
+      await verifyOwner();
+      if (!activeSignal.aborted) return summary;
     } catch (error) {
-      if (!signal.aborted) return failure(error, profileId) ?? $t("file-import.text_168e2b032d", { "gameName": gameName });
+      if (!activeSignal.aborted) return failure(error, profileId) ?? $t("file-import.text_168e2b032d", { "gameName": gameName });
     }
   };
 }

@@ -1,3 +1,4 @@
+import type { ProtocolBusinessTaskHandler } from "./protocol-business-tasks.ts";
 import { delegatedPanelOriginal, type DelegatedPanelOriginalContext } from './delegated-panel-original.ts';
 import { isUncertainDeliveryNotice } from "./quiet-delivery-notices.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
@@ -7,7 +8,8 @@ import { isPanelOwnerCommand } from "./panel-owner-command.ts";
 import { forGameCommandSender } from "@lotus-yunzai/account";
 import type { LegacyPanelRecoveryOffer } from "./legacy-panel-recovery-flow.ts";
 import { sendBatchedImageForward, type BatchedImageForward, type StreamedImageForward } from "@lotus-yunzai/skia/forward-images";
-import type { MessageEvent, MessageReply, ReplyOptions } from "./messages.ts";
+import { isScopedBusinessIdentity } from "./scoped-business-identity.ts";
+import type { MessageEvent, MessageReply, ReplyOptions, ProtocolDeliveredReceipt } from "./messages.ts";
 import type { OwnGroupCardAccount } from "./adapters/own-group-card.ts";
 import type { NoticeSettingsContext } from "../plugins/group/notice-settings.ts";
 import { ownerContactListSession } from "./owner-contact-list.ts";
@@ -15,7 +17,7 @@ import { groupExportSession } from "./group-member-export.ts";
 import type { PanelTransferAccess } from "./panel-transfer-command.ts";
 
 export type CommandContext = Readonly<Pick<
-  MessageEvent, "message_type" | "message_id" | "self_id" | "user_id" | "group_id" | "isMaster" | "member" | "likeSelf" | "mentionLike" | "isFriend" |
+  MessageEvent, "profileOwner" | "protocolMessage" | "protocolDelivery" | "message_type" | "message_id" | "self_id" | "user_id" | "group_id" | "isMaster" | "member" | "likeSelf" | "mentionLike" | "isFriend" |
     "reviewGroupRequest" | "groupRequestScope" | "canReviewGroupRequests" | "uploadFile" | "deliverMedia" | "sendMusicCard" |
     "attachment" | "canReadAttachments" | "adapter" | "inlineImageByteLimit" | "isNapCat" |
     "listCurrentGroupMembers" | "listCheckinGroupMembers" | "privateCredentialSignal" | "canDelegate" | "delegationSignal" | "isDelegated" |
@@ -72,13 +74,19 @@ export interface DeliveryCommandReply {
   readonly onDelivered: NonNullable<ReplyOptions["onDelivered"]>;
 }
 
+export interface ProtocolDeliveryCommandReply {
+  readonly type: "protocol-delivery";
+  readonly message: MessageReply;
+  readonly onDelivered: (receipt: ProtocolDeliveredReceipt) => void | Promise<void>;
+}
+
 export interface RecallableCommandReply {
   readonly type: "recallable";
   readonly message: MessageReply;
   readonly seconds: number;
 }
 
-export type CommandReply = MessageReply | CommandForward | QuotedCommandReply | DeliveryCommandReply | RecallableCommandReply |
+export type CommandReply = MessageReply | CommandForward | QuotedCommandReply | DeliveryCommandReply | ProtocolDeliveryCommandReply | RecallableCommandReply |
   BatchedImageForward | StreamedImageForward;
 export type CommandHandler = (argument: string, context: CommandContext) => CommandReply | Promise<CommandReply>;
 export type MessageFallback = (
@@ -86,11 +94,15 @@ export type MessageFallback = (
   context: MessageFallbackContext,
 ) => CommandReply | undefined | Promise<CommandReply | undefined>;
 
-export async function sendCommandReply(event: Pick<MessageEvent, "reply" | "forward">, reply: CommandReply): Promise<void> {
+export async function sendCommandReply(event: Pick<MessageEvent, "reply" | "forward" | "protocolMessage">, reply: CommandReply): Promise<void> {
   if (isUncertainDeliveryNotice(reply)) return;
   if (Array.isArray(reply) && reply.length === 0) return;
   if (typeof reply !== "object" || reply === null || !("type" in reply)) {
     await event.reply(reply);
+    return;
+  }
+  if (reply.type === "protocol-delivery") {
+    await event.reply(reply.message, false, { onProtocolDelivered: reply.onDelivered });
     return;
   }
   if (reply.type === "quoted") {
@@ -106,6 +118,19 @@ export async function sendCommandReply(event: Pick<MessageEvent, "reply" | "forw
     await event.reply(reply.message, false, { recallMsg: reply.seconds, recallOriginal: false });
     return;
   }
+  if (reply.type === "forward-image-batches" && event.protocolMessage) {
+    const nodes: MessageReply[] = []; let bytes = 0;
+    for await (const batch of reply.batches) {
+      await reply.beforeSend?.();
+      for (const node of batch) {
+        bytes += typeof node === "string" ? Buffer.byteLength(node) : node.file.byteLength;
+        if (nodes.length >= 100 || bytes > 64 * 1024 * 1024) throw new Error("optional-protocol-forward-limit");
+        nodes.push(node);
+      }
+    }
+    if (nodes.length && event.forward) await event.forward(nodes);
+    return;
+  }
   if (reply.type === "forward-image-batches") {
     const notice = await sendBatchedImageForward(reply, event.forward?.bind(event));
     if (notice) await event.reply(notice);
@@ -116,7 +141,7 @@ export async function sendCommandReply(event: Pick<MessageEvent, "reply" | "forw
     return;
   }
   if (!Array.isArray(reply.nodes) || !reply.nodes.length) return;
-  const count = typeof reply.batchSize === "number" && Number.isSafeInteger(reply.batchSize) && reply.batchSize > 0
+  const count = event.protocolMessage ? reply.nodes.length : typeof reply.batchSize === "number" && Number.isSafeInteger(reply.batchSize) && reply.batchSize > 0
     ? reply.batchSize
     : reply.nodes.length;
   let confirmed = true;
@@ -140,6 +165,7 @@ export async function sendCommandReply(event: Pick<MessageEvent, "reply" | "forw
 }
 
 export interface CommandModule {
+  readonly protocolTasks?: Readonly<Record<string, ProtocolBusinessTaskHandler>>;
   readonly name: string;
   readonly commands: Readonly<Record<string, CommandHandler>>;
   readonly aliases?: Readonly<Record<string, string>>;
@@ -158,7 +184,7 @@ const checkinAuthorityModules = new Set([
 ]);
 
 function commandContext(context: CommandContext, module?: string): CommandContext {
-  const { message_type, message_id, self_id, user_id, group_id, isMaster, member, likeSelf, mentionLike, groupMute, groupMuteSelf, groupWholeMute, groupKick,
+  const { profileOwner, protocolMessage, protocolDelivery, message_type, message_id, self_id, user_id, group_id, isMaster, member, likeSelf, mentionLike, groupMute, groupMuteSelf, groupWholeMute, groupKick,
     groupKickInactive, groupManageBlacklist, groupManageWhitelistAutoUnmute, groupSetSpecialTitle, groupSetAdmin, setGroupName, groupMuteRoster,
     groupActivityRoster, groupActivitySignal, groupSetQuotedEssence, groupNotifyAll, groupReviewQuotedRequest, groupReviewPendingJoin, groupReviewAllPendingJoins,
     groupListPendingJoinRequests, listPendingGroupInvitations, reviewPendingGroupInvitation, reviewQuotedGroupInvitation,
@@ -173,7 +199,7 @@ function commandContext(context: CommandContext, module?: string): CommandContex
     reply } = context;
   const checkinOwner = module && checkinAuthorityModules.has(module) ? authorizeCheckinOwner : undefined;
   return {
-    message_type, message_id, self_id, user_id, group_id, isMaster, likeSelf, isFriend, message, raw_message,
+    profileOwner, protocolMessage, protocolDelivery, message_type, message_id, self_id, user_id, group_id, isMaster, likeSelf, isFriend, message, raw_message,
     reviewGroupRequest, groupRequestScope, canReviewGroupRequests, uploadFile, attachment, canReadAttachments, adapter, inlineImageByteLimit, listCheckinGroupMembers,
     ...(!isDelegated && deliverMedia ? { deliverMedia } : {}),
     ...(!isDelegated && sendMusicCard ? { sendMusicCard } : {}),
@@ -243,6 +269,12 @@ function commandFeatureNames(module: string, command: string): readonly string[]
   return [];
 }
 
+function commandActor(context: Pick<MessageEvent, "profileOwner" | "user_id">): number | string | undefined {
+  if (context.profileOwner === undefined) return context.user_id;
+  if (!isScopedBusinessIdentity(context.profileOwner) || !context.profileOwner.current()) throw new DOMException("scoped-command-identity-invalid", "AbortError");
+  return context.profileOwner.owner;
+}
+
 export class CommandRegistry {
   readonly #handlers = new Map<string, RegisteredCommand>();
   readonly #fallbacks = new Map<string, { readonly handler: MessageFallback; readonly names: readonly string[];
@@ -252,6 +284,12 @@ export class CommandRegistry {
   register(name: string, handler: CommandHandler): void {
     this.#checkCommand(name);
     this.#handlers.set(name, { handler, names: [name] });
+  }
+
+  describe() {
+    return { modules: [...this.#modules],
+      commands: [...this.#handlers.entries()].map(([command, entry]) => ({ command, features: [...entry.names] })),
+      fallbacks: [...this.#fallbacks.entries()].map(([module, entry]) => ({ module, features: [...entry.names], dynamicFeatures: !!entry.features })) };
   }
 
   hasModule(name: string): boolean {
@@ -348,7 +386,7 @@ export class CommandRegistry {
     }
     if (!command || (allowed && !allowed(command.names))) return;
 
-    return forGameCommandSender(context.user_id, context.isDelegated, () => command.handler(argument, commandContext(context, command.names[0])));
+    return forGameCommandSender(commandActor(context), context.isDelegated, () => command.handler(argument, commandContext(context, command.names[0])));
   }
 
   async dispatchFallback(
@@ -384,7 +422,7 @@ export class CommandRegistry {
         [ownerContactListSession]: names[0] === "@lotus-yunzai/panel-owner-session" ? event[ownerContactListSession] : undefined,
         [groupExportSession]: names[0] === "@lotus-yunzai/group-member-export" && !event.isDelegated ? event[groupExportSession] : undefined,
       };
-      const reply = await forGameCommandSender(event.user_id, event.isDelegated, async () => {
+      const reply = await forGameCommandSender(commandActor(event), event.isDelegated, async () => {
         if (features && !allowed([...names, ...(await features(context))])) return;
         return handler(event.msg, context);
       });

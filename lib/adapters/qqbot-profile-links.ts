@@ -17,9 +17,12 @@ export async function createQqBotProfileLinks(directory:string,clock=Date.now){
  if(info&&(!info.isFile()||info.isSymbolicLink()||(info.mode&0o077)||info.nlink!==1))throw new Error("qqbot-links-path");
  const db=new Database(path);await chmod(path,0o600);
  db.exec("PRAGMA busy_timeout=2000;CREATE TABLE IF NOT EXISTS pending(code TEXT PRIMARY KEY,realm TEXT NOT NULL,owner TEXT NOT NULL,expires INTEGER NOT NULL,candidate TEXT,group_id TEXT,viewed INTEGER NOT NULL DEFAULT 0);CREATE TABLE IF NOT EXISTS links(alias TEXT PRIMARY KEY,realm TEXT NOT NULL,owner TEXT NOT NULL,group_id TEXT NOT NULL)");
+ if(!(db.query("PRAGMA table_info(links)").all() as {name:string}[]).some(row=>row.name==="generation"))db.exec("ALTER TABLE links ADD COLUMN generation TEXT NOT NULL DEFAULT ''");
+ for(const row of db.query("SELECT alias FROM links WHERE generation=''").all() as {alias:string}[])db.query("UPDATE links SET generation=? WHERE alias=?").run(randomBytes(16).toString("hex"),row.alias);
  const transaction=<T>(fn:()=>T):T=>{db.exec("BEGIN IMMEDIATE");try{db.query("DELETE FROM pending WHERE expires<=?").run(clock());const result=fn();db.exec("COMMIT");return result;}catch(e){db.exec("ROLLBACK");throw e;}};
  return {
   close(){db.close();},
+  generation(m:ProtocolIncomingMessage,principal:string){return (db.query("SELECT generation FROM links WHERE alias=? AND realm=?").get(principal,realm(m)) as {generation:string}|null)?.generation??"unlinked";},
   resolve(m:ProtocolIncomingMessage,principal:string){
    const row=db.query("SELECT * FROM links WHERE alias=? AND realm=?").get(principal,realm(m)) as Link|null;
    return row?.owner??principal;
@@ -58,7 +61,7 @@ export async function createQqBotProfileLinks(directory:string,clock=Date.now){
      if(!row.candidate)return text("qqbot-links.waiting");
      if(!row.viewed){db.query("UPDATE pending SET viewed=1 WHERE code=?").run(code);return text("qqbot-links.inspect",{group:row.group_id??"",actor:row.candidate,code});}
      if(db.query("SELECT alias FROM links WHERE alias=?").get(row.candidate))return text("qqbot-links.already");
-     db.query("INSERT INTO links(alias,realm,owner,group_id) VALUES(?,?,?,?)").run(row.candidate,r,principal,row.group_id!);
+     db.query("INSERT INTO links(alias,realm,owner,group_id,generation) VALUES(?,?,?,?,?)").run(row.candidate,r,principal,row.group_id!,randomBytes(16).toString("hex"));
      db.query("DELETE FROM pending WHERE code=?").run(code);return text("qqbot-links.confirmed");
     }
     return text("qqbot-links.invalid");

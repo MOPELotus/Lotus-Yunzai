@@ -1,3 +1,6 @@
+import type { ProtocolBusinessDelivery } from "./protocol-business-tasks.ts";
+import type { ScopedBusinessIdentity } from "./scoped-business-identity.ts";
+import type { ProtocolIncomingMessage } from "./adapters/optional-protocol.ts";
 import type { ProtocolRichReplyPart } from "./adapters/optional-protocol.ts";
 import type { DelegatedPanelOriginalContext } from './delegated-panel-original.ts';
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
@@ -40,6 +43,9 @@ export interface MusicCard {
 export type ReadCurrentGroupMembers = () => Promise<readonly { id: number; name?: string }[] | undefined>;
 
 export interface MessageEvent extends DelegatedPanelOriginalContext {
+  readonly profileOwner?: ScopedBusinessIdentity;
+  readonly protocolDelivery?: ProtocolBusinessDelivery;
+  readonly protocolMessage?: ProtocolIncomingMessage;
   readonly msg: string;
   readonly adapter?: "milky";
   readonly inlineImageByteLimit?: number;
@@ -168,7 +174,16 @@ export type RecallResult = "confirmed" | "rejected" | "unknown";
 export type RecallOwnReply = () => Promise<RecallResult>;
 export type GroupCardResult = RecallResult | "missing-group" | "insufficient-role";
 
+export interface ProtocolDeliveredReceipt {
+  readonly id: string;
+  readonly conversationKey: string;
+  readonly scope: ProtocolIncomingMessage["scope"];
+  readonly conversation: ProtocolIncomingMessage["conversation"];
+  readonly actor: string;
+}
+
 export interface ReplyOptions {
+  readonly onProtocolDelivered?: (receipt: ProtocolDeliveredReceipt) => void | Promise<void>;
   readonly at?: boolean | string | number;
   readonly recallMsg?: number;
   readonly recallOriginal?: boolean;

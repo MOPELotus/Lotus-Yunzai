@@ -43,7 +43,7 @@ function accountId(value: unknown): string {
   return /^\d+$/u.test(id) ? id : "";
 }
 
-function profileFilename(qq: string, id: number): string {
+function numericProfileFilename(qq: string, id: number): string {
   if (!/^\d+$/u.test(qq) || !Number.isInteger(id) || id < 1 || id > MAX_PROFILE_ID) {
     throw new ProfileError("invalid", $t("index.text_349694e300"));
   }
@@ -389,7 +389,7 @@ type OptionalProfileNickname = {
   readonly isCurrent: () => boolean;
 };
 
-async function writeProfileDocument(path: string, document: unknown, expected: string | null, signal?: AbortSignal,
+async function publishProfileDocument(path: string, document: unknown, expected: string | null, signal?: AbortSignal,
   verify?: () => Promise<void>, canCommit?: () => boolean, nickname?: OptionalProfileNickname) {
   const yaml = Bun.YAML.stringify(document);
   if (typeof yaml !== "string") throw new ProfileError("invalid", $t("index.text_ccf31274b1"));
@@ -408,6 +408,7 @@ async function writeProfileDocument(path: string, document: unknown, expected: s
       await verify?.();
       if (expected === null) {
         signal?.throwIfAborted();
+        if(canCommit&&!canCommit())throw changedProfile();
         await link(staged, path).catch((error: unknown) => {
           if (record(error).code === "EEXIST") throw changedProfile();
           throw error;
@@ -623,20 +624,41 @@ function availableProfileRoles(document: Record<string, unknown>, state: ReturnT
   return unique.size ? [...unique.values()] : normalizeGameRoles(state.roles[game]);
 }
 
-export function createProfileStore(directory: string | URL = new URL("../../data/users/", import.meta.url)) {
+export interface ProfileStoreScopeOptions {
+  /** A fixed opaque storage owner; ordinary QQ stores continue to accept numeric filenames only. */
+  readonly scopedOwner?: string;
+  readonly current?: () => boolean;
+}
+export function createProfileStore(directory: string | URL = new URL("../../data/users/", import.meta.url), options: ProfileStoreScopeOptions = {}) {
+  if(options.scopedOwner!==undefined&&!/^qqbot_[a-f0-9]{64}$/u.test(options.scopedOwner))throw new ProfileError("invalid", $t("index.text_349694e300"));
+  const assertCurrent=()=>{if(options.current&&!options.current())throw changedProfile();};
+  const scopedPattern=/^(qqbot_[a-f0-9]{64})(?:-([1-9]\d{0,2}))?\.yaml$/u;
+  const profileFilename=(qq:string,id:number)=>{
+    assertCurrent();
+    if(options.scopedOwner!==undefined){
+      if(qq!==options.scopedOwner||!Number.isInteger(id)||id<1||id>MAX_PROFILE_ID)throw new ProfileError("invalid", $t("index.text_349694e300"));
+      return `${qq}${id===1?"":`-${id}`}.yaml`;
+    }
+    return numericProfileFilename(qq,id);
+  };
+  const writeProfileDocument:typeof publishProfileDocument=async(path,document,expected,signal,verify,canCommit,nickname)=>{
+    assertCurrent();
+    return publishProfileDocument(path,document,expected,signal,async()=>{assertCurrent();await verify?.();assertCurrent();},()=>{assertCurrent();return canCommit?.()??true;},nickname);
+  };
   const root = typeof directory === "string" ? directory : fileURLToPath(directory);
   const loginSlots = new WeakSet<ProfileLoginSlot>();
   const loginDevices = new WeakMap<ProfileLoginSlot, ReturnType<typeof generateProfileDevice>>();
 
   async function listSlots() {
+    assertCurrent();
     try {
       const files = await readdir(root, { withFileTypes: true });
       return files.flatMap(file => {
         if (!file.isFile()) return [];
-        const match = profileFilenamePattern.exec(file.name);
+        const match = (options.scopedOwner?scopedPattern:profileFilenamePattern).exec(file.name);
         const qq = match?.[1];
         const profileId = Number(match?.[2] ?? 1);
-        if (!qq || profileId > MAX_PROFILE_ID || profileFilename(qq, profileId) !== file.name) return [];
+        if (!qq || options.scopedOwner!==undefined&&qq!==options.scopedOwner || profileId > MAX_PROFILE_ID || profileFilename(qq, profileId) !== file.name) return [];
         return [{ qq, profileId }];
       });
     } catch (error) {
@@ -648,6 +670,7 @@ export function createProfileStore(directory: string | URL = new URL("../../data
   async function readDocument(qq: string, id: number, path = join(root, profileFilename(qq, id))) {
     try {
       const snapshot = await readFileSnapshot(path);
+      assertCurrent();
       const data: unknown = Bun.YAML.parse(snapshot.toString("utf8"));
       return { document: record(data), state: readIdentity(data, qq, id), revision: revisionOf(snapshot) };
     } catch (error) {
@@ -780,7 +803,7 @@ export function createProfileStore(directory: string | URL = new URL("../../data
   }
 
   return {
-    credentialRefreshScope: () => realpath(root),
+    credentialRefreshScope: () => {assertCurrent();return realpath(root);},
     async openLoginSlot(qq: string, profileId = 1): Promise<ProfileLoginSlot> {
       const filename = profileFilename(qq, profileId);
       const snapshot = await optionalSnapshot(join(root, filename));
@@ -1142,7 +1165,7 @@ export function createProfileStore(directory: string | URL = new URL("../../data
     async listCheckinProfiles(qqs?: ReadonlySet<string>, onlyProfile?: number) {
       const targets = [];
       for (const { qq, profileId } of await listSlots()) {
-        if (!/^[1-9]\d{0,18}$/u.test(qq) || (qqs && !qqs.has(qq)) ||
+        if ((qq!==options.scopedOwner&&!/^[1-9]\d{0,18}$/u.test(qq)) || (qqs && !qqs.has(qq)) ||
             (onlyProfile !== undefined && profileId !== onlyProfile)) continue;
         const profile = await readDocument(qq, profileId).catch(() => undefined);
         if (!profile) continue;
@@ -1158,7 +1181,7 @@ export function createProfileStore(directory: string | URL = new URL("../../data
       const targets = [];
       for (const { qq, profileId } of await listSlots()) {
         signal?.throwIfAborted();
-        if (!/^[1-9][0-9]{0,18}$/u.test(qq)) continue;
+        if (qq!==options.scopedOwner&&!/^[1-9][0-9]{0,18}$/u.test(qq)) continue;
         const profile = await readDocument(qq, profileId).catch(() => undefined);
         if (!profile?.state.summary.loggedIn) continue;
         const settings = previewRedeemPreference(profile.document.auto_redeem);
@@ -1175,7 +1198,7 @@ export function createProfileStore(directory: string | URL = new URL("../../data
       const targets: { qq: string; profileId: number }[] = [];
       for (const { qq, profileId } of await listSlots()) {
         signal?.throwIfAborted();
-        if (!/^[1-9][0-9]{0,18}$/u.test(qq)) continue;
+        if (qq!==options.scopedOwner&&!/^[1-9][0-9]{0,18}$/u.test(qq)) continue;
         const profile = await readDocument(qq, profileId).catch(() => undefined);
         if (profile?.state.summary.loggedIn && previewRedeemPreference(profile.document.auto_redeem).enabled &&
           record(profile.document.auto_redeem).planet === true) targets.push({ qq, profileId });
@@ -1642,7 +1665,7 @@ export async function importProfiles(source: string, destination: string, apply 
     const id = Number(match?.[2] ?? 1);
     let snapshot: Buffer;
     try {
-      if (!file.isFile() || profileFilename(qq, id) !== file.name) throw new Error();
+      if (!file.isFile() || numericProfileFilename(qq, id) !== file.name) throw new Error();
       snapshot = await readFileSnapshot(join(from, file.name));
       decodeProfile(snapshot, qq, id);
     } catch {

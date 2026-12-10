@@ -1,5 +1,7 @@
+import { isScopedBusinessIdentity, type ScopedBusinessIdentity } from "./scoped-business-identity.ts";
 /** A current, original sender session for operations on that sender's own account. */
 export interface OwnOperationContext {
+  readonly profileOwner?: ScopedBusinessIdentity;
   readonly message_type?: string;
   readonly sub_type?: string;
   readonly user_id?: number;
@@ -24,4 +26,22 @@ export function ownOperationSession(context: OwnOperationContext) {
   if (!signal || signal.aborted) return;
   return { user, bot, signal, group: inGroup ? group : undefined,
     scope: `${context.adapter ?? "onebot"}:${bot}:${inGroup ? `group:${group}:` : ""}${user}` };
+}
+
+
+/** Account operations may use an authenticated opaque principal without gaining QQ transport powers. */
+export function ownBusinessOperationSession(context: OwnOperationContext) {
+  if (context.profileOwner !== undefined) {
+    const identity = context.profileOwner;
+    if (context.isDelegated || !isScopedBusinessIdentity(identity) || !identity.current() ||
+        (context.message_type !== "private" && context.message_type !== "group")) return;
+    return { kind: "qqbot" as const, owner: identity.owner, user: identity.owner, signal: identity.signal,
+      scope: `${identity.realmKey}:${identity.conversationKey}:${identity.owner}`,
+      current: identity.current, verify: identity.verify };
+  }
+  const session = ownOperationSession(context);
+  if (!session) return;
+  const current = () => !session.signal.aborted;
+  return { kind: "qq" as const, owner: String(session.user), user: String(session.user), signal: session.signal,
+    scope: session.scope, current, verify: async () => { session.signal.throwIfAborted(); } };
 }

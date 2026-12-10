@@ -4,7 +4,7 @@ import type { Game } from "./index.ts";
 export type GameCommandProfiles = Readonly<Partial<Record<Game, number>>>;
 
 type CommandProfileScope = {
-  readonly user: number;
+  readonly user: number | string;
   readonly profiles: GameCommandProfiles;
   readonly isCurrent: () => boolean;
 };
@@ -15,7 +15,7 @@ export function withGameCommandProfiles<Result>(scope: CommandProfileScope | und
   return commandProfiles.run(scope, run);
 }
 
-export function forGameCommandSender<Result>(user: number | undefined, delegated: boolean | undefined, run: () => Result): Result {
+export function forGameCommandSender<Result>(user: number | string | undefined, delegated: boolean | undefined, run: () => Result): Result {
   const scope = commandProfiles.getStore();
   return scope && (scope.user !== user || delegated) ? commandProfiles.run(undefined, run) : run();
 }

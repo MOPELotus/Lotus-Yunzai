@@ -12,8 +12,8 @@ function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException)?.code === "ENOENT";
 }
 
-function checkIdentity(qq: string, uid: string, subject: string): void {
-  if (!/^[1-9]\d*$/u.test(qq) || !/^[1-9]\d*$/u.test(uid)) {
+function checkIdentity(qq: string, uid: string, subject: string, owner?: string): void {
+  if (!(owner === undefined ? /^[1-9]\d*$/u.test(qq) : qq === owner) || !/^[1-9]\d*$/u.test(uid)) {
     throw new TypeError($t("role-json-archive.text_56fd35ae8d", { "subject": subject }));
   }
 }
@@ -71,6 +71,7 @@ async function save(
   verifyProfile: VerifyProfile,
   subject: string,
   maxBytes?: number,
+  current: () => void = () => {},
 ): Promise<void> {
   const encoded = JSON.stringify(data, null, 2);
   if (encoded === undefined) throw new TypeError($t("role-json-archive.text_22772dbab6", { "subject": subject }));
@@ -100,6 +101,7 @@ async function save(
       throw new Error($t("role-json-archive.text_1d920f74f1", { "subject": subject }));
     }
     await verifyProfile();
+    current();
     if (latest) {
       const beforeReplace = lstatSync(file, { throwIfNoEntry: false });
       if (!beforeReplace?.isFile() || beforeReplace.ino !== latest.info.ino ||
@@ -119,13 +121,17 @@ async function save(
 export function createRoleJsonArchive(
   directory: string,
   acquireLock: AcquireRoleArchiveLock,
-  { subject, lockSuffix, maxBytes, rejectNull = false }: {
+  { subject, lockSuffix, maxBytes, rejectNull = false, scopedOwner }: {
     readonly subject: string;
     readonly lockSuffix: string;
     readonly maxBytes?: number;
     readonly rejectNull?: boolean;
+    readonly scopedOwner?: { readonly owner: string; readonly current: () => boolean; readonly signal?: AbortSignal };
   },
 ) {
+  if (scopedOwner && (!/^qqbot_[a-f0-9]{64}$/u.test(scopedOwner.owner) || typeof scopedOwner.current !== "function")) throw new TypeError("invalid-scoped-archive-owner");
+  const owner = scopedOwner?.owner;
+  const current = () => { if (scopedOwner && (scopedOwner.signal?.aborted || !scopedOwner.current())) throw new DOMException("scoped-archive-revoked", "AbortError"); };
   if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) {
     throw new RangeError($t("role-json-archive.text_b8c99f0a49", { "subject": subject }));
   }
@@ -146,9 +152,12 @@ export function createRoleJsonArchive(
 
   return {
     async read(qq: string, uid: string): Promise<unknown> {
-      checkIdentity(qq, uid, subject);
+      checkIdentity(qq, uid, subject, owner);
+      current();
       const userDirectory = await locate(qq, false);
-      return userDirectory ? decode(await readSnapshot(join(userDirectory, `${uid}.json`), subject, maxBytes), subject, rejectNull) : null;
+      const result = userDirectory ? decode(await readSnapshot(join(userDirectory, `${uid}.json`), subject, maxBytes), subject, rejectNull) : null;
+      current();
+      return result;
     },
     async update<Result>(
       { qq, uid }: { readonly qq: string; readonly uid: string },
@@ -156,21 +165,26 @@ export function createRoleJsonArchive(
       prepare: (snapshot: unknown) =>
         { readonly document?: unknown; readonly result: Result } | Promise<{ readonly document?: unknown; readonly result: Result }>,
     ) {
-      checkIdentity(qq, uid, subject);
+      checkIdentity(qq, uid, subject, owner);
+      current();
       await verifyProfile();
+      current();
       const userDirectory = (await locate(qq, true))!;
       const file = join(userDirectory, `${uid}.json`);
       const lock = await acquireLock(join(userDirectory, `.${uid}.${lockSuffix}.sqlite`), subject);
       try {
         await verifyProfile();
+        current();
         const original = await readSnapshot(file, subject, maxBytes);
         const prepared = await prepare(decode(original, subject, rejectNull));
+        current();
         if ("document" in prepared) {
           if (rejectNull && prepared.document === null) throw new TypeError($t("role-json-archive.text_401ef51e73", { "subject": subject }));
-          await save(userDirectory, file, original, prepared.document, verifyProfile, subject, maxBytes);
+          await save(userDirectory, file, original, prepared.document, verifyProfile, subject, maxBytes, current);
         } else {
           await verifyProfile();
         }
+        current();
         return prepared.result;
       } finally {
         lock.close();
