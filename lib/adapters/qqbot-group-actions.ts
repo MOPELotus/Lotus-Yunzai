@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { protocolBusinessSession, type ProtocolBusinessContext } from "../protocol-business-session.ts";
-import { isScopedBusinessIdentity, matchesScopedBusinessIdentity } from "../scoped-business-identity.ts";
+import { isScopedBusinessIdentity, matchesScopedBusinessIdentity, type ScopedBusinessIdentity } from "../scoped-business-identity.ts";
 import { protocolConversationKey, type ProtocolIncomingMessage } from "./optional-protocol.ts";
 import type { QqBotScopeOperation, QqBotScopeOperationResult } from "../../adapters/qqbot/index.ts";
 
@@ -66,7 +66,7 @@ async function command(input: string): Promise<Command | undefined> {
   if (/^#(?:全[体员](?:禁言|解禁)|改群(?:名|昵称)|(?:设置|取消)管理|(?:同意|拒绝)(?:全部)?群邀请|群管(?:加|删)白|(?:开启|关闭)白名单自动解禁|踢黑|解除全部禁言|(?:加|设|移)精)/u.test(text)) return { kind: "unsupported", label: "此项群操作" };
 }
 interface Pending {
-  readonly token: string; readonly expires: number; readonly originalMessageId: string;
+  readonly owner: ScopedBusinessIdentity; readonly token: string; readonly expires: number; readonly originalMessageId: string;
   readonly command: Command; readonly targets: readonly string[]; readonly label: string;
   readonly request?: { readonly memberId: string; readonly requestId: string; readonly cursor?: string };
   readonly quotedMessageId?: string;
@@ -111,6 +111,7 @@ export function createQqBotGroupActions(options: QqBotGroupActionsOptions) {
   async function run(parsed: Command, context: QqBotGroupActionContext, message: ProtocolIncomingMessage,
     session: NonNullable<ReturnType<typeof protocolBusinessSession>>, guild: boolean): Promise<string | undefined> {
     prune();
+    const owner = context.profileOwner;
     const signal = AbortSignal.any([options.signal,lifetime.signal,session.signal]);
     const active = () => !signal.aborted && session.current() && message.actor === session.actor && protocolConversationKey(message) === session.conversationKey && (!context.profileOwner || matchesScopedBusinessIdentity(context.profileOwner,message));
     const call = async (op: QqBotScopeOperation): Promise<QqBotScopeOperationResult> => {
@@ -136,12 +137,12 @@ export function createQqBotGroupActions(options: QqBotGroupActionsOptions) {
     if (mentions.some(value => !id(value)) || mentions.length > 20) return "一次最多选择 20 位真实提及的成员。";
     if (parsed.kind === "cancel") {
       const row = pending.get(session.key);
-      if (!row || row.token !== parsed.token) return "该确认编号已失效，或不属于当前账号与会话。";
+      if (!row || row.owner.authRevision !== owner?.authRevision || row.owner.owner !== owner?.owner || !row.owner.current() || row.token !== parsed.token) return "该确认编号已失效，或不属于当前账号与会话。";
       pending.delete(session.key); return "已取消本次群操作。";
     }
     if (parsed.kind === "confirm") {
       const row = pending.get(session.key);
-      if (!row || row.token !== parsed.token || row.expires <= now() || row.originalMessageId === message.messageId) return "该确认编号已失效，或不属于当前账号与会话。";
+      if (!row || row.owner.authRevision !== owner?.authRevision || row.owner.owner !== owner?.owner || !row.owner.current() || row.token !== parsed.token || row.expires <= now() || row.originalMessageId === message.messageId) return "该确认编号已失效，或不属于当前账号与会话。";
       pending.delete(session.key); // Consume before any await: reconnects and duplicate messages cannot repeat the write.
       const denied = await authorized(); if (denied) return denied;
       if (row.request) {
@@ -217,7 +218,7 @@ export function createQqBotGroupActions(options: QqBotGroupActionsOptions) {
     const quotedMessageId=message.replyTo,actions=await build(parsed,targets,quotedMessageId,request);if(typeof actions==="string")return actions;
     const label=parsed.kind==="release-all"?`解除已查询到的 ${targets.length} 位成员禁言`:parsed.kind==="rename-channel"?`将当前子频道改名为「${parsed.name}」（不修改整个频道服务器名称）`:parsed.kind==="mute"?`${parsed.seconds?`禁言 ${parsed.seconds} 秒`:"解除禁言"}（${targets.length} 位成员）`:parsed.kind==="remove"?`移出 ${targets.length} 位成员（不拉黑、不删除历史）`:parsed.kind==="remove-black"?`移出并拉黑 ${targets.length} 位成员（不删除历史）`:parsed.kind==="approve"?"同意所选入群申请":parsed.kind==="decline"?"拒绝所选入群申请":parsed.kind==="black-add"?`拉黑 ${targets.length} 位成员`:parsed.kind==="black-del"?`移出黑名单 ${targets.length} 位成员`:parsed.kind==="whole-mute"?`${parsed.enabled?"开启频道全体禁言（24 小时）":"关闭频道全体禁言"}`:parsed.kind==="admin"?`${parsed.enabled?"设置":"取消"} ${targets.length} 位频道管理员`:parsed.kind==="pin"?"置顶引用消息":parsed.kind==="unpin"?"取消消息置顶":parsed.kind==="announce"?"设置引用消息为频道公告":"撤销频道公告";
     if(pending.size>=1024&&!pending.has(session.key))return "待确认操作过多，请稍后重试。";
-    const token=randomBytes(6).toString("hex");pending.set(session.key,{token,expires:now()+120_000,originalMessageId:message.messageId,command:parsed,targets:[...targets],label,request,quotedMessageId});
+    const token=randomBytes(6).toString("hex");pending.set(session.key,{owner:owner!,token,expires:now()+120_000,originalMessageId:message.messageId,command:parsed,targets:[...targets],label,request,quotedMessageId});
     return `待确认：${label}。${targets.length?`\n目标：${targets.slice(0,10).map(value=>display(value,64)).join("、")}${targets.length>10?`（另有 ${targets.length-10} 位）`:""}`:""}\n目标仅限当前${guild?"频道":"群聊"}，有效期 2 分钟。\n发送 #确认群操作 ${token} 执行，或 #取消群操作 ${token} 取消。`;
 
     async function build(action:Command,targets:readonly string[],quoted?:string,request?:Pending["request"]):Promise<readonly QqBotScopeOperation[]|string> {

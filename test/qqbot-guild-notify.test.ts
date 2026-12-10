@@ -32,3 +32,10 @@ test('existing official encoder emits guild @everyone and rejects native QQ grou
  expect(makeReply({kind:'channel',transportKind:'guild',id:'123',parentId:'456'},[{type:'mention',id:'all'},{type:'text',text:' notice'}])?.text).toBe('@everyone notice');
  expect(makeReply({kind:'group',transportKind:'group',id:'group'},[{type:'mention',id:'all'}])).toBeUndefined();
 });
+
+test('a replacement capability cannot confirm the previous identity notification',async()=>{
+ const f=fixture(),life=new AbortController();try{const token=f.token(await f.dispatch('#发通知 hello'));f.owner.abort();
+ const replacement=issueScopedBusinessIdentity({...f.owner,signal:life.signal,current:()=>true,permissions:['host-maintenance']});
+ expect(await f.bridge.dispatch('#确认频道通知 '+token,{profileOwner:replacement,protocolMessage:{...f.source,messageId:'after-revocation'}})).toContain('失效');expect(f.sends).toHaveLength(0);
+ }finally{life.abort();f.close();}
+});

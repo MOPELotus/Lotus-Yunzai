@@ -1,7 +1,7 @@
 import {readQqBotAttachment} from './qqbot-attachments.ts';
 import {randomBytes} from 'node:crypto';
 import {protocolBusinessSession,type ProtocolBusinessContext} from '../protocol-business-session.ts';
-import {isScopedBusinessIdentity,matchesScopedBusinessIdentity} from '../scoped-business-identity.ts';
+import {isScopedBusinessIdentity,matchesScopedBusinessIdentity,type ScopedBusinessIdentity} from '../scoped-business-identity.ts';
 import type {ProtocolIncomingMessage,ProtocolReceipt,ProtocolReplyPart,ProtocolScopeOperation,ProtocolScopeOperationResult} from './optional-protocol.ts';
 export interface QqBotGuildNotifyContext extends ProtocolBusinessContext {readonly isDelegated?:boolean}
 export interface QqBotGuildNotifyOptions {
@@ -16,7 +16,7 @@ export interface QqBotGuildNotifyOptions {
 const object=(v:unknown):Record<string,unknown>|undefined=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:undefined;
 export function createQqBotGuildNotify(options:QqBotGuildNotifyOptions){
  const controller=new AbortController(),now=options.clock??Date.now;
- const pending=new Map<string,{token:string;expires:number;parts:readonly ProtocolReplyPart[]}>(),seen=new Map<string,Promise<string|undefined>>();
+ const pending=new Map<string,{owner:ScopedBusinessIdentity;token:string;expires:number;parts:readonly ProtocolReplyPart[]}>(),seen=new Map<string,Promise<string|undefined>>();
  const close=()=>{controller.abort();pending.clear();seen.clear();};options.signal.addEventListener('abort',close,{once:true});
  async function dispatch(input:string,context:QqBotGuildNotifyContext):Promise<string|undefined>{
   for(const [key,row] of pending)if(row.expires<=now())pending.delete(key);
@@ -39,7 +39,7 @@ export function createQqBotGuildNotify(options:QqBotGuildNotifyOptions){
    };
    const row=pending.get(session!.key);
    if(confirm){
-    if(!row||row.token!==confirm[2]||row.expires<=now())return '确认已失效或不属于当前会话，请重新发送 #发通知。';
+    if(!row||row.owner.authRevision!==owner?.authRevision||row.owner.owner!==owner?.owner||!row.owner.current()||row.token!==confirm[2]||row.expires<=now())return '确认已失效或不属于当前会话，请重新发送 #发通知。';
     pending.delete(session!.key); // Once-only claim precedes authorization and all writes.
     if(confirm[1]==='取消')return '已取消频道通知。';
     if(!await authorize())return '未核实当前操作员授权及操作者、Bot 的频道管理员身份，未发送。';
@@ -74,7 +74,7 @@ export function createQqBotGuildNotify(options:QqBotGuildNotifyOptions){
    }
    if(mediaBytes>24*1024*1024)return '通知附件超过大小限制，未发送。';
    if(left||!cleaned.length||cleaned.some(p=>p.type==='mention')||cleaned.some(p=>p.type==='text'&&(p.text.length>16000||/[\u0000-\u0008]/u.test(p.text)))||!active())return '通知正文为空、包含额外提及或超过限制，未发送。';
-   const token=randomBytes(6).toString('hex');pending.set(session!.key,{token,expires:now()+120000,parts:structuredClone(cleaned)});
+   const token=randomBytes(6).toString('hex');pending.set(session!.key,{owner:owner!,token,expires:now()+120000,parts:structuredClone(cleaned)});
    const bytes=()=>[...pending.values()].reduce((sum,row)=>sum+row.parts.reduce((sum,part)=>sum+('bytes' in part?part.bytes.byteLength:part.type==='text'?Buffer.byteLength(part.text):0),0),0);
    while(pending.size>128||bytes()>64*1024*1024)pending.delete(pending.keys().next().value!);
    return `待确认向当前子频道发送全员通知，有效期 2 分钟。\n发送 #确认频道通知 ${token}，或 #取消频道通知 ${token}。`;

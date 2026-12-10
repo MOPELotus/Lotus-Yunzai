@@ -214,3 +214,9 @@ test("real host dispatcher preserves game role-list precedence while explicit gu
   const count=f.calls.length;await dispatcher(message("#群角色列表","guild-roles-alias"),f.life.signal,send);expect(f.calls.length).toBeGreaterThan(count);expect(sent.at(-1)).toContain("管理员");
  }finally{await profiles.close();f.close();await rm(directory,{recursive:true,force:true});}
 });
+
+test("a replacement identity cannot confirm a draft issued before revocation",async()=>{
+ const f=fixture();try{const token=f.token(await f.dispatch("#踢",{parts:[mention("target/opaque")]}));f.owner.abort();const replacement=f.identity();
+ expect(await f.dispatch("#确认群操作 "+token,{},replacement)).toContain("失效");expect(writes(f)).toHaveLength(0);
+ }finally{f.close();}
+});
