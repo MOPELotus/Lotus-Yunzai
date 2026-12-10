@@ -27,6 +27,7 @@ export interface IcqqNativeBridgeClient extends IcqqNativeActionClient, IcqqNati
   setFriendAddRequest?(flag: string, approve: boolean, remark?: string, block?: boolean): Promise<boolean>;
   setGroupAddRequest?(flag: string, approve: boolean, reason?: string, block?: boolean): Promise<boolean>;
   setGroupBan?(group: number, user: number, duration: number): Promise<boolean>;
+  pickMember?(group: number, user: number, strict?: boolean): Target & IcqqMediaTarget;
   pickFriend(user: number, strict?: boolean): Target & IcqqFriendFiles & IcqqMediaTarget;
   pickGroup(group: number, strict?: boolean): Target & IcqqGroupFiles & IcqqMediaTarget;
 }
@@ -133,6 +134,9 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       typeof value.message_id !== "string" || !value.message_id || !Array.isArray(value.message) ||
       (value.message_type !== "private" && value.message_type !== "group") ||
       (value.message_type === "group" && !id(value.group_id))) return;
+    const temporaryGroup = value.message_type === "private" && value.sub_type === "group" && object(value.sender) && id(value.sender.group_id) ? value.sender.group_id : undefined;
+    if (temporaryGroup && value.group_id !== undefined && value.group_id !== temporaryGroup) return;
+    if (value.message_type === "private" && value.sub_type === "group" && !temporaryGroup) return;
     const parts: unknown[] = [];
     if (value.message.length > 128) return;
     for (const segment of value.message) {
@@ -145,7 +149,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       else if (["image","record","video","flash"].includes(type)) {
         const mediaType = type === "flash" ? "image" : type as "image" | "record" | "video";
         const handle = mediaResolver.observe(mediaType, value.message_type === "group" ? "group" : "private",
-          value.message_type === "group" ? Number(value.group_id) : Number(value.user_id), data);
+          value.message_type === "group" ? Number(value.group_id) : Number(value.user_id), data, temporaryGroup);
         if (!handle) continue;
         const url = icqqMediaUrl(data.url);
         const media: RecordValue = { file: handle, ...(url ? {url} : {}) };
@@ -167,7 +171,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       } else if (type === "reply" && typeof data.id === "string") {
         const source=identifiers.get(data.id);
         const cached=source===undefined?undefined:messages.get(source);
-        if (cached && cached.message_type===value.message_type && cached.group_id===value.group_id &&
+        if (cached && cached.message_type===value.message_type && cached.group_id===(value.group_id??temporaryGroup) &&
             (value.message_type === "group" || cached.user_id===value.user_id)) parts.push({type,data:{id:String(source)}});
       }
     }
@@ -175,7 +179,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     const source = object(value.source) ? value.source : undefined;
     if (source) {
       const entry = [...messages.entries()].find(([, frame]) => frame.message_type === value.message_type &&
-        frame.group_id === value.group_id && frame.user_id === source.user_id && frame.seq === source.seq &&
+        frame.group_id === (value.group_id??temporaryGroup) && frame.user_id === source.user_id && frame.seq === source.seq &&
         frame.rand === source.rand && frame.time === source.time);
       if (entry) parts.unshift({type: "reply", data: {id: String(entry[0])}});
     }
@@ -189,6 +193,7 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     for (const key of ["sub_type", "group_id", "target_id", "raw_message", "time", "seq", "rand"]) {
       if (typeof value[key] === "string" || typeof value[key] === "number") frame[key] = value[key];
     }
+    if (temporaryGroup) frame.group_id = temporaryGroup;
     return { ...frame, message_id: remember(value.message_id, frame) };
   }
   async function execute(action: string, params: Readonly<RecordValue>, signal: AbortSignal): Promise<LocalOneBotActionResult> {
@@ -196,6 +201,20 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
     const ok = (data: unknown): LocalOneBotActionResult => active(signal)
       ? { status: "ok", data } : { status: "failed", retcode: 1500 };
     const unsupported: LocalOneBotActionResult = { status: "failed", retcode: 1404 };
+    const hinted = Object.hasOwn(params, "temp_group_id") || Object.hasOwn(params, "temp_source_message_id");
+    let temporaryGroup: number | undefined;
+    if (hinted) {
+      const observed = id(params.temp_source_message_id) ? messages.get(params.temp_source_message_id) : undefined;
+      if (!id(params.temp_group_id) || !id(params.user_id) || params.group_id !== undefined || !native.pickMember ||
+          !observed || observed.self_id !== account || observed.message_type !== "private" || observed.sub_type !== "group" ||
+          observed.user_id !== params.user_id || observed.group_id !== params.temp_group_id ||
+          !["send_msg", "send_private_forward_msg"].includes(action) || action === "send_msg" && params.message_type !== "private") return unsupported;
+      temporaryGroup = params.temp_group_id;
+    }
+    const recipient = (group: boolean, peer: number) => temporaryGroup !== undefined
+      ? native.pickMember!(temporaryGroup, peer, false)
+      : group ? native.pickGroup(peer, true) : native.pickFriend(peer, true);
+
     const requestResult = await nativeRequests.execute(action, params, signal);
     if (requestResult) return requestResult;
     const announcementResult = await nativeAnnouncements(action, params, signal);
@@ -288,14 +307,14 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
         const user = Number(data.user_id ?? data.uin);
         nodes.push({user_id: id(user) ? user : account, nickname: typeof data.nickname === "string" ? data.nickname.slice(0,256) : String(user), message});
       }
-      const target = group ? native.pickGroup(peer, true) : native.pickFriend(peer, true);
+      const target = recipient(group, peer);
       if (!target.makeForwardMsg || !active(signal)) return unsupported;
       const forward = await target.makeForwardMsg(nodes);
       if (!active(signal)) return {status: "unknown", retcode: 1500};
       const result = await target.sendMsg([forward]);
       if (!object(result) || typeof result.message_id !== "string" || !result.message_id || !active(signal)) return {status: "unknown", retcode: 1500};
       const local = remember(result.message_id);
-      if (!group) sentPrivatePeers.set(local, peer);
+      if (!group && temporaryGroup === undefined) sentPrivatePeers.set(local, peer);
       return ok({message_id: local});
       } finally { await Promise.allSettled(prepared.map(lease => lease.release())); }
     }
@@ -329,17 +348,17 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
         parts.push({type: "face", id: Number(data.id)});
       } else if (type === "reply" && id(Number(data.id))) {
         const source = messages.get(Number(data.id));
-        if (!source || (params.message_type === "group" ? source.message_type !== "group" || source.group_id !== targetId : source.user_id !== targetId || source.message_type !== "private")) return unsupported;
+        if (!source || (params.message_type === "group" ? source.message_type !== "group" || source.group_id !== targetId : source.user_id !== targetId || source.message_type !== "private" || ((source.sub_type === "group" ? source.group_id : undefined) !== temporaryGroup))) return unsupported;
         quote = {user_id: source.user_id, seq: source.seq, rand: source.rand, time: source.time, message: typeof source.raw_message === "string" ? source.raw_message : ""};
       } else return unsupported;
     }
     if (!parts.length || !active(signal)) return unsupported;
-    const target = params.message_type === "group" ? native.pickGroup(targetId, true) : native.pickFriend(targetId, true);
+    const target = recipient(params.message_type === "group", targetId);
     // A failed/uncertain write is never retried here.
     const receipt = await target.sendMsg(parts, quote);
     if (!object(receipt) || typeof receipt.message_id !== "string" || !receipt.message_id || !active(signal)) return { status: "unknown", retcode: 1500 };
     const local = remember(receipt.message_id);
-    if (params.message_type === "private") sentPrivatePeers.set(local, targetId);
+    if (params.message_type === "private" && temporaryGroup === undefined) sentPrivatePeers.set(local, targetId);
     return ok({ message_id: local });
     } finally { await Promise.allSettled(prepared.map(lease => lease.release())); }
   }

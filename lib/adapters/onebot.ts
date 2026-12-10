@@ -54,7 +54,7 @@ function oneBotMessageId(value: unknown): number | undefined {
   if (typeof id === "number" && Number.isInteger(id) && id !== 0 && id >= -2_147_483_648 && id <= 2_147_483_647) return id;
 }
 
-type LocalMusicSender = (target: { group_id: number } | { user_id: number }, card: MusicCard, signal: AbortSignal) => Promise<ChatFileResult>;
+type LocalMusicSender = (target: { group_id: number } | { user_id: number; temp_group_id?: number; temp_source_message_id?: number }, card: MusicCard, signal: AbortSignal) => Promise<ChatFileResult>;
 
 type LocalMediaResolver = (target: {group_id:number}|{user_id:number}, type: "image"|"record"|"video", handle:string,
   signal:AbortSignal) => Promise<string|undefined>;
@@ -105,6 +105,7 @@ async function readOneBotQuote(
 }
 
 export interface LocalOneBotCapabilities {
+  readonly temporaryMessages?: boolean;
   readonly groupRequests?: boolean;
   readonly groupAnnouncements?: boolean;
   readonly groupAvatar?: boolean;
@@ -777,6 +778,20 @@ async function dispatchMessage(
   const incoming = decodeOneBotMessage(event.message, selfId);
   if (incoming === undefined) return;
   const boundAccount = selfId !== undefined && selfId === connectedBotId;
+  const temporary = boundAccount && connection?.localCapabilities?.temporaryMessages && event.message_type === "private" &&
+    event.sub_type === "group" && isId(event.group_id) && isId(event.message_id)
+    ? { temp_group_id: event.group_id, temp_source_message_id: event.message_id } : undefined;
+  if (temporary) {
+    const eventSend = send;
+    send = frame => {
+      const params = isRecord(frame.params) ? frame.params : undefined;
+      const ownPrivate = params?.user_id === userId && !Object.hasOwn(params, "group_id") &&
+        ["send_msg", "send_private_forward_msg", "upload_private_file"].includes(frame.action) &&
+        (frame.action !== "send_msg" || params.message_type === "private");
+      return eventSend(ownPrivate ? { ...frame, params: { ...params, ...temporary } } : frame);
+    };
+  }
+
   if (boundAccount) bindLocalMedia(incoming.message,target,attachmentSession?.signal,connection?.resolveMedia);
   const rawFile = !noticeAttachment && boundAccount && attachmentSession ? structuredAttachment(event.message) : undefined;
   const attachment = noticeAttachment ?? (rawFile && attachmentSession
@@ -1184,7 +1199,7 @@ async function dispatchMessage(
     } : undefined,
     sendMusicCard: boundAccount && attachmentSession && display?.closed === false ? async (card) => {
       if (display.closed || attachmentSession.signal.aborted) return "rejected";
-      if (connection?.sendMusicCard) return connection.sendMusicCard(target, card, attachmentSession.signal);
+      if (connection?.sendMusicCard) return connection.sendMusicCard(temporary && "user_id" in target ? { ...target, ...temporary } : target, card, attachmentSession.signal);
       const message = encodeOneBotMusicCard(card);
       return message ? calls.sendConfirmed(send, target, message) : "rejected";
     } : undefined,
@@ -1700,7 +1715,7 @@ export function createOneBotLocalSession(account: number, dispatch: (event: BotE
   const session = new AbortController();
   const signal = AbortSignal.any([options.signal, session.signal]);
   const data: ConnectionData = { calls: new OneBotCalls(options.localCapabilities), mutes: new OneBotMutes(), botId: account,
-    localCapabilities: options.localCapabilities && Object.freeze({ groupRequests: options.localCapabilities.groupRequests, groupAnnouncements: options.localCapabilities.groupAnnouncements, groupAvatar: options.localCapabilities.groupAvatar,
+    localCapabilities: options.localCapabilities && Object.freeze({ temporaryMessages: options.localCapabilities.temporaryMessages, groupRequests: options.localCapabilities.groupRequests, groupAnnouncements: options.localCapabilities.groupAnnouncements, groupAvatar: options.localCapabilities.groupAvatar,
       ownerAccount: options.localCapabilities.ownerAccount && Object.freeze([...options.localCapabilities.ownerAccount]) }), resolveMedia: options.resolveMedia, sendMusicCard: options.sendMusicCard,
     attachmentSession: new AbortController() };
   const transport = createOneBotTransport(dispatch, { ...options, hostname: "127.0.0.1", port: 0, auth: new Headers() });

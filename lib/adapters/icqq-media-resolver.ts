@@ -10,10 +10,11 @@ export interface IcqqMediaTarget {
 }
 interface Client {
   readonly uin: number;
+  pickMember?(group: number, peer: number, strict?: boolean): IcqqMediaTarget;
   pickFriend(peer: number, strict?: boolean): IcqqMediaTarget;
   pickGroup(peer: number, strict?: boolean): IcqqMediaTarget;
 }
-interface Entry { readonly type: IcqqMediaType; readonly kind: "private"|"group"; readonly peer: number; readonly element: Row; readonly expires: number }
+interface Entry { readonly type: IcqqMediaType; readonly kind: "private"|"group"; readonly peer: number; readonly element: Row; readonly sourceGroup?: number; readonly expires: number }
 const id=(value:unknown):value is number=>typeof value==="number"&&Number.isSafeInteger(value)&&value>0;
 /** CDN URLs returned by the SDK must also pass the shared byte reader's QQ host restrictions. */
 export function icqqMediaUrl(value:unknown):string|undefined {
@@ -31,8 +32,8 @@ export function icqqMediaUrl(value:unknown):string|undefined {
 export function createIcqqMediaResolver(account:number,native:Client,isOnline:()=>boolean,clock=Date.now){
   const entries=new Map<string,Entry>();
   const active=(signal:AbortSignal)=>!signal.aborted&&native.uin===account&&isOnline();
-  function observe(type:IcqqMediaType,kind:Entry["kind"],peer:number,source:Row):string|undefined{
-    if(native.uin!==account||!isOnline()||!id(peer))return;
+  function observe(type:IcqqMediaType,kind:Entry["kind"],peer:number,source:Row,sourceGroup?:number):string|undefined{
+    if(native.uin!==account||!isOnline()||!id(peer)||(sourceGroup!==undefined&&(kind!=="private"||!id(sourceGroup))))return;
     const element:Record<string,unknown>={type,file:""};
     // Never retain arbitrary paths, URLs, headers, getters, functions or caller-owned objects.
     for(const key of ["fid","md5","sha1","name"]){
@@ -51,14 +52,16 @@ export function createIcqqMediaResolver(account:number,native:Client,isOnline:()
     if(url)element.url=url;
     if(!element.fid&&!element.file&&!url)return;
     const handle="icqqmedia_"+randomUUID().replaceAll("-","");
-    entries.set(handle,{type,kind,peer,element:Object.freeze(element),expires:clock()+60*60_000});
+    entries.set(handle,{type,kind,peer,...(sourceGroup!==undefined?{sourceGroup}:{}),element:Object.freeze(element),expires:clock()+60*60_000});
     if(entries.size>1024)entries.delete(entries.keys().next().value!);
     return handle;
   }
   async function resolve(kind:Entry["kind"],peer:number,handle:unknown,signal:AbortSignal,expectedType?:IcqqMediaType):Promise<string|undefined>{
     const entry=typeof handle==="string"?entries.get(handle):undefined;
     if(!active(signal)||!entry||(expectedType!==undefined&&entry.type!==expectedType)||entry.expires<=clock()||entry.kind!==kind||entry.peer!==peer)return;
-    const target=kind==="group"?native.pickGroup(peer,true):native.pickFriend(peer,true);
+    if(entry.sourceGroup!==undefined&&!native.pickMember)return;
+    let target:IcqqMediaTarget;
+    try{target=entry.sourceGroup!==undefined?native.pickMember!(entry.sourceGroup,peer,false):kind==="group"?native.pickGroup(peer,true):native.pickFriend(peer,true);}catch{return;}
     const method=entry.type==="image"?target.getPicUrl:entry.type==="video"?target.getVideoUrl:target.getPttUrl;
     if(typeof method!=="function")return;
     const deadline=AbortSignal.any([signal,AbortSignal.timeout(10_000)]);

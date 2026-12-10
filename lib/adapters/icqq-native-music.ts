@@ -17,7 +17,7 @@ export interface IcqqMusicClient {
   pickFriend(peer: number, strict?: boolean): IcqqMusicTarget;
   pickGroup(peer: number, strict?: boolean): IcqqMusicTarget;
 }
-export type IcqqMusicRecipient = { readonly group_id: number } | { readonly user_id: number };
+export type IcqqMusicRecipient = { readonly group_id: number } | { readonly user_id: number; readonly temp_group_id?: number; readonly temp_source_message_id?: number };
 const applications = { "163": 100495085, qq: 100497308, kugou: 205141, kuwo: 100243533, migu: 1101053067 } as const;
 const numeric = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 function sdkRejected(error: unknown): boolean {
@@ -40,6 +40,8 @@ export function createIcqqNativeMusic(account: number, native: IcqqMusicClient, 
   return {
     async send(recipient: IcqqMusicRecipient, card: MusicCard, signal: AbortSignal): Promise<ChatFileResult> {
       if (!active(signal) || !recipient || typeof recipient !== "object" || !encodeOneBotMusicCard(card)) return "rejected";
+      // SDK share builds only ordinary DM/group OIDB routes; Member.share cannot carry a temporary-session route.
+      if ("temp_group_id" in recipient || "temp_source_message_id" in recipient) return "rejected";
       const group = "group_id" in recipient, privateChat = "user_id" in recipient;
       if (group === privateChat) return "rejected";
       const peer = group ? recipient.group_id : recipient.user_id;
