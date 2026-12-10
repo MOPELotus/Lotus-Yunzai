@@ -34,15 +34,31 @@ test('unknown group mentions are not looked up through unsupported avatar fields
  try{await ready;await callback(origin({conversation:{kind:'group',id:'group',transportKind:'group'}}));expect(operations).toBe(0);}finally{stop.abort();await runtime.done;}
 });
 
-test('guild author without event avatar can use documented member user avatar',async()=>{
+test('guild or guild-DM author without event avatar can use documented member user avatar',async()=>{
  const stop=new AbortController();let callback!:Parameters<ProtocolGateway['start']>[0];let release!:()=>void;const ready=new Promise<void>(r=>release=r);
  const gateway:ProtocolGateway={async start(cb,signal){callback=cb;release();await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));},async send(){return{status:'accepted'};},async scopeOperation(){return{status:'ok',data:{user:{id:'alice',avatar:'https://thirdqq.qlogo.cn/member.png'}}};}};
  const runtime=startOptionalProtocols([{adapter:'qqbot',instance:'fixture',gateway}],{signal:stop.signal,dispatch:async(_m,_s,send)=>{expect((await send.readActorProfile?.())?.avatar).toEndWith('/member.png');return undefined;}});
- try{await ready;await callback(origin({actorProfile:{username:'Alice'}}));}finally{stop.abort();await runtime.done;}
+ try{await ready;await callback(origin({actorProfile:{username:'Alice'}}));await callback(origin({messageId:'dm-message',actorProfile:undefined,conversation:{kind:'private',id:'dm-room',parentId:'guild',transportKind:'dm'}}));}finally{stop.abort();await runtime.done;}
 });
 test('cached provider profiles do not cross conversation or endpoint namespace',async()=>{
  const stop=new AbortController();let callback!:Parameters<ProtocolGateway['start']>[0];let release!:()=>void;const ready=new Promise<void>(r=>release=r);const seen:Array<string|undefined>=[];
  const gateway:ProtocolGateway={async start(cb,signal){callback=cb;release();await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));},async send(){return{status:'accepted'};}};
  const runtime=startOptionalProtocols([{adapter:'qqbot',instance:'fixture',gateway}],{signal:stop.signal,dispatch:async(_m,_s,send)=>{seen.push((await send.readActorProfile?.())?.avatar);return undefined;}});
  try{await ready;await callback(origin({conversation:{kind:'group',id:'one',transportKind:'group'}}));await callback(origin({messageId:'second',actorProfile:undefined,conversation:{kind:'group',id:'two',transportKind:'group'}}));await callback(origin({messageId:'third',actorProfile:undefined,scope:{...scope,account:'another-app'},conversation:{kind:'group',id:'one',transportKind:'group'}}));expect(seen).toEqual(['https://thirdqq.qlogo.cn/a.png',undefined,undefined]);}finally{stop.abort();await runtime.done;}
+});
+test('C2C user-info fallback uses only observed authorized actors, caches safe projection and never exposes union identity',async()=>{
+ const stop=new AbortController();let callback!:Parameters<ProtocolGateway['start']>[0];let release!:()=>void;const ready=new Promise<void>(r=>release=r);let reads=0;
+ const gateway:ProtocolGateway={async start(cb,signal){callback=cb;release();await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));},async send(){return{status:'accepted'};},async readActorProfile(route,actor,signal){expect(route.conversation.transportKind).toBe('c2c');expect(actor).toBe('alice');expect(signal.aborted).toBe(false);reads++;return{status:'ok',actorProfile:{avatar:'https://thirdqq.qlogo.cn/info.png',username:'Alice',union_openid:'never-expose'} as never};}};
+ const runtime=startOptionalProtocols([{adapter:'qqbot',instance:'fixture',gateway}],{signal:stop.signal,dispatch:async(_m,_s,send)=>{
+  expect(await send.readActorProfile?.('unobserved')).toBeUndefined();
+  const profile=await send.readActorProfile?.();expect(profile).toEqual({avatar:'https://thirdqq.qlogo.cn/info.png',username:'Alice',bot:undefined});expect(profile).not.toHaveProperty('union_openid');
+  expect((await send.readActorProfile?.())?.avatar).toEndWith('/info.png');return undefined;
+ }});
+ try{await ready;await callback(origin({actorProfile:undefined,parts:[],conversation:{kind:'private',id:'alice',transportKind:'c2c'}}));expect(reads).toBe(1);}finally{stop.abort();await runtime.done;}
+});
+test('group identifiers never enter C2C user-info and a revoked request cannot return a fetched profile',async()=>{
+ const stop=new AbortController();let callback!:Parameters<ProtocolGateway['start']>[0];let release!:()=>void;const ready=new Promise<void>(r=>release=r);let reads=0;
+ const gateway:ProtocolGateway={async start(cb,signal){callback=cb;release();await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));},async send(){return{status:'accepted'};},async readActorProfile(){reads++;stop.abort();return{status:'ok',actorProfile:{avatar:'https://thirdqq.qlogo.cn/late.png'}};}};
+ const runtime=startOptionalProtocols([{adapter:'qqbot',instance:'fixture',gateway}],{signal:stop.signal,dispatch:async(_m,_s,send)=>{expect(await send.readActorProfile?.()).toBeUndefined();return undefined;}});
+ try{await ready;await callback(origin({actorProfile:undefined,parts:[],conversation:{kind:'group',id:'group',transportKind:'group'}}));expect(reads).toBe(0);await callback(origin({messageId:'second',actorProfile:undefined,parts:[],conversation:{kind:'private',id:'alice',transportKind:'c2c'}}));expect(reads).toBe(1);}finally{stop.abort();await runtime.done;}
 });

@@ -1,3 +1,5 @@
+import type { QqBotTargetReadOperation } from "../../adapters/qqbot/protocol.ts";
+import type { QqBotModerationPolicy, QqBotModerationPolicyOptions, QqBotModerationGrant, QqBotModerationActionOptions, QqBotModerationReadOptions } from "../../adapters/qqbot/moderation-grants.ts";
 import type { QqBotGuildDiscoveryResult } from "../../adapters/qqbot/guild-discovery.ts";
 import type { QqBotGuildMuteGrant, QqBotGuildMuteOptions } from "../../adapters/qqbot/guild-mute-grants.ts";
 import type { QqBotScopeOperation, QqBotScopeOperationResult } from "../../adapters/qqbot/scope-operations.ts";
@@ -85,6 +87,12 @@ export interface ProtocolMemberListResult {
 }
 /** Bot guild roster only; it grants no actor permission to access any listed guild. */
 export type ProtocolGuildDiscoveryResult = QqBotGuildDiscoveryResult;
+export type ProtocolTargetReadOperation = QqBotTargetReadOperation;
+export type ProtocolModerationReadOptions = QqBotModerationReadOptions;
+export type ProtocolModerationPolicy = QqBotModerationPolicy;
+export type ProtocolModerationPolicyOptions = QqBotModerationPolicyOptions;
+export type ProtocolModerationGrant = QqBotModerationGrant;
+export type ProtocolModerationActionOptions = QqBotModerationActionOptions;
 export type ProtocolGuildMuteGrant = QqBotGuildMuteGrant;
 export type ProtocolGuildMuteOptions = QqBotGuildMuteOptions;
 export type ProtocolScopeOperation = QqBotScopeOperation;
@@ -102,6 +110,12 @@ export interface ProtocolSend {
   readActorProfile?(actorId?:string,signal?:AbortSignal):Promise<ProtocolActorProfile|undefined>;
   readMessage?(signal?:AbortSignal):Promise<ProtocolReadMessageResult>;
   (parts: readonly ProtocolReplyPart[]): Promise<ProtocolReceipt>;
+  readTargetScope?(target: ProtocolProactiveTarget, operation: ProtocolTargetReadOperation): Promise<ProtocolScopeOperationResult>;
+  listMembersFromTarget?(target: ProtocolProactiveTarget): Promise<ProtocolMemberListResult>;
+  readModerationPolicy?(policy: ProtocolModerationPolicy, options: ProtocolModerationReadOptions): Promise<ProtocolScopeOperationResult>;
+  issueModerationPolicy?(options: ProtocolModerationPolicyOptions): Promise<ProtocolModerationPolicy | undefined>;
+  deriveModerationGrant?(policy: ProtocolModerationPolicy, options: ProtocolModerationActionOptions): Promise<ProtocolModerationGrant | undefined>;
+  executeModerationGrant?(grant: ProtocolModerationGrant, options: ProtocolModerationActionOptions): Promise<ProtocolScopeOperationResult>;
   issueGuildMuteGrant?(options: ProtocolGuildMuteOptions): Promise<ProtocolGuildMuteGrant | undefined>;
   executeGuildMuteGrant?(grant: ProtocolGuildMuteGrant, options: ProtocolGuildMuteOptions): Promise<ProtocolScopeOperationResult>;
   scopeOperation?(operation: ProtocolScopeOperation): Promise<ProtocolScopeOperationResult>;
@@ -125,6 +139,12 @@ export type ProtocolReceipt =
   | { readonly status: "rejected" | "unknown" | "unsupported" };
 
 export interface ProtocolGateway {
+  readTargetScope?(target: ProtocolProactiveTarget, operation: ProtocolTargetReadOperation, signal: AbortSignal): Promise<ProtocolScopeOperationResult>;
+  listMembersFromTarget?(target: ProtocolProactiveTarget, signal: AbortSignal): Promise<ProtocolMemberListResult>;
+  readModerationPolicy?(policy: ProtocolModerationPolicy, options: ProtocolModerationReadOptions, signal: AbortSignal): Promise<ProtocolScopeOperationResult>;
+  issueModerationPolicy?(route: ProtocolRoute, options: ProtocolModerationPolicyOptions, signal: AbortSignal): Promise<ProtocolModerationPolicy | undefined>;
+  deriveModerationGrant?(policy: ProtocolModerationPolicy, options: ProtocolModerationActionOptions, signal: AbortSignal): Promise<ProtocolModerationGrant | undefined>;
+  executeModerationGrant?(grant: ProtocolModerationGrant, options: ProtocolModerationActionOptions, signal: AbortSignal): Promise<ProtocolScopeOperationResult>;
   listJoinedGuilds?(route: ProtocolRoute, signal: AbortSignal): Promise<ProtocolGuildDiscoveryResult>;
   readActorProfile?(route:ProtocolRoute,actorId:string,signal:AbortSignal):Promise<ProtocolReadActorProfileResult>;
   issueGuildMuteGrant?(route: ProtocolRoute, options: ProtocolGuildMuteOptions, signal: AbortSignal): Promise<ProtocolGuildMuteGrant | undefined>;

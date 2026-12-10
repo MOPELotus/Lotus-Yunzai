@@ -107,3 +107,15 @@ test("failed epoch writes abort live scopes immediately, retain a private retry 
   expect(await import('node:fs/promises').then(fs=>fs.readdir(join(root,'.revocations')))).toEqual([]);
  }finally{if(lock){lock.exec("ROLLBACK");lock.close();}await h.close();await rm(root,{recursive:true,force:true});}
 },20_000);
+
+test('confirmed alias enumeration requires the exact manager-issued capability and never exposes other owners or realms',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'lotus-qqbot-confirmed-alias-')),h=createQqBotProfileCommands({directory:root}),p=pairing(h);
+ const privateA=message('private-a',false),privateB=message('private-b',false),a=message('a'),another=message('alias-a',true,'other'),b=message('b');
+ try{
+  await p.pair(privateA,a);await p.pair(privateA,another);await p.pair(privateB,b);
+  const cap=(await h.resolveProfileScope(a,signal))!,aliases=await h.confirmedAliases(cap,signal);expect(aliases.map(x=>x.actor).sort()).toEqual(['a','alias-a']);expect(aliases.every(x=>!('store'in x)&&!('owner'in x))).toBe(true);
+  expect(await h.confirmedAliases({...cap},signal)).toEqual([]);
+  const target=aliases.find(x=>x.actor==='alias-a')!;expect((await target.resolveIdentity(signal))!.owner).toBe(cap.owner);
+  await h(privateA,`#解除关联 ${qqBotProfilePrincipal(another)}`,signal,p.send);expect(target.current()).toBe(false);await expect(target.resolveIdentity(signal)).rejects.toThrow();expect(cap.current()).toBe(true);
+ }finally{await h.close();await rm(root,{recursive:true,force:true});}
+});

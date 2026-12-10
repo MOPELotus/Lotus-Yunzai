@@ -46,6 +46,14 @@ export async function createQqBotProfileLinks(directory:string,clock=Date.now){
  const transaction=<T>(fn:()=>T):T=>{db.exec("BEGIN IMMEDIATE");try{db.query("DELETE FROM pending WHERE expires<=?").run(clock());const result=fn();db.exec("COMMIT");return result;}catch(e){db.exec("ROLLBACK");throw e;}};
  return {
   close(){db.close();},
+  confirmedContexts(scope:ProtocolScope,owner:string,includePrivate=false){
+   const r=realm({scope}),privateContexts:ReturnType<typeof decode>[]=[];const rows=(db.query("SELECT * FROM links WHERE realm=? AND owner=?").all(r,owner) as Link[]).flatMap(row=>{
+    const context=decode(row.context);if(!context||realm(context)!==r||!["group","channel"].includes(context.conversation.kind))return[];
+    const live=resolveLink(context,row.alias);if(live?.owner===owner&&includePrivate){const p=decode(row.owner_context);if(p&&privateChat(p)&&realm(p)===r)privateContexts.push(p);}return live?.owner===owner?[{context,alias:row.alias,generation:this.generation(context,row.alias)}]:[];
+   });
+   if(includePrivate)for(const context of privateContexts)if(context&&!rows.some(row=>protocolConversationKey(row.context)===protocolConversationKey(context)))rows.push({context,alias:owner,generation:this.generation(context,owner)});
+   return rows;
+  },
   wasRevoked(scope:ProtocolScope,eventId?:string){return !!eventId&&!!db.query("SELECT event FROM revoked_events WHERE realm=? AND event=?").get(realm({scope}),eventId);},
   generation(m:ProtocolIncomingMessage,principal:string){const base=resolveLink(m,principal)?.generation??"unlinked",revision=epoch(m),identity=principalEpoch(realm(m),principal);return revision||identity?createHash("sha256").update(JSON.stringify([base,revision,identity])).digest("hex"):base;},
   resolve(m:ProtocolIncomingMessage,principal:string){

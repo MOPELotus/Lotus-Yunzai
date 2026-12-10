@@ -14,6 +14,13 @@ import type { ProtocolIncomingMessage, ProtocolScope, ProtocolConversation, Prot
 
 type Store = ReturnType<typeof createProfileStore>;
 type Send = ProtocolSend;
+export interface QqBotConfirmedProfileAlias {
+  readonly scope:ProtocolScope;readonly conversation:ProtocolConversation;readonly actor:string;
+  readonly conversationKey:string;readonly authRevision:string;
+  current():boolean;verify():Promise<void>;
+  /** Resolve persisted identity metadata only; never dispatch this descriptor as an incoming message. */
+  resolveIdentity(signal:AbortSignal):Promise<ScopedBusinessIdentity|undefined>;
+}
 export interface QqBotProfileOptions {
   readonly directory: string;
   readonly permissions?: (message:ProtocolIncomingMessage)=>readonly ScopedBusinessPermission[];
@@ -131,6 +138,19 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
     while(scopes.size>512)scopes.values().next().value!.abort();
     return scope;
   };
+  const confirmedAliases=async(cap:ScopedBusinessIdentity,signal:AbortSignal,requirements:{includePrivate?:boolean}={}):Promise<readonly QqBotConfirmedProfileAlias[]>=>{
+    const origin=scopeOrigins.get(cap);if(!origin||!scopes.has(cap)||!cap.current()||signal.aborted)return[];
+    await recoverRevocations();await cap.verify();const db=await openLinks();
+    const rows=db.confirmedContexts(origin.scope,cap.principal,requirements.includePrivate),result:QqBotConfirmedProfileAlias[]=[];
+    for(const row of rows){
+      const descriptor=Object.freeze({scope:Object.freeze({...row.context.scope}),conversation:Object.freeze({...row.context.conversation}),actor:row.context.actor,messageId:"",parts:[] as const});
+      const current=()=>{try{return!signal.aborted&&cap.current()&&!blocked(descriptor,cap.principal)&&db.resolve(descriptor,row.alias)===cap.principal&&db.generation(descriptor,row.alias)===row.generation;}catch{return false;}};
+      const verify=async()=>{if(!current())throw new DOMException("qqbot-confirmed-alias-revoked","AbortError");};
+      if(current())result.push(Object.freeze({scope:descriptor.scope,conversation:descriptor.conversation,actor:descriptor.actor,conversationKey:protocolConversationKey(descriptor),authRevision:row.generation,current,verify,
+        async resolveIdentity(runtimeSignal:AbortSignal){await verify();const identity=await resolveProfileScope(descriptor,runtimeSignal,{requireLinked:true});await verify();return identity;}}));
+    }
+    await cap.verify();return result;
+  };
   const lifecycleText=(value:unknown):value is string=>typeof value==="string"&&value.length>0&&value.length<=1024&&!/[\p{Cc}\p{Cf}]/u.test(value);
   const validateLifecycle=(scope:ProtocolScope,conversation?:ProtocolConversation,actor?:string,eventId?:string)=>{
     if(scope.adapter!=="qqbot"||!lifecycleText(scope.instance)||!lifecycleText(scope.account)||scope.platform!==undefined&&!lifecycleText(scope.platform)||
@@ -140,8 +160,10 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
   async function recoverRevocations(){
     if(!recovery){recovery=(async()=>{
       const directory=await prepareProfileRoot(join(options.directory,".revocations"));
-      for(const filename of await readdir(directory)){
+      const filenames=await readdir(directory);if(filenames.length>1024)throw Error("qqbot-lifecycle-journal-limit");
+      for(const filename of filenames){
         if(!/^[a-f0-9]{64}\.json$/u.test(filename))continue;
+        const info=await lstat(join(directory,filename));if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||(info.mode&0o077)||info.size>16384)throw Error("qqbot-lifecycle-journal-file");
         const target=JSON.parse(await readFile(join(directory,filename),"utf8")) as Revocation;
         validateLifecycle(target.scope,target.conversation,target.actor,target.eventId);
         if(!target.conversation&&!lifecycleText(target.guildId)||target.channelId!==undefined&&!lifecycleText(target.channelId)||revocationKey(target)+".json"!==filename)throw Error("qqbot-lifecycle-journal");
@@ -281,5 +303,5 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
     return true;
   };
   // withProfileScope borrows the cached runtime capability; only abort/eviction/close disposes it.
-  return Object.assign(handle,{resolveProfileScope,revokeProtocolScope,revokeProtocolGuild,revokeProtocolChannel,async withProfileScope<T>(message:ProtocolIncomingMessage,signal:AbortSignal,run:(scope:ScopedBusinessIdentity)=>Promise<T>){const scope=await resolveProfileScope(message,signal);if(!scope)return;await scope.verify();const result=await run(scope);await scope.verify();return result;},async close(){closed=true;for(const scope of scopes)scope.abort();scopes.clear();scopeCache=new WeakMap();for(const c of running.values())c.abort();running.clear();if(links)await links.then(db=>db.close(),()=>{});}});
+  return Object.assign(handle,{resolveProfileScope,confirmedAliases,revokeProtocolScope,revokeProtocolGuild,revokeProtocolChannel,async withProfileScope<T>(message:ProtocolIncomingMessage,signal:AbortSignal,run:(scope:ScopedBusinessIdentity)=>Promise<T>){const scope=await resolveProfileScope(message,signal);if(!scope)return;await scope.verify();const result=await run(scope);await scope.verify();return result;},async close(){closed=true;for(const scope of scopes)scope.abort();scopes.clear();scopeCache=new WeakMap();for(const c of running.values())c.abort();running.clear();if(links)await links.then(db=>db.close(),()=>{});}});
 }
