@@ -1,3 +1,6 @@
+import { createIcqqNativeQzone } from "./icqq-native-qzone.ts";
+import { createIcqqNativeAnnouncementImage } from "./icqq-native-announcement-image.ts";
+import type { IcqqWebClient, IcqqWebOptions } from "./icqq-web-session.ts";
 import { createIcqqNativeMusic, type IcqqMusicTarget } from "./icqq-native-music.ts";
 import { createIcqqNativeAnnouncements, type IcqqNativeAnnouncementClient } from "./icqq-native-announcements.ts";
 import { createIcqqNativeRequests, type IcqqNativeRequestClient } from "./icqq-native-requests.ts";
@@ -11,7 +14,7 @@ type RecordValue = Record<string, unknown>;
 const object = (value: unknown): value is RecordValue => !!value && typeof value === "object" && !Array.isArray(value);
 const id = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 interface Target extends IcqqMusicTarget { sendMsg(parts: unknown[], quote?: unknown): Promise<unknown>; makeForwardMsg?(nodes: unknown[]): Promise<unknown> }
-export interface IcqqNativeBridgeClient extends IcqqNativeActionClient, IcqqNativeRequestClient, IcqqNativeAnnouncementClient {
+export interface IcqqNativeBridgeClient extends IcqqNativeActionClient, IcqqNativeRequestClient, IcqqNativeAnnouncementClient, IcqqWebClient {
   readonly uin: number;
   readonly nickname?: string;
   getFriendList(): Map<number, unknown>;
@@ -56,7 +59,9 @@ function safeJson(value: unknown): string | undefined {
 
 /** Local ICQQ APIs translated into the shared QQ normalization layer, never exposed over HTTP. */
 export function createIcqqNativeBridge(account: number, native: IcqqNativeBridgeClient, isOnline: () => boolean,
-  allocateMessageId: () => number = () => nextProcessIcqqMessageId(account), fileOptions: IcqqFileTransferOptions = {}) {
+  allocateMessageId: () => number = () => nextProcessIcqqMessageId(account), fileOptions: IcqqFileTransferOptions = {}, webOptions: IcqqWebOptions = {}) {
+  const nativeQzone = createIcqqNativeQzone(account, native, isOnline, webOptions);
+  const nativeAnnouncementImage = createIcqqNativeAnnouncementImage(account, native, isOnline, webOptions);
   const nativeMusic = createIcqqNativeMusic(account, native, isOnline);
   const files = createIcqqFileTransfer(account, native, isOnline, fileOptions);
   const mediaResolver = createIcqqMediaResolver(account, native, isOnline, fileOptions.clock);
@@ -215,6 +220,10 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
       ? native.pickMember!(temporaryGroup, peer, false)
       : group ? native.pickGroup(peer, true) : native.pickFriend(peer, true);
 
+    const qzoneResult = await nativeQzone(action, params, signal);
+    if (qzoneResult) return qzoneResult;
+    const imageAnnouncementResult = await nativeAnnouncementImage(action, params, signal);
+    if (imageAnnouncementResult) return imageAnnouncementResult;
     const requestResult = await nativeRequests.execute(action, params, signal);
     if (requestResult) return requestResult;
     const announcementResult = await nativeAnnouncements(action, params, signal);

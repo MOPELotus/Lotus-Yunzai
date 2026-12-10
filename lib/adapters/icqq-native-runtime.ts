@@ -1,3 +1,4 @@
+import type { IcqqWebOptions } from "./icqq-web-session.ts";
 import type { IcqqFileTransferOptions } from "./icqq-file-transfer.ts";
 import { createIcqqMessageIdAllocator } from "./icqq-native-message-ids.ts";
 import type { BotEvent } from "../messages.ts";
@@ -11,6 +12,7 @@ export interface IcqqNativeRuntimeOptions extends Omit<LocalOptions, "execute"> 
   readonly reconnectMs?: number;
   readonly messageIdDirectory: string;
   readonly fileOptions?: IcqqFileTransferOptions;
+  readonly webOptions?: IcqqWebOptions;
 }
 function delay(ms: number, signal: AbortSignal) {
   return new Promise<void>(resolve => {
@@ -39,12 +41,12 @@ export async function runIcqqNativeInstance(config: ConfiguredIcqqInstance,
       const candidate: unknown = lease.native;
       if (!candidate || typeof candidate !== "object" || !["getFriendList", "getGroupList", "getGroupInfo", "getGroupMemberInfo", "pickFriend", "pickGroup"]
         .every(name => typeof (candidate as Record<string, unknown>)[name] === "function")) throw new Error("icqq-native-api");
-      const bridge = createIcqqNativeBridge(account, candidate as IcqqNativeBridgeClient, () => lease.client.isOnline(), allocateMessageId, options.fileOptions);
+      const bridge = createIcqqNativeBridge(account, candidate as IcqqNativeBridgeClient, () => lease.client.isOnline(), allocateMessageId, options.fileOptions, options.webOptions);
       const native = candidate as IcqqNativeBridgeClient;
       const ownerMethods = { nickname: "setNickname", signature: "setSignature", status: "setOnlineStatus",
         gender: "setGender", avatar: "setAvatar", deleteFriend: "deleteFriend" } as const;
       local = createOneBotLocalSession(account, dispatch, { ...options, signal: active, execute: bridge.execute,
-        localCapabilities: { temporaryMessages: typeof native.pickMember === "function", groupRequests: typeof native.getSystemMsg === "function", groupAnnouncements: typeof native.pickGroup === "function", groupAvatar: typeof native.setGroupPortrait === "function",
+        localCapabilities: { qzone: !!native.cookies && typeof native.webTickets?.getPSkey === "function", temporaryMessages: typeof native.pickMember === "function", groupRequests: typeof native.getSystemMsg === "function", groupAnnouncements: typeof native.pickGroup === "function", groupAvatar: typeof native.setGroupPortrait === "function",
           ownerAccount: (Object.keys(ownerMethods) as (keyof typeof ownerMethods)[]).filter(kind =>
             typeof native[ownerMethods[kind]] === "function" && (kind !== "gender" || typeof native.getStrangerInfo === "function")) },
         sendMusicCard: (target, card, signal) => bridge.sendMusicCard(target, card, AbortSignal.any([active, signal])),

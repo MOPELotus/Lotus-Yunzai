@@ -105,6 +105,7 @@ async function readOneBotQuote(
 }
 
 export interface LocalOneBotCapabilities {
+  readonly qzone?: boolean;
   readonly temporaryMessages?: boolean;
   readonly groupRequests?: boolean;
   readonly groupAnnouncements?: boolean;
@@ -988,7 +989,7 @@ async function dispatchMessage(
       write: (operation, active, current) => calls.updateOwnerAccount(send, selfId, operation, active, current),
     }) : undefined,
     [qzoneSession]: boundAccount && leaveSignal && messageType === "private" && selfId !== undefined ? {
-      signal: leaveSignal, isOwner: () => isMaster(selfId, userId), supported: active => calls.isNapCat(send, active),
+      signal: leaveSignal, isOwner: () => isMaster(selfId, userId), supported: active => connection?.localCapabilities?.qzone ? Promise.resolve(!active.aborted) : calls.isNapCat(send, active),
       isFriend: async active => await calls.friendship(send, userId, active) === true,
       list: (offset, count, active) => calls.listQzonePosts(send, selfId, offset, count, active),
       publish: (content, images, active) => calls.publishQzonePost(send, content, images, active),
@@ -1715,7 +1716,7 @@ export function createOneBotLocalSession(account: number, dispatch: (event: BotE
   const session = new AbortController();
   const signal = AbortSignal.any([options.signal, session.signal]);
   const data: ConnectionData = { calls: new OneBotCalls(options.localCapabilities), mutes: new OneBotMutes(), botId: account,
-    localCapabilities: options.localCapabilities && Object.freeze({ temporaryMessages: options.localCapabilities.temporaryMessages, groupRequests: options.localCapabilities.groupRequests, groupAnnouncements: options.localCapabilities.groupAnnouncements, groupAvatar: options.localCapabilities.groupAvatar,
+    localCapabilities: options.localCapabilities && Object.freeze({ qzone: options.localCapabilities.qzone, temporaryMessages: options.localCapabilities.temporaryMessages, groupRequests: options.localCapabilities.groupRequests, groupAnnouncements: options.localCapabilities.groupAnnouncements, groupAvatar: options.localCapabilities.groupAvatar,
       ownerAccount: options.localCapabilities.ownerAccount && Object.freeze([...options.localCapabilities.ownerAccount]) }), resolveMedia: options.resolveMedia, sendMusicCard: options.sendMusicCard,
     attachmentSession: new AbortController() };
   const transport = createOneBotTransport(dispatch, { ...options, hostname: "127.0.0.1", port: 0, auth: new Headers() });
