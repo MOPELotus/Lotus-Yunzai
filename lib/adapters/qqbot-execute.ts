@@ -48,11 +48,11 @@ export function createQqBotExecute(options:QqBotExecuteOptions){
   const ids=plan.profileId?[plan.profileId]:[...new Set(plan.games.map(g=>g==='planet'?1:defaults[g]??1))];
   const rows=[],roleKeys=new Set<string>();for(const id of ids){const catalog=await cap.store.roleCatalog(cap.owner,id,{ownedOnly:true});const selected=await cap.store.checkinAccountContext(cap.owner,id);const selectedAccount=selected.account;
    const accountId=selectedAccount.stuid||selectedAccount.ltuid; if(!accountId)throw Error('execute-target-login-required');
-   const allowed=Object.fromEntries(plan.games.map(game=>[game,game==='planet'?[]:catalog.catalog[game].map(role=>[role.uid,role.region,role.gameBiz]).sort()]));
-   if(plan.games.includes('planet'))throw Error('execute-planet-ownership-proof-unavailable');
+   const planet=plan.games.includes('planet')?await cap.store.planetRoleCatalog(cap.owner,id,{ownedOnly:true}):undefined;
+   const allowed=Object.fromEntries(plan.games.map(game=>[game,(game==='planet'?planet!.roles:catalog.catalog[game]).map(role=>[role.uid,role.region,role.gameBiz]).sort()]));
    if(!Object.values(allowed).some(roles=>roles.length))throw Error('execute-target-role-missing');
-   for(const game of plan.games)if(game!=='planet')for(const role of catalog.catalog[game])roleKeys.add(JSON.stringify([id,game,role.uid,role.region,role.gameBiz]));
-   rows.push([id,accountId,allowed,catalog.active]);
+   for(const game of plan.games)for(const role of game==='planet'?planet!.roles:catalog.catalog[game])roleKeys.add(JSON.stringify([id,game,role.uid,role.region,role.gameBiz]));
+   rows.push([id,accountId,allowed,catalog.active,planet?(planet.selected||planet.roles.find(role=>role.chosen)?.uid||planet.roles[0]?.uid):undefined]);
   }
   await cap.verify();return{profiles:ids,defaults,roleKeys,games:plan.games,digest:createHash('sha256').update(JSON.stringify([ids,defaults,rows])).digest('hex')};
  }
@@ -62,17 +62,19 @@ export function createQqBotExecute(options:QqBotExecuteOptions){
   const signal=AbortSignal.any([options.signal,lifetime.signal,g.controller.signal,g.session.cap.signal,g.target.signal]);
   const canCommit=()=>live(g)&&!signal.aborted;
   const base=createProfileStore(g.target.dataRoot,{scopedOwner:g.target.owner,current:canCommit});
-  const allowedRead=new Set(['requestContext','requestSelectedContext','requestContexts','requestContextsForRead','savedRole','roleCatalog','checkinSettings','checkinAccountContext','accountContext','internationalRoleContext','deviceContext','saveRefreshedCredentials','saveRoles','saveDeviceFingerprint']);
+  const allowedRead=new Set(['requestContext','requestSelectedContext','requestContexts','requestContextsForRead','savedRole','roleCatalog','checkinSettings','checkinAccountContext','accountContext','internationalRoleContext','deviceContext','saveRefreshedCredentials','saveRoles','saveDeviceFingerprint','planetRoleCatalog','syncPlanetCheckinDefaults']);
   const store=Object.fromEntries(Object.entries(base).map(([name,method])=>[name,typeof method!=='function'?method:async(...args:unknown[])=>{
    await verify(g);if(name==='listIds'){if(args[0]!==g.target.owner)throw new DOMException('execute-owner-outside-grant','AbortError');return [...g.binding.profiles];}if(name==='credentialRefreshScope')return Reflect.apply(method,base,args);
    if(!allowedRead.has(name)||args[0]!==g.target.owner||!g.binding.profiles.includes(Number(args[1])))throw new DOMException('execute-profile-outside-grant','AbortError');
    if(['requestContext','requestSelectedContext','savedRole','internationalRoleContext'].includes(name)&&!g.binding.games.includes(args[2] as Game))throw new DOMException('execute-game-outside-grant','AbortError');
    if(['requestContexts','requestContextsForRead'].includes(name)&&(!Array.isArray(args[2])||args[2].some(game=>!g.binding.games.includes(game))))throw new DOMException('execute-game-outside-grant','AbortError');
+   if(name==='syncPlanetCheckinDefaults'&&(!g.binding.games.includes('planet')||!Array.isArray(args[3])||args[3].some((role:{uid:string;region:string;gameBiz:string})=>!g.binding.roleKeys.has(JSON.stringify([args[1],'planet',role.uid,role.region,role.gameBiz])))))throw new DOMException('execute-role-outside-grant','AbortError');
    let result=await Reflect.apply(method,base,args);await verify(g);
    const accepts=(source:{game:Game;role:{uid:string;region:string;gameBiz:string}})=>g.binding.roleKeys.has(JSON.stringify([args[1],source.game,source.role.uid,source.role.region,source.role.gameBiz]));
    if(name==='requestContextsForRead')result={...result,sources:result.sources.filter(accepts)};
    if(name==='requestContexts')result=result.filter(accepts);
    if(['requestContext','requestSelectedContext','internationalRoleContext'].includes(name)&&!accepts(result))throw new DOMException('execute-role-outside-grant','AbortError');
+   if(name==='planetRoleCatalog'){if(!g.binding.games.includes('planet'))throw new DOMException('execute-game-outside-grant','AbortError');result={...result,roles:result.roles.filter((role:{uid:string;region:string;gameBiz:string})=>g.binding.roleKeys.has(JSON.stringify([args[1],'planet',role.uid,role.region,role.gameBiz])))};}
    if(name==='roleCatalog')result={...result,catalog:Object.fromEntries(Object.entries(result.catalog).map(([game,roles])=>[game,g.binding.games.includes(game as Game)?roles:[]]))};
    return result;
   }])) as ReturnType<typeof createProfileStore>;
@@ -103,9 +105,9 @@ export function createQqBotExecute(options:QqBotExecuteOptions){
     targets.push({actor,token:g});
    }return{targets,skipped};
   },
-  async dispatch(value,target,request,signal){const s=sessions.get(value),g=target.token as Grant;if(!s||grants.get(g.code)!==g||g.session!==s||!g.confirmed||g.consumed||g.actor!==target.actor||g.plan.command!==request.command)return'stopped';
+  async dispatch(value,target,request,signal){const s=sessions.get(value),g=target.token as Grant;if(!s||grants.get(g.code)!==g||g.session!==s||!g.confirmed||g.consumed||g.actor!==target.actor||g.plan.command!==qqBotExecuteQuery(request.command)?.command)return'stopped';
    await verify(g);signal.throwIfAborted();g.consumed=true;const delegated=lease(g);if(!request.hold)s.bind?.(delegated.identity);
-   const ok=await options.dispatch(request.command,{...s.event,...(request.hold?{reply:async()=>true,forward:async()=>true}:{}),isMaster:false,isDelegated:true,profileOwner:delegated.identity,protocolDelegation:delegated} as MessageEvent,delegated,s.bind);await delegated.verify();return ok?'handled':'stopped';
+   const ok=await options.dispatch(g.plan.command,{...s.event,...(request.hold?{reply:async()=>true,forward:async()=>true}:{}),isMaster:false,isDelegated:true,profileOwner:delegated.identity,protocolDelegation:delegated} as MessageEvent,delegated,s.bind);await delegated.verify();return ok?'handled':'stopped';
   }
  };
  return{authorize(event:MessageEvent,cap:ScopedBusinessIdentity,bind?:(scope:ScopedBusinessIdentity)=>void):QqBotExecuteSession|undefined{
