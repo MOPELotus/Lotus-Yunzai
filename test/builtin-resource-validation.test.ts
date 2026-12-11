@@ -1,8 +1,35 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyBuiltinResources } from "../lib/builtin-resource-validation.ts";
+
+test("Windows CRLF checkout repair requires the original exact size and digest", async () => {
+  const path = await mkdtemp(join(tmpdir(), "lotus-builtin-crlf-"));
+  const root = Bun.pathToFileURL(path + "/");
+  const content = "license\nsecond line\n", file = join(path,"resources/builtin/license.txt");
+  const entry = {path:"resources/builtin/license.txt",bytes:Buffer.byteLength(content),
+    sha256:new Bun.CryptoHasher("sha256").update(content).digest("hex")};
+  try {
+    await mkdir(join(path,"resources/builtin"),{recursive:true});
+    await writeFile(join(path,"resources/builtin/manifest.json"),JSON.stringify({format:1,files:[entry]}));
+    const crlf = content.replaceAll("\n","\r\n");
+    await writeFile(file, crlf);
+    await expect(verifyBuiltinResources(root)).rejects.toThrow();
+    expect(await readFile(file,"utf8")).toBe(crlf);
+    expect(await verifyBuiltinResources(root,undefined,undefined,{restoreCheckoutLineEndings:true})).toEqual({checked:1,bytes:entry.bytes});
+    expect(await readFile(file,"utf8")).toBe(content);
+    const changed = crlf.replace("license","changed");
+    await writeFile(file, changed);
+    await expect(verifyBuiltinResources(root,undefined,undefined,{restoreCheckoutLineEndings:true})).rejects.toThrow();
+    expect(await readFile(file,"utf8")).toBe(changed);
+    // Binary resources remain strict even if replacing CRLF would reproduce their digest.
+    entry.path="resources/builtin/image.png";
+    await writeFile(join(path,"resources/builtin/manifest.json"),JSON.stringify({format:1,files:[entry]}));
+    await writeFile(join(path,entry.path),crlf);
+    await expect(verifyBuiltinResources(root,undefined,undefined,{restoreCheckoutLineEndings:true})).rejects.toThrow();
+  } finally {await rm(path,{recursive:true,force:true});}
+});
 
 test("初始化逐件核对内置资源，缺失、篡改和目录越界均失败", async () => {
   const path = await mkdtemp(join(tmpdir(), "lotus-builtin-check-"));

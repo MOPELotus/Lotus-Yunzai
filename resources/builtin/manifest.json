@@ -41383,8 +41383,8 @@
     },
     {
       "path": "resources/builtin/games/SOURCES.json",
-      "bytes": 1686179,
-      "sha256": "7abddf652c52d696087363c49b8820b735ec38dd48fd3112112c34f18e6661cc"
+      "bytes": 1686398,
+      "sha256": "ebb84e2a2c2759edc9ef07173cb9812572551c18113d765467759071600a6dee"
     },
     {
       "path": "resources/builtin/games/flower-fonts/font/HYWH-65W.ttf",
@@ -71358,8 +71358,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/刃/imgs/face.webp",
-      "bytes": 5948,
-      "sha256": "7aada58a469230a35b3106ca1913facdc52e8c4026758876fe9f6304656feac0"
+      "bytes": 8506,
+      "sha256": "e7f0d6dcaee9f310bfd1f97b745eacb0c3c97d14af4dcf67dd80a2db32d34cc4"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/刃/imgs/preview.webp",
@@ -71708,8 +71708,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/千冶•刃/imgs/face.webp",
-      "bytes": 10330,
-      "sha256": "d043dd240fdbfa3b9da9db8d49e1f3b15242dcecc4bfd9c0a22988dd97469f5f"
+      "bytes": 8900,
+      "sha256": "faf167d9ce2839c18562583afa1641bde99334653988734ac0c1e03064ffd9a9"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/千冶•刃/imgs/preview.webp",
@@ -72053,8 +72053,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/吉尔伽美什/imgs/face.webp",
-      "bytes": 8442,
-      "sha256": "0107fc7b5a6351766770c5cc467d94c715e5bb9849582af21bf036e1dbfac753"
+      "bytes": 8180,
+      "sha256": "b6f377051d7fb61de08f0e735caaeb7ae7d896c89ef456a410f72660f08ecb10"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/吉尔伽美什/imgs/preview.webp",
@@ -72393,8 +72393,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/姬子•启行/imgs/face.webp",
-      "bytes": 10530,
-      "sha256": "84192face8a5dbad4ca81d6afa53abcf81ae6d295f65171563fabbdca1f204ca"
+      "bytes": 18876,
+      "sha256": "0e4a476e0cc5b93287660b8a0da113e2fccfb332ebd1670c37b0e89ce2c65d28"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/姬子•启行/imgs/preview.webp",
@@ -77743,8 +77743,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/远坂凛/imgs/face.webp",
-      "bytes": 9766,
-      "sha256": "ede58c5977fc3a7eec939533a112e019f9001db802c5d333e40337d0d91a252f"
+      "bytes": 8464,
+      "sha256": "61a9c4ab57a9fb93ed085944fc07c8d556269512b92c4f30cb802d2ae81b06c2"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/远坂凛/imgs/preview.webp",
@@ -88223,8 +88223,8 @@
     },
     {
       "path": "resources/builtin/social/sources.json",
-      "bytes": 53570,
-      "sha256": "e1dedbf59445a4df2c4739c5dda1a67e107053deaca511ce7d1049f2564e8caf"
+      "bytes": 56688,
+      "sha256": "3e60e9feb8e1cc381f1f87189205bcf616832d202c288b1e4ec08438ba876531"
     },
     {
       "path": "resources/builtin/social/yuki/fonts/OPSans.woff2",
@@ -88693,8 +88693,8 @@
     },
     {
       "path": "resources/builtin/templates/zzz-tuning/SOURCES.json",
-      "bytes": 2554,
-      "sha256": "e909baf4ded5db717d40d19c8471c9302f2523b49229d400eb8d0e49c31d7cbf"
+      "bytes": 2558,
+      "sha256": "67d58fd06daa268f0f6e5a3f79c78122afc88a4a76c43082b2300932ffbaa2ed"
     },
     {
       "path": "resources/builtin/templates/zzz-tuning/common/fonts/inpinhongmengti.ttf",

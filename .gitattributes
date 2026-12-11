@@ -1,0 +1,4 @@
+# These resources are inventoried by byte length and SHA256, not text semantics.
+/resources/** -text
+/packages/*/resources/** -text
+/packages/*/assets/** -text

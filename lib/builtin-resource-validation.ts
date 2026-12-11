@@ -3,12 +3,13 @@ import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, readFile, realpath } from "node:fs/promises";
+import { lstat, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { reportResourceProgress, type ResourceProgressCallback } from "./resource-progress.ts";
 
-export async function verifyBuiltinResources(root: URL, signal?: AbortSignal, onProgress?: ResourceProgressCallback) {
+export async function verifyBuiltinResources(root: URL, signal?: AbortSignal, onProgress?: ResourceProgressCallback,
+  options: { readonly restoreCheckoutLineEndings?: boolean } = {}) {
   const directory = await realpath(fileURLToPath(root));
   const manifest = JSON.parse(await readFile(join(directory, "resources/builtin/manifest.json"), "utf8")) as {
     format: number; files: { path: string; bytes: number; sha256: string }[];
@@ -21,10 +22,26 @@ export async function verifyBuiltinResources(root: URL, signal?: AbortSignal, on
         entry.path.split("/").some(part => !part || part === "." || part === "..") || /[\\\0]/u.test(entry.path) ||
         !Number.isSafeInteger(entry.bytes) || entry.bytes < 0 || !/^[a-f0-9]{64}$/u.test(entry.sha256)) throw new Error($t("lib.builtin-resource-validation.text_9b05800c70"));
     const file = join(directory, entry.path);
-    const stat = await lstat(file).catch(() => undefined);
-    if (!stat?.isFile() || stat.size !== entry.bytes || relative(directory, await realpath(dirname(file))).startsWith("..")) {
+    let stat = await lstat(file).catch(() => undefined);
+    if (!stat?.isFile() || relative(directory, await realpath(dirname(file))).startsWith("..")) {
       throw new Error($t("lib.builtin-resource-validation.text_fd389597a5", { "path": entry.path }));
     }
+    // A Windows Git checkout can expand LF to CRLF, including files in submodules.
+    // Restore only proven byte-for-byte checkout transformations; never accept a different hash.
+    if (options.restoreCheckoutLineEndings && stat.size > entry.bytes && stat.size <= entry.bytes * 2 && stat.size <= 64 * 1024 * 1024 &&
+        /(?:\.(?:txt|json|html?|css|[cm]?js|ts|svg|xml|ya?ml|md|csv)|(?:^|\/)(?:LICENSE|COPYING))$/iu.test(entry.path)) {
+      const current = await readFile(file);
+      const decoded = current.toString("utf8");
+      if (!decoded.includes("\0") && Buffer.from(decoded).equals(current) && decoded.includes("\r\n")) {
+        const restored = Buffer.from(decoded.replaceAll("\r\n", "\n"));
+        if (restored.length === entry.bytes && createHash("sha256").update(restored).digest("hex") === entry.sha256) {
+          signal?.throwIfAborted();
+          await writeFile(file, restored);
+          stat = await lstat(file);
+        }
+      }
+    }
+    if (stat.size !== entry.bytes) throw new Error($t("lib.builtin-resource-validation.text_fd389597a5", { "path": entry.path }));
     const hash = createHash("sha256");
     for await (const chunk of createReadStream(file, { signal })) hash.update(chunk);
     if (hash.digest("hex") !== entry.sha256) throw new Error($t("lib.builtin-resource-validation.text_aba807d20e", { "path": entry.path }));
