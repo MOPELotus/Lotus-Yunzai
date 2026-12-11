@@ -321,16 +321,6 @@
         "sha256": "3ae8f639e1cbbb3a1c225fec5f40712846b3f18f8e64745eddce7b7d17ff875a"
       },
       {
-        "path": "common/common.css",
-        "bytes": 9599,
-        "sha256": "de10fa240114364fb7e397de96fc8bc04baf11d78f586e49797d9303b6537734"
-      },
-      {
-        "path": "common/common.less",
-        "bytes": 6579,
-        "sha256": "50a588ac0e0465c290307cbd706d66f7eec1f3795ca7d7bac84e6aeeb727b015"
-      },
-      {
         "path": "common/cont/card-bg.png",
         "bytes": 2594,
         "sha256": "b7476ae9954e8d884df881dfb398fc701cce1a91ea091ecd895d8449437ff2af"
@@ -566,11 +556,6 @@
         "sha256": "83dc908b1a6c9d02056a4e6cd46611a61d983467c5eb0142f248a0b6a7a8e8ee"
       },
       {
-        "path": "common/tpl.css",
-        "bytes": 9062,
-        "sha256": "ae30063e39037871ef24a3445ddffef6a0b335119743c6511ab84ed6d8450ab9"
-      },
-      {
         "path": "common/tpl.less",
         "bytes": 175,
         "sha256": "f20644897e14db0d6fedf8f7950641135be91f3dad249f53027c3bb7b76d3d8a"
@@ -579,21 +564,6 @@
         "path": "common/tpl/artis-detail.css",
         "bytes": 2212,
         "sha256": "bab1171372133073f5bac6a09e214720b0c8efa3c16ace9ca7f660d1e80757e3"
-      },
-      {
-        "path": "common/tpl/avatar-card.css",
-        "bytes": 6153,
-        "sha256": "206ce90aec178e3602cc624fd90da35fefa714b95b2f161661f63b06d11c4ee1"
-      },
-      {
-        "path": "common/tpl/avatar-card.html",
-        "bytes": 3245,
-        "sha256": "145034542bb335056ac44c20a8fb324a1e08f11ce9d632161df381d666580fef"
-      },
-      {
-        "path": "common/tpl/avatar-card.less",
-        "bytes": 6180,
-        "sha256": "e8060b1eaf5def41746b9a9ee50a7024b65fb1ebf99dc90b45fb93ae8e30bcc7"
       },
       {
         "path": "common/tpl/avatar-profile.css",
@@ -4306,11 +4276,6 @@
         "sha256": "0602271f3a4b692c9029c3f8047f588f220ee03c007e4b14561ed2fce7f61809"
       },
       {
-        "path": "meta-gs/character/可莉/calc.js",
-        "bytes": 2094,
-        "sha256": "c83868a19093268640b930a4ce8d6bfb80467677e1c77b0656072e523ba0f488"
-      },
-      {
         "path": "meta-gs/character/可莉/calc_auto.js",
         "bytes": 3893,
         "sha256": "1c8151c2e4f1da14f2728bf858c8e5a7969239885920b40fb62652ba1a865982"
@@ -5756,11 +5721,6 @@
         "sha256": "10e67fe6052738f252329ff714689ea0c1fdf5ef2f3c87e83b8cc236268f0daa"
       },
       {
-        "path": "meta-gs/character/妮露/calc.js",
-        "bytes": 2406,
-        "sha256": "bca38804d95539e86be0138cb6956891d7c4ad9912960797e1c22e623a9eba1f"
-      },
-      {
         "path": "meta-gs/character/妮露/calc_auto.js",
         "bytes": 6479,
         "sha256": "bd67c112e8fc7b9b041a39499e7cf2312ede3d2f9d29467b63cf09638e2bb1df"
@@ -5964,11 +5924,6 @@
         "path": "meta-gs/character/娜维娅/imgs/splash.webp",
         "bytes": 401620,
         "sha256": "1f51ab923591dd6fd8509510a5de830193c1201bb50c762ded8ada5f69e5691b"
-      },
-      {
-        "path": "meta-gs/character/安娜丝塔夏/data.json",
-        "bytes": 69371,
-        "sha256": "ba19ac0c04ba2dbea2783c757e0017a6fc18331be63486b97d5c50f79c6ac2e3"
       },
       {
         "path": "meta-gs/character/安娜丝塔夏/icons/cons-1.webp",
@@ -11676,26 +11631,6 @@
         "sha256": "3745f8dee347e5eb50afa6684b150b6d28446e50dd0804399b40a9114da4e93b"
       },
       {
-        "path": "meta-gs/character/芭芭拉/安柏/data.json",
-        "bytes": 17459,
-        "sha256": "1d1218eba479f4d1c92eb1948390f0c11656d820007ebd60adb1026322b4497d"
-      },
-      {
-        "path": "meta-gs/character/芭芭拉/安柏/icons/passive-0.webp",
-        "bytes": 3610,
-        "sha256": "2ae5d438b161e6ddc47a5b25b9203e4e441e7da7c5f2841d7bfb9e1198ef9edd"
-      },
-      {
-        "path": "meta-gs/character/芭芭拉/安柏/icons/passive-1.webp",
-        "bytes": 4426,
-        "sha256": "075ea75e9b13f13dbab38f15d983eb821a8e3b1ec10a8399337561c9934d120b"
-      },
-      {
-        "path": "meta-gs/character/芭芭拉/安柏/icons/passive-2.webp",
-        "bytes": 3496,
-        "sha256": "75493b0ac14e121f7fe3d1075e9b260ba4e3364307be54e269e42b219bbd7029"
-      },
-      {
         "path": "meta-gs/character/茜特菈莉/artis.js",
         "bytes": 562,
         "sha256": "d784ab5386aabe7fbb9cf6ddf3ee5140ab064fe12a59ee158af4280d481f3b8f"
@@ -13409,11 +13344,6 @@
         "path": "meta-gs/character/辛焱/imgs/splash.webp",
         "bytes": 595646,
         "sha256": "3c6dc0e522bf81ae559c05241686e61339e4760b33470070c683082eff0d87e5"
-      },
-      {
-        "path": "meta-gs/character/达妮卡/data.json",
-        "bytes": 42824,
-        "sha256": "6cf70a6bf145622d51ba894f17ed955f06e9553d92a0cbecb85a676b0817173f"
       },
       {
         "path": "meta-gs/character/达妮卡/icons/cons-1.webp",
@@ -17801,11 +17731,6 @@
         "sha256": "028980e4d8fbf5b11d2211b3af5aed61027f83ace87eef2d7a980505b9004310"
       },
       {
-        "path": "meta-gs/weapon/alias.js",
-        "bytes": 11693,
-        "sha256": "fbfaa2124c2cc3f115824fcb6293a2978fe231c50deaf76240d012f12b9f212d"
-      },
-      {
         "path": "meta-gs/weapon/bow/calc.js",
         "bytes": 8592,
         "sha256": "11473e9e416d12cb81178b8ac87427756e136ce905a67270af9f28ab4aa81156"
@@ -18619,11 +18544,6 @@
         "path": "meta-gs/weapon/bow/银昼/awaken.webp",
         "bytes": 30488,
         "sha256": "256e2c85d71cf2caef55576670f2626276f3e94392139dde1f58a40ad5559b38"
-      },
-      {
-        "path": "meta-gs/weapon/bow/银昼/data.json",
-        "bytes": 1694,
-        "sha256": "5dc6ba2d8a62ae3009c3db47c6b13a55fe0f6d70365c6d7c88b3730155d43710"
       },
       {
         "path": "meta-gs/weapon/bow/银昼/gacha.webp",
@@ -20299,11 +20219,6 @@
         "path": "meta-gs/weapon/claymore/春潮/awaken.webp",
         "bytes": 10774,
         "sha256": "d4354f32a14226df9d8d9a80463736ad91c89d10bacbf60e022c44f8d264dbd6"
-      },
-      {
-        "path": "meta-gs/weapon/claymore/春潮/data.json",
-        "bytes": 1915,
-        "sha256": "3381d0906aeb656fc25b1148a6a8d86b1fb4bd1c9f7d52c45282f33fe1eda506"
       },
       {
         "path": "meta-gs/weapon/claymore/春潮/gacha.webp",
@@ -45013,6 +44928,79 @@
         "path": "meta-sr/character/远坂凛/imgs/face.webp",
         "bytes": 8464,
         "sha256": "61a9c4ab57a9fb93ed085944fc07c8d556269512b92c4f30cb802d2ae81b06c2"
+      }
+    ]
+  },
+  {
+    "repository": "https://github.com/yoimiya-kokomi/miao-plugin.git",
+    "revision": "af93a8fe6d1aa1c1b74efa7ee94c6832068d8178",
+    "destination": "miao",
+    "sourcePrefix": "resources",
+    "files": [
+      {
+        "path": "meta-gs/character/可莉/calc.js",
+        "bytes": 2116,
+        "sha256": "857c512a398fb33aef7f66bc1a0813107f60aeabb7028fbb119e6be51a81093c"
+      },
+      {
+        "path": "meta-gs/character/妮露/calc.js",
+        "bytes": 2429,
+        "sha256": "b3522a29da4cda872eec6fdad51688a6f79c869fd44a47f8b52f4311ae52c045"
+      },
+      {
+        "path": "meta-gs/character/安娜丝塔夏/data.json",
+        "bytes": 69681,
+        "sha256": "55d968ecb7b2be5314054ebd8d5e54cddaeb613747787740b337d3b9e89c400d"
+      },
+      {
+        "path": "meta-gs/character/达妮卡/data.json",
+        "bytes": 43904,
+        "sha256": "7425c8b229de3c23cfaa3ca6804d2f313fd1e95d3ee3542551b04155994a7fee"
+      },
+      {
+        "path": "meta-gs/weapon/alias.js",
+        "bytes": 12413,
+        "sha256": "2197e8f80d0b59118001be881dff41a2853068763eb0b2cf1f6fa2fbc91250ec"
+      },
+      {
+        "path": "meta-gs/weapon/bow/银昼/data.json",
+        "bytes": 1847,
+        "sha256": "3039a7cae9f07931dd49edcb7481f8fd9737bfc0f9584ddd20cc7dfd6a2f213d"
+      },
+      {
+        "path": "meta-gs/weapon/claymore/春潮/data.json",
+        "bytes": 1939,
+        "sha256": "9c88683e3f037a61f421f12719d63cf41b6fa5bf311973eee4efdc016279be6d"
+      },
+      {
+        "path": "common/common.css",
+        "bytes": 10057,
+        "sha256": "17f0c5d3fe9a913d3d3e86d4895a62b6c38290a906b63a91faf5360d14d0007c"
+      },
+      {
+        "path": "common/common.less",
+        "bytes": 7085,
+        "sha256": "823fc4d95caeee991bb3009115a4225bf258b78e81bfee724ba5255a796cfe55"
+      },
+      {
+        "path": "common/tpl.css",
+        "bytes": 9132,
+        "sha256": "3c8024b3406c3f81e7bd51564458497fd5b4d3f9d7a4eebe411ac9f18a0192c2"
+      },
+      {
+        "path": "common/tpl/avatar-card.css",
+        "bytes": 6223,
+        "sha256": "940924d962c1db7d4280f8c281befe0b3dc37abe72ab6aa86d5455f0bd69f58b"
+      },
+      {
+        "path": "common/tpl/avatar-card.html",
+        "bytes": 3323,
+        "sha256": "96e6473e482f9a7d79ac6148e9ae7333639c62c70d79d836d5d843f9e557a760"
+      },
+      {
+        "path": "common/tpl/avatar-card.less",
+        "bytes": 6239,
+        "sha256": "26969a70ae2726e2611ca86dd665b6b13b329ddbe264f4e0ae5fb0540a13e0d6"
       }
     ]
   }
