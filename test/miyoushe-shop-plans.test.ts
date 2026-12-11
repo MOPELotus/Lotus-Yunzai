@@ -450,6 +450,8 @@ test("持续追踪按官方周期、同名选项和累计预算兑换，并在�
     const rule = await service.createTracker(target, trackingBody, undefined, undefined, "onebot:67");
     expect(rule).not.toHaveProperty("receiptRoute");
     await expect(parallel.createTracker(target, trackingBody)).rejects.toMatchObject({ status: 409 });
+    // Re-booking the same name after an official goods-ID rotation must reuse the existing tracker.
+    await expect(parallel.createTracker(target, {...trackingBody,goodsIds:["31"]})).rejects.toMatchObject({status:409});
     await expect(parallel.setTracker(other, rule.id, false, undefined)).rejects.toMatchObject({ status: 404 });
     expect((await service.listTrackers(other)).trackers).toEqual([]);
     await Promise.all([service.scan(), parallel.scan()]);

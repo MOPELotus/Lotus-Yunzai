@@ -70,6 +70,14 @@ function strings(value: unknown, max: number, accept: (text: string) => boolean)
 }
 
 function text(value: string) { return value.normalize("NFKC").toLowerCase().trim(); }
+/** A same-name follower keeps its identity when the official shop rotates goods IDs. */
+export function sameTrackingGoods(left: Pick<ShopTracker,"mode"|"goodsIds"|"names"|"followSameName">,
+  right: Pick<ShopTracker,"mode"|"goodsIds"|"names"|"followSameName">): boolean {
+  const sorted = (values: readonly string[]) => JSON.stringify([...new Set(values.map(text))].sort());
+  return sorted(left.goodsIds) === sorted(right.goodsIds) ||
+    left.mode === "goods" && right.mode === "goods" && left.followSameName && right.followSameName &&
+    left.names.length > 0 && right.names.length > 0 && sorted(left.names) === sorted(right.names);
+}
 function short(value: string) { return value.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(value); }
 function limit(value: unknown) { return value === null || integer(value); }
 

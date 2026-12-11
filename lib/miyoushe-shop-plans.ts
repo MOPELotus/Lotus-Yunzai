@@ -14,7 +14,7 @@ import type { createManualCaptchaRelay } from "./captcha/manual-relay.ts";
 import { lockFile } from "./file-lock.ts";
 import type { MiyousheOverviewTarget } from "./miyoushe-overview.ts";
 import { miyousheShopRegionName } from "./miyoushe-shop-catalog.ts";
-import { asTrackerRecord, confirmedTracker, matchesTrackingGood, readTrackingInput, trackingCycle, trackingGame, trackingGames,
+import { asTrackerRecord, confirmedTracker, matchesTrackingGood, sameTrackingGoods, readTrackingInput, trackingCycle, trackingGame, trackingGames,
   trackingProfileGames, trackingRule, trackingSection, type ShopTracker, type TrackingGood, type TrackingRole } from "./miyoushe-shop-tracking.ts";
 
 const planId = /^[a-f0-9]{12}$/u;
@@ -1049,7 +1049,7 @@ export function createMiyousheShopPlans({
         await verifyRole(target, rule);
         const exists = rows.map(trackingRule).some(item => item && item.qq === rule.qq && item.profileId === rule.profileId &&
           item.accountId === rule.accountId && item.mode === rule.mode && item.game === rule.game && item.itemType === rule.itemType &&
-          JSON.stringify([...item.goodsIds].sort()) === JSON.stringify([...rule.goodsIds].sort()) &&
+          sameTrackingGoods(item, rule) &&
           JSON.stringify([...item.keywords].sort()) === JSON.stringify([...rule.keywords].sort()) &&
           item.addressId === rule.addressId && item.role?.uid === rule.role?.uid && item.maxPrice === rule.maxPrice &&
           item.spendLimit === rule.spendLimit && item.followSameName === rule.followSameName);
