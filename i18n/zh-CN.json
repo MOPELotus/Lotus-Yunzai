@@ -4,6 +4,7 @@
   "namespace": "core",
   "description": "机器人核心、账号命令、启动初始化与日志",
   "sections": {
+    "optional-adapter": {"description":"初始化时选择可选协议适配器及依赖", "source":"lib/optional-adapter-selection.ts"},
     "lib.qqbot-guild-schedule": {"description":"QQ 频道定时全员禁言、管理授权与执行去重", "source":"lib/adapters/qqbot-guild-schedule.ts"},
     "lib.common-checkin-subscription": {"description":"个人签到持久任务的显式订阅与状态提示", "source":"lib/common-checkin-subscription.ts"},
     "lib.qqbot-common-business": {"description":"QQBot 独立档案的共用业务与通知目标设置", "source":"lib/adapters/qqbot-common-business.ts"},
