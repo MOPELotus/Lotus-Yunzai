@@ -114,7 +114,7 @@ export async function submitPreviewCode(
   source: ProfileAccountContext, game: CnRedeemGame, role: { uid: string; region: string }, code: string,
   transport: HoyoTransport, signal?: AbortSignal, beforeRequest?: () => Promise<void>,
   onDiagnostic?: RedeemDiagnosticHandler,
-): Promise<{ status: PreviewRedeemStatus }> {
+): Promise<{ status: PreviewRedeemStatus; serviceRateLimited?: boolean }> {
   signal?.throwIfAborted();
   if (!Object.hasOwn(games, game)) return { status: "blocked" };
   const { host, biz, regions } = games[game];
@@ -129,7 +129,7 @@ export async function submitPreviewCode(
   endpoint.search = new URLSearchParams({
     cdkey: code, game_biz: biz, region, uid, lang: "zh-cn", t: String(Date.now()),
   }).toString();
-  return requestRedemption(endpoint, auth.cookie, "https://webstatic.mihoyo.com/", transport, signal, () => "blocked", responseStatus,
+  return requestRedemption(endpoint, auth.cookie, "https://webstatic.mihoyo.com/", transport, signal, status => status === 429 ? "rate-limited" : "blocked", responseStatus,
     undefined, onDiagnostic);
 }
 
@@ -181,7 +181,7 @@ async function requestRedemption<T extends InternationalRedeemStatus>(
   denied: (status: number) => T, read: (payload: Record<string, unknown> | undefined) => T,
   request: { readonly method: "GET" | "POST"; readonly body?: string; readonly origin?: string } = { method: "GET" },
   onDiagnostic?: RedeemDiagnosticHandler,
-): Promise<{ status: T | "unknown" }> {
+): Promise<{ status: T | "unknown"; serviceRateLimited?: boolean }> {
   const timeout = AbortSignal.timeout(20_000);
   const deadline = signal ? AbortSignal.any([timeout, signal]) : timeout;
   let phase: "transport" | "response" = "transport", httpStatus: number | undefined;
@@ -205,7 +205,8 @@ async function requestRedemption<T extends InternationalRedeemStatus>(
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);
       report("http");
-      return { status: [401, 403, 429].includes(response.status) ? denied(response.status) : "unknown" };
+      return { status: [401, 403, 429].includes(response.status) ? denied(response.status) : "unknown",
+        ...(response.status === 429 && {serviceRateLimited:true}) };
     }
     const challenge = response.headers.get("x-rpc-aigis")?.trim();
     if (challenge && challenge !== "{}") {

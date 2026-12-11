@@ -44,7 +44,7 @@ interface PreviewBinding {
 
 export interface PreviewRoleAccess extends PreviewBinding {
   readonly roles: readonly PreviewRole[];
-  readonly submit: (code: string, role: PreviewRole, signal?: AbortSignal) => Promise<{ status: PreviewSubmissionStatus; retryAfterLogin?: boolean }>;
+  readonly submit: (code: string, role: PreviewRole, signal?: AbortSignal) => Promise<{ status: PreviewSubmissionStatus; retryAfterLogin?: boolean; serviceRateLimited?: boolean }>;
   readonly notify?: (reply: string, signal?: AbortSignal) => Promise<unknown>;
 }
 
@@ -137,6 +137,9 @@ function legacyBatchKey(accountId: string, game: PreviewGame, version: string, u
 }
 
 const createdJournal = "__lotusPreviewJournalVersion";
+function deferredJournal(entry: Record<string,unknown> | undefined) {
+  return entry?.status === "retry-login" || entry?.status === "retry-rate-limit";
+}
 
 function createJournal(file: string, legacy: readonly string[], requireExisting: boolean, scope: RedeemLedgerScope = {}) {
   const verifyScope = () => {
@@ -207,22 +210,22 @@ function createJournal(file: string, legacy: readonly string[], requireExisting:
   return {
     async hasHistory() { return hasHistory(await sources()); },
     async pending(key: string) { return record((await sources()).primary?.[key]); },
-    retry(keys: readonly string[], time: number, results: readonly BatchCodeResult[], retryAt: number) {
+    retry(keys: readonly string[], time: number, results: readonly BatchCodeResult[], retryAt: number, reason: "login"|"rate-limit" = "login") {
       return edit(data => {
         if (keys.some(key => { const entry = record(data[key]); return entry?.status !== "started" || entry.time !== time; })) return false;
-        for (const key of keys) data[key] = { time, status: "retry-login", retryAt, results };
+        for (const key of keys) data[key] = { time, status: reason === "login" ? "retry-login" : "retry-rate-limit", retryAt, results };
         return true;
       });
     },
     async inventory(profiles: readonly PreviewProfile[], time: number) {
       const source = await sources();
-      const recorded = new Set([source.primary, ...source.historical].flatMap(data => data ? Object.keys(data).filter(key => { const entry = record(data[key]); return entry?.status !== "retry-login" || typeof entry.retryAt !== "number" || entry.retryAt > time; }) : []));
+      const recorded = new Set([source.primary, ...source.historical].flatMap(data => data ? Object.keys(data).filter(key => { const entry = record(data[key]); return !deferredJournal(entry) || typeof entry?.retryAt !== "number" || entry.retryAt > time; }) : []));
       return { profiles: profiles.filter(profile => canUse(source, profile)), recorded };
     },
     claim(keys: readonly string[], time: number, profile?: PreviewProfile) {
       return edit((data, source) => {
         if ((profile && !canUse(source, profile)) ||
-          keys.some(key => (Object.hasOwn(data, key) && !(record(data[key])?.status === "retry-login" && Number(record(data[key])?.retryAt) <= time)) || source.historical.some(journal => Object.hasOwn(journal, key)))) return false;
+          keys.some(key => (Object.hasOwn(data, key) && !(deferredJournal(record(data[key])) && Number(record(data[key])?.retryAt) <= time)) || source.historical.some(journal => Object.hasOwn(journal, key)))) return false;
         for (const key of keys) data[key] = { time, status: "started" };
         return true;
       });
@@ -298,13 +301,13 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
     const results: { codeHash: string; status: BatchCodeResult["status"] }[] = current.codes.map(code => ({
       codeHash: createHash("sha256").update(code.toLowerCase()).digest("hex"), status: "not-submitted",
     }));
-    if (pending?.status === "retry-login" && Array.isArray(pending.results)) {
+    if (deferredJournal(pending) && Array.isArray(pending?.results)) {
       for (const result of results) {
         const saved = pending.results.map(record).find(entry => entry?.codeHash === result.codeHash);
         if (saved && ["succeeded", "already-used", "expired", "invalid"].includes(String(saved.status))) result.status = saved.status as BatchCodeResult["status"];
       }
     }
-    let stopped = false, throttled = false, retryAfterLogin = false, confirmedThisRun = false, lastSubmissionAt: number | undefined;
+    let stopped = false, throttled = false, retryAfterLogin = false, serviceRateLimited = false, confirmedThisRun = false, lastSubmissionAt: number | undefined;
     const active = signal ?? new AbortController().signal;
     for (const [index, code] of current.codes.entries()) {
       if (signal?.aborted) return;
@@ -331,8 +334,9 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
           const result = await access.submit(code, role, request);
           if (Object.hasOwn(redeemResultText, result?.status)) status = result.status;
           retryAfterLogin ||= result?.retryAfterLogin === true && status === "blocked";
+          serviceRateLimited ||= result?.serviceRateLimited === true && status === "rate-limited";
         } catch { /* A result may have been lost after the request reached the server. */ }
-        if (status !== "rate-limited") break;
+        if (status !== "rate-limited" || serviceRateLimited) break;
       }
       if (!attempted) {
         lines.push($t("lib.redeem-code-runner.text_8b917e12c0", { "code": code }));
@@ -349,16 +353,14 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
       if (!await store.retry(keys, time, results, now() + expiryBackoff)) return;
       cooldown.set(retryKey, now() + expiryBackoff);
     } else if (throttled) {
-      for (const key of keys) {
-        await store.release(key, time);
-        recorded.delete(key);
-      }
+      if (!await store.retry(keys,time,results,now()+expiryBackoff,"rate-limit")) return;
       cooldown.set(retryKey, now() + expiryBackoff);
     } else if (!await store.finish(keys, time, undefined, results)) return;
-    if (!lines.length || !confirmedThisRun) return;
+    if (!lines.length || !confirmedThisRun) return serviceRateLimited;
     const reply = $t("lib.redeem-code-runner.text_20218dea25", { "name": redeemGames[game].name, "version": current.version, "profileId": profile.profileId, "uid": role.uid, "value5": lines.join("\n") });
     if (access.notify) await access.notify(reply, signal);
     else await notify?.(profile, reply, signal);
+    return serviceRateLimited;
   }
 
   function scan(signal?: AbortSignal, onError?: (diagnostic: string) => void) {
@@ -387,7 +389,10 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
         if (!current) continue;
         for (const profile of subscribers) {
           if (signal?.aborted || isExpired(current.expiry, now())) break;
-          try { await redeem(profile, game, current, recorded, signal); }
+          try { if (await redeem(profile, game, current, recorded, signal)) {
+            nextLookup.set(game,now()+expiryBackoff);
+            break;
+          } }
           catch (error) {
             if (!signal?.aborted) onError?.($t("lib.redeem-code-runner.text_adc4a5b606", { "name": redeemGames[game].name, "version": current.version, "value3": requestFailure(error) }));
           }

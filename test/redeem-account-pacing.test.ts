@@ -1,5 +1,12 @@
 import {test,expect} from 'bun:test';
-import {createRedeemAccountPacing} from '../lib/redeem-account-pacing.ts';
+import {createRedeemAccountPacing,createRedeemServiceCooldown} from '../lib/redeem-account-pacing.ts';
+test('automatic sources share a per-game HTTP 429 cooldown without delaying other games',()=>{
+ let now=100;const shared=createRedeemServiceCooldown(()=>now);
+ expect(shared.isCooling('sr')).toBe(false);
+ shared.observe('sr',{serviceRateLimited:true});expect(shared.isCooling('sr')).toBe(true);expect(shared.isCooling('gs')).toBe(false);
+ now+=30*60_000;expect(shared.isCooling('sr')).toBe(false);
+ shared.observe('sr',{});expect(shared.isCooling('sr')).toBe(false);
+});
 test('overlapping runners for the same account and post-renewal retry share actual submission intervals',async()=>{
  let clock=0;const writes:number[]=[];const p=createRedeemAccountPacing({now:()=>clock,wait:async ms=>{clock+=ms;}});
  const submit=async()=>{writes.push(clock);return clock;};await Promise.all([p.run('a',undefined,submit),p.run('a',undefined,submit),p.run('a',undefined,submit)]);expect(writes).toEqual([0,6000,12000]);

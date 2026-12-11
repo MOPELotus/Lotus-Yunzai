@@ -390,13 +390,13 @@ test('前瞻兑换逐码间隔六秒，冷却只原地重试同一码，成功�
   expect(pauses).toEqual([6000,6000,6000]);await runner.scan();expect(sent).toHaveLength(4);
  });
 });
-test('前瞻兑换冷却三次耗尽释放批次，有限退避后仍可重试', async () => {
+test('前瞻兑换冷却三次耗尽持久保留批次，有限退避后仍可重试', async () => {
  await fixture(async paths => {
   let now=stamp,cooling=true;const sent:string[]=[];
   const runner=createPreviewRedeemRunner({...paths,now:()=>now,wait:async(ms)=>{now+=ms;},lookup:async()=>({...activity,expiry:{ms:stamp+60*60_000}}),listProfiles:async()=>[profile],
    readRoles:async()=>({accountId:'201',roles:[role],selectedUid:role.uid,submit:async(code)=>{sent.push(code);return {status:cooling?'rate-limited':'succeeded'};}})});
   await runner.scan();await runner.scan();expect(sent).toEqual([codes[0]!,codes[0]!,codes[0]!]);
-  const saved=JSON.parse(await readFile(paths.journal,'utf8'));expect(saved[key('201',role.uid)]).toBeUndefined();
+  const saved=JSON.parse(await readFile(paths.journal,'utf8'));expect(saved[key('201',role.uid)]).toMatchObject({status:'retry-rate-limit'});
   now+=30*60_000;cooling=false;
   await runner.scan();expect(sent).toEqual([codes[0]!,codes[0]!,codes[0]!,...codes]);
  });
@@ -445,6 +445,22 @@ test('explicit login rejection resumes after relogin without replaying confirmed
  const pending=JSON.parse(await readFile(paths.journal,'utf8'))[key('260',role.uid)];expect(pending.status).toBe('retry-login');expect(pending.results[0].status).toBe('succeeded');
  loggedIn=true;now+=30*60_000;await createPreviewRedeemRunner(options).scan();expect(sent).toEqual([codes[0]!,codes[1]!,codes[1]!,codes[2]!]);
  const done=JSON.parse(await readFile(paths.journal,'utf8'))[key('260',role.uid)];expect(done.status).toBe('finished');expect(done.results.map((item:any)=>item.status)).toEqual(['succeeded','succeeded','succeeded']);
+ });
+});
+
+test('HTTP 429 defers the game without hammering the next account and preserves confirmed codes across restart',async()=>{
+ await fixture(async paths=>{
+  let now=stamp,limited=true;const sent:string[]=[];
+  const options={...paths,now:()=>now,wait:async(ms:number)=>{now+=ms;},lookup:async()=>({...activity,expiry:{ms:stamp+2*60*60_000}}),
+   listProfiles:async()=>[profile,{...profile,qq:'43'}],readRoles:async(p:PreviewProfile)=>({accountId:p.qq==='42'?'270':'271',roles:[role],selectedUid:role.uid,
+    submit:async(code:string)=>{sent.push(p.qq+':'+code);return limited&&code===codes[1]?{status:'rate-limited' as const,serviceRateLimited:true}:confirmed;}})};
+  await createPreviewRedeemRunner(options).scan();
+  expect(sent).toEqual(['42:'+codes[0],'42:'+codes[1]]);
+  const pending=JSON.parse(await readFile(paths.journal,'utf8'))[key('270',role.uid)];
+  expect(pending.status).toBe('retry-rate-limit');expect(pending.results[0].status).toBe('succeeded');
+  limited=false;now+=30*60_000;
+  await createPreviewRedeemRunner(options).scan();
+  expect(sent).toEqual(['42:'+codes[0],'42:'+codes[1],'42:'+codes[1],'42:'+codes[2],...codes.map(c=>'43:'+c)]);
  });
 });
 

@@ -1,4 +1,12 @@
 import {setTimeout as delay} from 'node:timers/promises';
+/** Automatic CN sources share a game cooldown after an explicit service HTTP 429. */
+export function createRedeemServiceCooldown(now:()=>number=Date.now){
+ const deadlines=new Map<string,number>();
+ return{
+  isCooling(game:string){return (deadlines.get(game)??0)>now();},
+  observe(game:string,result:{serviceRateLimited?:boolean}){if(result.serviceRateLimited)deadlines.set(game,now()+30*60_000);},
+ };
+}
 // One shared instance at the host boundary covers all CN redemption sessions,
 // including a session's post-renewal retry and overlapping scheduled runners.
 export function createRedeemAccountPacing(options:{now?:()=>number;wait?:(ms:number,signal?:AbortSignal)=>Promise<void>}={}){

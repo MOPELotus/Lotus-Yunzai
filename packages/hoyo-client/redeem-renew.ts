@@ -35,7 +35,7 @@ export function createCnRedeemSession(initial: ProfileAccountContext, game: CnRe
   return {
     get current() { return current; },
     verify: () => options.verify(current),
-    async submit(code: string, role: Role, signal?: AbortSignal): Promise<{ status: PreviewRedeemStatus; retryAfterLogin?: boolean }> {
+    async submit(code: string, role: Role, signal?: AbortSignal): Promise<{ status: PreviewRedeemStatus; retryAfterLogin?: boolean; serviceRateLimited?: boolean }> {
       signal?.throwIfAborted();
       let refused = false;
       const diagnostic: RedeemDiagnosticHandler = entry => {

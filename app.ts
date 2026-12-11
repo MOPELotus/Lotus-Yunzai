@@ -102,7 +102,7 @@ import { createPreviewRedeemRunner } from "./lib/redeem-code-runner.ts";
 import { createPlanetAutoRedeemRunner } from "./plugins/planet/auto-redeem.ts";
 import { createInternationalRedeemRunner } from "./lib/international-redeem-runner.ts";
 import { createCnAvailableRedeemRunner } from './lib/cn-available-redeem-runner.ts';
-import { createRedeemAccountPacing } from './lib/redeem-account-pacing.ts';
+import { createRedeemAccountPacing, createRedeemServiceCooldown } from './lib/redeem-account-pacing.ts';
 import { createCnAvailableCodeService } from './packages/hoyo-client/cn-available-codes.ts';
 import { readMilkySettings } from "./lib/adapters/milky-config.ts";
 import { createMilkyGroupReviews } from "./lib/adapters/milky-group-reviews.ts";
@@ -3302,7 +3302,9 @@ if (import.meta.main) {
     } else {
       const previewClient = createProfileHoyoClient(checkinProfiles, hoyoTransport);
       const cnRedeemPacing = createRedeemAccountPacing();
+      const cnRedeemCooldown = createRedeemServiceCooldown();
       const readCnRedeemRoles = async ({ qq, profileId }: import("./lib/redeem-code-runner.ts").PreviewProfile, game: import("@lotus-yunzai/account").Game, signal?: AbortSignal) => {
+          if (cnRedeemCooldown.isCooling(game)) return;
           const initial = await checkinProfiles.previewRedeemAccount(qq, profileId, game);
           if (!initial || !previewRedeemIdentity(initial)) return;
           const result = await previewClient.fetchBoundRoles(initial, game, signal);
@@ -3341,7 +3343,12 @@ if (import.meta.main) {
           const checkBinding = () => session.verify().then(() => true, () => false);
           return {
             accountId, roles: result.roles, selectedUid: account.selectedUid,
-            submit: session.submit,
+            submit: async (...args: Parameters<typeof session.submit>) => {
+              if (cnRedeemCooldown.isCooling(game)) return {status:"rate-limited" as const,serviceRateLimited:true};
+              const result=await session.submit(...args);
+              cnRedeemCooldown.observe(game,result);
+              return result;
+            },
             async notify(reply: string, active?: AbortSignal) {
               const settings = await checkinProfiles.previewRedeemSettings(qq, profileId);
               if (settings.revision !== session.current.revision) return;

@@ -93,7 +93,7 @@ test("classifies verified API outcomes and never retries uncertain responses", a
     [() => Response.json({ retcode: -2003 }), "invalid"],
     [() => Response.json({ retcode: -2016, message: "兑换冷却中，请5秒后再试" }), "rate-limited"],
     ...[-1071, -1033, -1035].map(retcode => [() => Response.json({ retcode }), "blocked"] as const),
-    ...[401, 403, 429].map(status => [() => new Response("blocked", { status }), "blocked"] as const),
+    ...[401, 403].map(status => [() => new Response("blocked", { status }), "blocked"] as const),
     [() => Response.json({ retcode: -999, message: "未使用" }), "unknown"],
     [() => Response.json({ message: "已经使用" }), "unknown"],
     [() => Response.json({ retcode: "0" }), "unknown"],

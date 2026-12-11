@@ -4,6 +4,11 @@ import {createCnRedeemSession} from '../packages/hoyo-client/redeem-renew.ts';
 import {submitPreviewCode} from '../packages/hoyo-client/redeem-submit.ts';
 const profile=(token:string,revision:string,aid='123'):ProfileAccountContext=>({qq:'42',profileId:1,revision,account:{cookie:`account_id=${aid}; cookie_token=${token}`,ltuid:aid,stuid:aid,stoken:'fixture-stoken',stokenCookie:`stuid=${aid}; stoken=fixture-stoken`,mid:'',ltoken:''},device:{id:'device',fp:'',raw:{},name:'',model:'',androidVersion:''}});
 const role={uid:'100000042',region:'cn_gf01'};
+test('HTTP 429 stays retryable without credential renewal',async()=>{
+ let writes=0,renewals=0;const session=createCnRedeemSession(profile('old','old'),'gs',async()=>{writes++;return new Response('Too Many Requests',{status:429});},{verify:async()=>{},renew:async()=>{renewals++;throw Error('must not renew');}});
+ expect(await session.submit('CODE',role)).toEqual({status:'rate-limited',serviceRateLimited:true});
+ expect(writes).toBe(1);expect(renewals).toBe(0);
+});
 test('explicit CookieToken login rejection renews once and retries only after verified revision and unchanged identity',async()=>{
  const old=profile('expired','old'),fresh=profile('fresh','new');let current=old,refreshes=0;const cookies:string[]=[],events:number[]=[];
  const session=createCnRedeemSession(old,'gs',async(_url,init)=>{cookies.push(new Headers(init.headers).get('Cookie')!);return Response.json({retcode:cookies.length===1?-1071:0});},{wait:async()=>{},verify:async(p)=>{expect(p.revision).toBe(current.revision);},renew:async(p,target)=>{expect(p).toBe(old);expect(target).toEqual(role);refreshes++;current=fresh;return fresh;},onDiagnostic:d=>{if(d.retcode)events.push(d.retcode);}});
