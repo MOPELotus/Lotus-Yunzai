@@ -4,6 +4,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyBuiltinResources } from "../lib/builtin-resource-validation.ts";
 
+test("actual Git autocrlf WebP checkout restores exact binary bytes",async()=>{
+  const original=Buffer.from(await Bun.file(new URL("../resources/builtin/games/miao/meta-gs/weapon/catalyst/图莱杜拉的回忆/awaken.webp",import.meta.url)).arrayBuffer());
+  const path=await mkdtemp(join(tmpdir(),"lotus-git-webp-"));
+  const entry={path:"resources/builtin/awaken.webp",bytes:original.length,sha256:new Bun.CryptoHasher("sha256").update(original).digest("hex")};
+  const git=async(args:string[])=>{const child=Bun.spawn(["git",...args],{cwd:path,stdout:"ignore",stderr:"ignore"});expect(await child.exited).toBe(0);};
+  try {
+    await mkdir(join(path,"resources/builtin"),{recursive:true});
+    await writeFile(join(path,entry.path),original);
+    await git(["init","-q"]);
+    await git(["-c","core.autocrlf=false","add",entry.path]);
+    await git(["-c","core.autocrlf=true","-c","core.attributesFile=/dev/null","checkout-index","--all","--force","--prefix=checkout/"]);
+    await writeFile(join(path,entry.path),await readFile(join(path,"checkout",entry.path)));
+    expect((await readFile(join(path,entry.path))).length).toBeGreaterThan(original.length);
+    await writeFile(join(path,"resources/builtin/manifest.json"),JSON.stringify({format:1,files:[entry]}));
+    expect(await verifyBuiltinResources(Bun.pathToFileURL(path+"/"),undefined,undefined,{restoreCheckoutLineEndings:true})).toEqual({checked:1,bytes:original.length});
+    expect(await readFile(join(path,entry.path))).toEqual(original);
+  }finally{await rm(path,{recursive:true,force:true});}
+});
+
 test("Windows CRLF checkout repair requires the original exact size and digest", async () => {
   const path = await mkdtemp(join(tmpdir(), "lotus-builtin-crlf-"));
   const root = Bun.pathToFileURL(path + "/");
@@ -30,10 +49,12 @@ test("Windows CRLF checkout repair requires the original exact size and digest",
     await writeFile(file, changed);
     await expect(verifyBuiltinResources(root,undefined,undefined,{restoreCheckoutLineEndings:true})).rejects.toThrow();
     expect(await readFile(file,"utf8")).toBe(changed);
-    // Binary resources remain strict even if replacing CRLF would reproduce their digest.
+    // Git can also classify compressed images as text; restoration still needs exact bytes.
     entry.path="resources/builtin/image.png";
     await writeFile(join(path,"resources/builtin/manifest.json"),JSON.stringify({format:1,files:[entry]}));
     await writeFile(join(path,entry.path),crlf);
+    expect(await verifyBuiltinResources(root,undefined,undefined,{restoreCheckoutLineEndings:true})).toEqual({checked:1,bytes:entry.bytes});
+    await writeFile(join(path,entry.path),changed);
     await expect(verifyBuiltinResources(root,undefined,undefined,{restoreCheckoutLineEndings:true})).rejects.toThrow();
   } finally {await rm(path,{recursive:true,force:true});}
 });

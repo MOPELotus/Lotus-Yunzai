@@ -28,12 +28,18 @@ export async function verifyBuiltinResources(root: URL, signal?: AbortSignal, on
     }
     // A Windows Git checkout can expand LF to CRLF, including files in submodules.
     // Restore only proven byte-for-byte checkout transformations; never accept a different hash.
-    if (options.restoreCheckoutLineEndings && stat.size > entry.bytes && stat.size <= entry.bytes * 2 && stat.size <= 64 * 1024 * 1024 &&
-        /(?:\.(?:txt|json|html?|css|less|scss|sass|[cm]?js|ts|svg|xml|ya?ml|md|csv)|(?:^|\/)(?:LICENSE|COPYING))$/iu.test(entry.path)) {
+    if (options.restoreCheckoutLineEndings && stat.size > entry.bytes && stat.size <= entry.bytes * 2 && stat.size <= 64 * 1024 * 1024) {
       const current = await readFile(file);
-      const decoded = current.toString("utf8");
-      if (!decoded.includes("\0") && Buffer.from(decoded).equals(current) && decoded.includes("\r\n")) {
-        const restored = Buffer.from(decoded.replaceAll("\r\n", "\n"));
+      // Git can misclassify compressed WebP as text. Operate on bytes, never UTF-8:
+      // binary restoration is allowed only when it reproduces the exact manifest digest.
+      if (current.includes(Buffer.from([13,10]))) {
+        const buffer = Buffer.allocUnsafe(current.length);
+        let length = 0;
+        for (let i = 0; i < current.length; i++) {
+          if (current[i] === 13 && current[i+1] === 10) continue;
+          buffer[length++] = current[i]!;
+        }
+        const restored = buffer.subarray(0,length);
         if (restored.length === entry.bytes && createHash("sha256").update(restored).digest("hex") === entry.sha256) {
           signal?.throwIfAborted();
           await writeFile(file, restored);
