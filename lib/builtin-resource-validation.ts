@@ -29,7 +29,7 @@ export async function verifyBuiltinResources(root: URL, signal?: AbortSignal, on
     // A Windows Git checkout can expand LF to CRLF, including files in submodules.
     // Restore only proven byte-for-byte checkout transformations; never accept a different hash.
     if (options.restoreCheckoutLineEndings && stat.size > entry.bytes && stat.size <= entry.bytes * 2 && stat.size <= 64 * 1024 * 1024 &&
-        /(?:\.(?:txt|json|html?|css|[cm]?js|ts|svg|xml|ya?ml|md|csv)|(?:^|\/)(?:LICENSE|COPYING))$/iu.test(entry.path)) {
+        /(?:\.(?:txt|json|html?|css|less|scss|sass|[cm]?js|ts|svg|xml|ya?ml|md|csv)|(?:^|\/)(?:LICENSE|COPYING))$/iu.test(entry.path)) {
       const current = await readFile(file);
       const decoded = current.toString("utf8");
       if (!decoded.includes("\0") && Buffer.from(decoded).equals(current) && decoded.includes("\r\n")) {

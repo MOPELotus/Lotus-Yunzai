@@ -19,6 +19,13 @@ test("Windows CRLF checkout repair requires the original exact size and digest",
     expect(await readFile(file,"utf8")).toBe(crlf);
     expect(await verifyBuiltinResources(root,undefined,undefined,{restoreCheckoutLineEndings:true})).toEqual({checked:1,bytes:entry.bytes});
     expect(await readFile(file,"utf8")).toBe(content);
+    for (const extension of ["less","scss","js","html","css","json","svg","yaml","ts","md"]) {
+      const textEntry={...entry,path:`resources/builtin/template.${extension}`};
+      await writeFile(join(path,"resources/builtin/manifest.json"),JSON.stringify({format:1,files:[textEntry]}));
+      await writeFile(join(path,textEntry.path),crlf);
+      expect(await verifyBuiltinResources(root,undefined,undefined,{restoreCheckoutLineEndings:true})).toEqual({checked:1,bytes:entry.bytes});
+    }
+    await writeFile(join(path,"resources/builtin/manifest.json"),JSON.stringify({format:1,files:[entry]}));
     const changed = crlf.replace("license","changed");
     await writeFile(file, changed);
     await expect(verifyBuiltinResources(root,undefined,undefined,{restoreCheckoutLineEndings:true})).rejects.toThrow();
