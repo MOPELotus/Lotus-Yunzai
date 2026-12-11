@@ -1,4 +1,5 @@
-import { recordOptionalAdapterSelection } from "../lib/update-optional-adapters.ts";
+import { recordOptionalAdapterSelection, selectedOptionalAdapters } from "../lib/update-optional-adapters.ts";
+import { chooseOptionalAdapters } from "../lib/optional-adapter-selection.ts";
 import { optionalAdapterArguments, optionalAdapterInstallPlan } from "../lib/optional-adapter-install.ts";
 import { configureOutboundProxy } from "../packages/http/outbound-proxy.ts";
 import { readLocalConfig } from "../lib/config.ts";
@@ -20,7 +21,7 @@ if (Bun.version !== requiredVersion) {
   process.exit(1);
 }
 
-const { selected: selectedAdapters, remaining: args } = optionalAdapterArguments(Bun.argv.slice(2));
+const { selected: explicitAdapters, remaining: args } = optionalAdapterArguments(Bun.argv.slice(2));
 const buildOnly = args.includes("--build-only");
 const channels = args.filter(arg => arg !== "--verify-v3-renderer" && arg !== "--build-only");
 if (channels.length > 1 || (channels[0] !== undefined && channels[0] !== "latest" && channels[0] !== "live") ||
@@ -31,6 +32,9 @@ if (channels.length > 1 || (channels[0] !== undefined && channels[0] !== "latest
 const channel = channels[0];
 
 const root = new URL("..", import.meta.url);
+const selectedAdapters = buildOnly ? explicitAdapters : await chooseOptionalAdapters({
+  explicit: explicitAdapters, previous: await selectedOptionalAdapters(fileURLToPath(root)), interactive: Boolean(process.stdin.isTTY),
+});
 configureOutboundProxy((await readLocalConfig(root, "bot")).proxyAddress);
 const options = { cwd: fileURLToPath(root), stdout: "inherit", stderr: "inherit" } as const;
 const initializationRun = buildOnly ? undefined : await beginInitialization(root);

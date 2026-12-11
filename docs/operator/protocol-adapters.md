@@ -4,7 +4,7 @@ QQBot 和 ICQQ 位于 `adapters/qqbot`、`adapters/icqq`，由独立子仓维护
 
 ## 初始化与迁移
 
-在主仓执行：
+在主仓直接执行 `bun run init`，交互终端会询问是否选装 QQBot、ICQQ 或两者；选择后自动安装对应依赖，不自动启用或登录账号。回车保留既有选装结果，首次默认仅使用内置协议。非交互执行不弹出问题，使用参数明确选装：
 
 ```bash
 bun run init --adapter=qqbot

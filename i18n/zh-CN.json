@@ -1173,6 +1173,7 @@
     }
   },
   "messages": {
+    "optional-adapter.selection": "\n可选协议依赖：0 保持现状（首次仅内置 OneBot/Milky），1 QQBot/QQ频道，2 ICQQ，3 两者都装。\nICQQ 需要已配置私有包访问权限；这里只安装依赖，不登录账号。\n请选择 [0]：",
     "optional-protocol.identity": "协议：{adapter}\n实例：{instance}\n应用：{account}\n场景：{scene}\n本人身份：{actor}\n当前会话：{conversation}\n所属频道：{parent}",
     "qqbot-profile.game-gs": "原神",
     "qqbot-profile.game-sr": "崩坏：星穹铁道",
