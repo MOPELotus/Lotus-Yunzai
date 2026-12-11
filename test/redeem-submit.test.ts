@@ -14,10 +14,10 @@ function profile(cookie: string = legacy, extra: Partial<ProfileAccountContext["
   };
 }
 
-test("submits the fixed legacy endpoint, region and query for each China-server game", async () => {
+test("submits the current fixed endpoint, region and query for each China-server game", async () => {
   for (const [game, host, biz, region] of [
     ["gs", "hk4e-api.mihoyo.com", "hk4e_cn", "cn_qd01"],
-    ["sr", "public-operation-hkrpg.mihoyo.com", "hkrpg_cn", "prod_gf_cn"],
+    ["sr", "hkrpg-api.mihoyo.com", "hkrpg_cn", "prod_gf_cn"],
     ["zzz", "public-operation-nap.mihoyo.com", "nap_cn", "prod_qd_cn"],
     ["planet", "hyg-sdk-s.mihoyo.com", "hyg_cn", "prod_gf_cn"],
   ] as const) {

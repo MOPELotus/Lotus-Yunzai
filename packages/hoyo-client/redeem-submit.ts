@@ -16,7 +16,7 @@ export type CnRedeemGame = Game | "planet";
 
 const games = {
   gs: { host: "hk4e-api.mihoyo.com", biz: "hk4e_cn", regions: ["cn_gf01", "cn_qd01"] },
-  sr: { host: "public-operation-hkrpg.mihoyo.com", biz: "hkrpg_cn", regions: ["prod_gf_cn", "prod_qd_cn"] },
+  sr: { host: "hkrpg-api.mihoyo.com", biz: "hkrpg_cn", regions: ["prod_gf_cn", "prod_qd_cn"] },
   zzz: { host: "public-operation-nap.mihoyo.com", biz: "nap_cn", regions: ["prod_gf_cn", "prod_qd_cn"] },
   planet: { host: "hyg-sdk-s.mihoyo.com", biz: "hyg_cn", regions: ["prod_gf_cn"] },
 } satisfies Record<CnRedeemGame, { host: string; biz: string; regions: readonly string[] }>;

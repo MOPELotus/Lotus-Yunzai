@@ -1,0 +1,17 @@
+{
+  "scope": "cn-redeem-protocol-endpoints",
+  "status": "independent-implementation-reference-only",
+  "reference": {
+    "repository": "https://github.com/kissnavel/genshin",
+    "commit": "16da30b76e3ae43f3c3620eee43c3a77d6e8d1c8",
+    "path": "model/mys/apiTool.js",
+    "license": null,
+    "adoptedSourceCode": false
+  },
+  "adoptedProtocol": {
+    "game": "hkrpg_cn",
+    "method": "GET",
+    "endpoint": "https://hkrpg-api.mihoyo.com/common/apicdkey/api/webExchangeCdkey"
+  },
+  "note": "参考固定提交中的国服星铁公开兑换端点，采用本项目独立 TypeScript 实现，未复制上游源码；参考仓库未声明许可证。参数、CookieToken 认证、结果去重及限流退避保持原有实现，国际服协议不变。"
+}
