@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | ICQQ | `@icqqjs/icqq@1.13.8`，见 `adapters/icqq/SOURCES.md` | 通过获授权安装的内部 SDK 使用当前会话及网页票据；不公开分发 SDK、账号数据或凭据。 |
 | QQBot / ICQQ 协议兼容 | TRSS 固定来源与采用边界见 `adapters/qqbot/SOURCES.md`、`adapters/icqq/SOURCES.md` | 宿主接入子仓的消息转换、SDK 扩展及事件；不复制游戏业务，不将模拟验证写为真实账号验收。 |
+| OneBot 接入安全边界 | [TRSS `d5b6827d953e6ece3c6dfb03fc2ab2b329b31b82`](https://github.com/TimeRainStarSky/Yunzai/commit/d5b6827d953e6ece3c6dfb03fc2ab2b329b31b82)，GPL-3.0 | 仅参考无认证握手收窄至回环地址的安全策略，宿主独立实现；局域网连接使用已配置令牌，HTTP 公开路由仍独立鉴权。未复制上游实现代码。 |
 | SILK 语音编码 | [silk-wasm](https://github.com/idranme/silk-wasm)，`3.7.1`，MIT | QQBot 使用本机 FFmpeg 输出的 PCM 编码为 SILK；不包含私有 ICQQ SDK。 |
 | NapCatQQ | [9335843246e3b7a17944861f3ac8731a259732c2](https://github.com/NapNeko/NapCatQQ/tree/9335843246e3b7a17944861f3ac8731a259732c2/packages/napcat-core) | 仅参考 QQ 空间的 HTTP 路由、参数及响应事实；宿主独立实现，没有复制或改编其实现代码。源项目采用 Limited Redistribution License for NapCat，本项目不将其视为可自由复用的代码来源。 |
 | SnowLuma | [6f6ce1144b](https://git.fragrance.moe/Momoko-Ayase/SnowLuma/commit/6f6ce1144b) | 仅参考图片群公告的上传与提交协议事实。 |

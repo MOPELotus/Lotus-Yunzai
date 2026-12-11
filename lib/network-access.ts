@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 
-/** Only loopback, RFC1918, link-local and IPv6 ULA are trusted without a token. */
+/** Classifies private network addresses; this does not grant protocol authentication. */
 export function isInternalAddress(address: string | undefined): boolean {
   const value = address?.split("%", 1)[0]?.toLowerCase();
   if (!value) return false;
@@ -25,9 +25,19 @@ export function isDirectInternalRequest(request: Request, peer: string | undefin
   // Forwarded headers never grant LAN trust. A reverse-proxied connection requires authentication.
   return isInternalAddress(peer) && !["forwarded", "x-forwarded-for", "x-real-ip"].some(name => request.headers.has(name));
 }
+export function isLoopbackAddress(address: string | undefined): boolean {
+  const value = address?.split("%", 1)[0]?.toLowerCase();
+  if (!value) return false;
+  if (isIP(value) === 4) return value.split(".")[0] === "127";
+  if (isIP(value) !== 6) return false;
+  const normalized = new URL(`http://[${value}]/`).hostname.slice(1, -1);
+  if (normalized === "::1") return true;
+  const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/u.exec(normalized);
+  return Boolean(mapped && (parseInt(mapped[1]!, 16) & 0xff00) === 0x7f00);
+}
 export function authorizedProtocolRequest(request: Request, required: Headers, peer: string | undefined): boolean {
   const configured = [...required.keys()];
-  if (isDirectInternalRequest(request, peer) && !configured.some(key => request.headers.has(key))) return true;
+  if (isLoopbackAddress(peer) && isDirectInternalRequest(request, peer) && !configured.some(key => request.headers.has(key))) return true;
   return configured.length > 0 && configured.every(key => request.headers.get(key) === required.get(key));
 }
 export function listenerOrigins(hostname: string, port: number | undefined, protocol: "http" | "https" | "ws" | "wss"): string[] {
