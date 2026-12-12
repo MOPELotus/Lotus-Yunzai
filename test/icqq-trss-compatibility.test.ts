@@ -30,6 +30,7 @@ test('runtime ordinary replies honor Markdown mode and native extension/events d
  const done=runIcqqNativeInstance({account:'1',instance:'test',factory:async()=>lease} as any,async event=>{
   if(event.post_type==='message')try{expect(await event.reply('ordinary reply')).toBe(true);}catch(error){failures.push(error);}finally{handled=true;}
  },{signal:lifecycle.signal,groups:new OneBotGroups(),isMaster:()=>false,masterIds:()=>[],messageIdDirectory:directory,prewarmGroupMembers:false,
+  importNativeModule:async()=>({Converter:class {text(){} markdown(){}}}),
   markdown:{mode:'mix'},onNativeExtension:context=>{bot=context.bot;return()=>{disposed=true;};},onNativeEvent:context=>{events.push(context);}});
  const wait=async(check:()=>boolean)=>{for(let i=0;i<100&&!check();i++)await Bun.sleep(5);expect(check()).toBe(true);};
  try{await wait(()=>listeners.has('sync')&&!!receive);expect(bot.uin).toBe(1);listeners.get('sync')!({foo:'bar',self_id:999});expect(events[0].data).toEqual({foo:'bar',self_id:1});

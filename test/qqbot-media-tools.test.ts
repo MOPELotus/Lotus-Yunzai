@@ -5,7 +5,7 @@ import { decode } from "silk-wasm";
 import { renderPngWithoutFooter } from "@lotus-yunzai/skia";
 
 const signal = new AbortController().signal;
-test("QQBot converts local WAV to decodable SILK and preserves existing voice", async () => {
+test.skipIf(!Bun.which("ffmpeg"))("QQBot converts local WAV to decodable SILK and preserves existing voice (requires FFmpeg)", async () => {
   const samples = 2400, wav = Buffer.alloc(44 + samples * 2);
   wav.write("RIFF"); wav.writeUInt32LE(wav.length - 8, 4); wav.write("WAVEfmt ", 8);
   wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);

@@ -129,3 +129,17 @@ bun test --isolate --timeout 90000 test/host-zzz-inventory.test.ts test/host-sta
 
 - 子模块更新顺序：`plugins/*` 为独立 Git 子模块。修改插件代码时，应先在对应子模块仓库内完成测试验证并提交，再回到主仓库更新子模块指针并提交。
 - 本地数据隔离：运行期产生的用户数据、账号档案及本地配置保留在本地工作目录，不要提交到 Git 仓库。
+
+
+## 协议分组测试（`test:protocols`）
+
+使用以下命令按环境条件分组运行协议与适配层测试：
+
+```bash
+bun run test:protocols -- <unit|media|icqq-sdk|gpu>
+```
+
+- `unit`：仅运行核心单元测试（`test/qqbot-profiles.test.ts`、`test/qqbot-profile-links.test.ts`、`test/qqbot-profile-lifecycle.test.ts`、`test/icqq-trss-compatibility.test.ts`）。
+- `media`：仅运行音频 WAV 相关用例。需要 `PATH` 中存在 `ffmpeg` 且工作区具备 `silk-wasm`；选择该分组时若缺少依赖会在预检阶段直接失败（单独运行测试且缺少 `ffmpeg` 时，对应标注 `requires FFmpeg` 的用例会显式跳过）。
+- `icqq-sdk`：需要具备权限并在 `adapters/icqq` 安装私有包 `@icqqjs/icqq@1.13.8`。运行原有真实 Converter 离线测试 `test/icqq-native-rich.test.ts` 与 `adapters/icqq/src/native-extension.test.ts`，不涉及真实账号登录。
+- `gpu`：选择已有 QQBot 物理 GPU 用例并设置 `LOTUS_QQBOT_GPU_TEST=1`。必须在具备本机物理 GPU 与驱动的环境中运行，不支持软件回退；生成图像需另行查看，用例跳过不代表通过验收。

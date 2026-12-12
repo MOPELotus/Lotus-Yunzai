@@ -1,4 +1,4 @@
-import type { IcqqMarkdownOptions } from "../../adapters/icqq/src/native-extension.ts";
+import type { IcqqMarkdownOptions, IcqqNativeExtensionOptions } from "../../adapters/icqq/src/native-extension.ts";
 import type { IcqqWebOptions } from "./icqq-web-session.ts";
 import type { IcqqFileTransferOptions } from "./icqq-file-transfer.ts";
 import { createIcqqMessageIdAllocator } from "./icqq-native-message-ids.ts";
@@ -15,6 +15,7 @@ export interface IcqqNativeRuntimeOptions extends Omit<LocalOptions, "execute"> 
   readonly fileOptions?: IcqqFileTransferOptions;
   readonly webOptions?: IcqqWebOptions;
   readonly markdown?: IcqqMarkdownOptions;
+  readonly importNativeModule?: IcqqNativeExtensionOptions["importModule"];
   /** Trusted in-process SDK compatibility; never exposed through OneBot JSON or a public server. */
   readonly onNativeExtension?: (context: {account:number;instance:string;bot:Record<string,any>;signal:AbortSignal}) => void | (()=>void) | Promise<void | (()=>void)>;
   readonly onNativeEvent?: (context: {account:number;instance:string;event:"internal.input"|"sync";data:unknown;signal:AbortSignal}) => void | Promise<void>;
@@ -50,7 +51,7 @@ export async function runIcqqNativeInstance(config: ConfiguredIcqqInstance,
       let extension: Record<string,any> | undefined;
       if(options.onNativeExtension || options.markdown?.mode || options.markdown?.button){
         const {createIcqqNativeExtension}=await import('../../adapters/icqq/src/native-extension.ts');
-        extension=await createIcqqNativeExtension(account,sdk as unknown as Record<string,any>,{signal:active,online:()=>lease.client.isOnline(),markdown:options.markdown});
+        extension=await createIcqqNativeExtension(account,sdk as unknown as Record<string,any>,{signal:active,online:()=>lease.client.isOnline(),markdown:options.markdown,importModule:options.importNativeModule});
       }
       // The same native target wrappers serve ordinary normalized replies and trusted extensions.
       const native = (extension ?? sdk) as IcqqNativeBridgeClient;

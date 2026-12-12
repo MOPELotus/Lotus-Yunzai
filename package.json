@@ -35,6 +35,7 @@
     "typecheck": "tsc --noEmit && bun run --filter @lotus-yunzai/panel typecheck",
     "i18n:check": "bun scripts/i18n/check.ts",
     "test": "bun test --isolate --timeout 15000 ./test ./plugins ./packages ./scripts ./panel",
+    "test:protocols": "bun --no-env-file scripts/test-optional-protocols.ts",
     "icqq:login": "bun --no-env-file scripts/icqq-login.ts"
   },
   "devDependencies": {
