@@ -1,5 +1,5 @@
 import {expect,test} from "bun:test";
-import {mkdtemp,readdir,rm,symlink,mkdir,readFile} from "node:fs/promises";
+import {mkdtemp,readdir,rm,symlink,mkdir,readFile,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {createQqBotProfileCommands,qqBotProfilePrincipal} from "../lib/adapters/qqbot-profiles.ts";
@@ -115,5 +115,30 @@ test("default QR cancellation recalls image and does not poll or save credential
  try{
   await h(message(),"#登录",c.signal,send);expect(calls).toBe(1);expect(recalled).toEqual(["qr"]);
   expect(await readdir(join(root,"profiles",qqBotProfilePrincipal(message())))).toEqual([]);
+ }finally{await h.close();await rm(root,{recursive:true,force:true});}
+});
+
+
+test("repeated early initialization failures recover on the same instance under concurrent retry",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"qqbot-init-retry-")),path=join(root,"profiles"),outside=join(root,"outside");
+ let logins=0;const h=createQqBotProfileCommands({directory:path,login:async()=>{logins++;return result;}});
+ const send=async()=>({status:"accepted" as const});const signal=new AbortController().signal;
+ try{
+  await mkdir(outside);await symlink(outside,path);
+  for(let i=0;i<3;i++)await Promise.all([h(message("first"),"#登录",signal,send),h(message("second"),"#登录",signal,send)]);
+  expect(logins).toBe(0);await rm(path);
+  await Promise.all([h(message("first"),"#登录",signal,send),h(message("second"),"#登录",signal,send)]);
+  expect(logins).toBe(2);
+ }finally{await h.close();await rm(root,{recursive:true,force:true});}
+});
+
+test("corrupt revocation journals remain blocked after the file is removed",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"qqbot-init-corrupt-")),path=join(root,"profiles"),journal=join(path,".revocations");
+ let logins=0;const h=createQqBotProfileCommands({directory:path,login:async()=>{logins++;return result;}});
+ const send=async()=>({status:"accepted" as const}),signal=new AbortController().signal;
+ try{
+  await mkdir(journal,{recursive:true,mode:0o700});const file=join(journal,"0".repeat(64)+".json");await writeFile(file,"{",{mode:0o600});
+  await h(message(),"#登录",signal,send);expect(logins).toBe(0);await rm(file);
+  await Promise.all([h(message(),"#登录",signal,send),h(message("second"),"#登录",signal,send)]);expect(logins).toBe(0);
  }finally{await h.close();await rm(root,{recursive:true,force:true});}
 });

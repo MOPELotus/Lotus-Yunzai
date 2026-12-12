@@ -158,8 +158,9 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
   };
   const revocationKey=(target:Revocation)=>createHash("sha256").update(JSON.stringify(target)).digest("hex");
   async function recoverRevocations(){
-    if(!recovery){recovery=(async()=>{
+    if(!recovery){const pending=(async()=>{
       const directory=await prepareProfileRoot(join(options.directory,".revocations"));
+      try{
       const filenames=await readdir(directory);if(filenames.length>1024)throw Error("qqbot-lifecycle-journal-limit");
       for(const filename of filenames){
         if(!/^[a-f0-9]{64}\.json$/u.test(filename))continue;
@@ -169,7 +170,8 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
         if(!target.conversation&&!lifecycleText(target.guildId)||target.channelId!==undefined&&!lifecycleText(target.channelId)||revocationKey(target)+".json"!==filename)throw Error("qqbot-lifecycle-journal");
         pendingRevocations.set(filename.slice(0,-5),target);
       }
-    })().catch(error=>{lifecycleBroken=true;throw error;});}
+      }catch(error){lifecycleBroken=true;throw error;}
+    })();recovery=pending;void pending.catch(()=>{if(!lifecycleBroken&&recovery===pending)recovery=undefined;});}
     await recovery;
     for(const target of [...pendingRevocations.values()])if(!persistingRevocations.has(revocationKey(target)))await persistRevocation(target).catch(()=>{});
   }
