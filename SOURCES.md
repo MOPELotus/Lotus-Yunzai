@@ -13,3 +13,8 @@
 | undici 问题讨论 | [nodejs/undici#3624](https://github.com/nodejs/undici/issues/3624) | 参考上传接口对 multipart 结束边界的兼容要求。 |
 
 QQ 空间与图片公告已通过独立桥接层的模拟测试；尚未进行真实账号发布、删除或登录验收。平台接口变化仍需按真实返回核对。
+
+## 绝区零面板资料与图鉴状态
+
+- 绝区零内置资源采用 [ZZZure/ZZZ-Plugin](https://github.com/ZZZure/ZZZ-Plugin/tree/a0adceb2f3b4ca988c469086c10af6a4d6064a8c) 的代理人、音擎、驱动盘和邦布映射，含 3.5 Beta 资料。兼容模板缺少全名时显示短名，字体路径指向本仓已有资源。逐文件来源见 [内置资源清单](resources/builtin/games/SOURCES.json)。上游代码采用 AGPL-3.0，游戏素材版权归原权利方。
+- 图鉴状态参考 [AxiuCN/Atlas-Plugin](https://github.com/AxiuCN/Atlas-Plugin/commit/e2bda7853aaf29d01d47abe8cf109e103592b672)（GPL-3.0）的权限设计，由[图鉴模块](plugins/atlas/SOURCES.md)独立实现。

@@ -52468,8 +52468,8 @@
     },
     {
       "path": "resources/builtin/games/SOURCES.json",
-      "bytes": 1685829,
-      "sha256": "e41c75dcc07a733ff1162e0b46dd16e11d8d5b6068d0341c7fd978a457c49595"
+      "bytes": 1686412,
+      "sha256": "c812ea9967d8d977bb6cdd5a7d3182ae0961d7737cf0d08cc613fa67f3179624"
     },
     {
       "path": "resources/builtin/games/flower-fonts/font/HYWH-65W.ttf",
@@ -96493,13 +96493,13 @@
     },
     {
       "path": "resources/builtin/games/zzz/common/style/index.css",
-      "bytes": 10301,
-      "sha256": "4a87638b6d235d42d5963aef8e36ce7c69d5dfb08ae4592ac56d011952bb87fa"
+      "bytes": 10298,
+      "sha256": "eeafcd24e80aacaa6af54215381dabd8d06053b9d73d6adefdc111b99eecee7d"
     },
     {
       "path": "resources/builtin/games/zzz/common/style/index.scss",
-      "bytes": 9084,
-      "sha256": "050205c50b7142de72f79785af415bfdf53c0b4e24387a63171556621b43b577"
+      "bytes": 9081,
+      "sha256": "d28f2b01e4468011695bd771886bde19273fdd63bf0659f95480acc3f6f3aeee"
     },
     {
       "path": "resources/builtin/games/zzz/deadly/images/BgFrame01.png",
@@ -97833,8 +97833,8 @@
     },
     {
       "path": "resources/builtin/games/zzz/map/BangbooId2Data.json",
-      "bytes": 15411,
-      "sha256": "8006bd489b82a7083fe3a1b38263b73763bcce02536bb27db0646de14aec5579"
+      "bytes": 16617,
+      "sha256": "8c4d565ff480e2467ae101de7977708ecc049b5d829e166dccc4a3a33a5f7158"
     },
     {
       "path": "resources/builtin/games/zzz/map/ElementData.json",
@@ -97858,8 +97858,8 @@
     },
     {
       "path": "resources/builtin/games/zzz/map/PartnerId2Data.json",
-      "bytes": 301103,
-      "sha256": "023a5872e0f9bf83e2ff24c3f629fa8e0de0d64883ec5c34f0d7def54dbd21e2"
+      "bytes": 305409,
+      "sha256": "d27d93c483f8eaf683838008453e2e751fa2165354006444f210d62c9562b112"
     },
     {
       "path": "resources/builtin/games/zzz/map/Property2Name.json",
@@ -97868,13 +97868,13 @@
     },
     {
       "path": "resources/builtin/games/zzz/map/SuitData.json",
-      "bytes": 15400,
-      "sha256": "d1ba2d225bd6c96d13fc6d68ea1577d9d7dd35bff8d5490ed632aee294b580fd"
+      "bytes": 15421,
+      "sha256": "3a896c8e8c2ce7963895282482c085113ca957517f3e9aba4f2d08728c02348b"
     },
     {
       "path": "resources/builtin/games/zzz/map/WeaponId2Data.json",
-      "bytes": 995483,
-      "sha256": "334a9e43b1e6d7747d31f1f1b58ea29408a6a0896a34d09c33739e284f2ba7bf"
+      "bytes": 1003758,
+      "sha256": "d489c5e3ad7799f6d9e42754eb1c4d246be7afa69d7eabc163a336454619b8d3"
     },
     {
       "path": "resources/builtin/games/zzz/monthly/collect.css",
@@ -98013,8 +98013,8 @@
     },
     {
       "path": "resources/builtin/games/zzz/panel/card.html",
-      "bytes": 19427,
-      "sha256": "a943374fe265a2c6c6528e63c5cd721184e90a0b7771d8b820090eeac3b7af63"
+      "bytes": 19450,
+      "sha256": "c5eed5d46218f78946c9ea5447c9fb49127899a04fd11097390820c6dc972da8"
     },
     {
       "path": "resources/builtin/games/zzz/panel/card.scss",
@@ -98028,8 +98028,8 @@
     },
     {
       "path": "resources/builtin/games/zzz/panel/damage.html",
-      "bytes": 20777,
-      "sha256": "b95991ef205b27da23aa2e42b51c27d05086e004d91ee11c5666abafc5f1581e"
+      "bytes": 20800,
+      "sha256": "5302e70c394cd9ff0507cf4d0265d2a9318f7b8c68f56db016cbebed2b6fc87e"
     },
     {
       "path": "resources/builtin/games/zzz/panel/damage.scss",

@@ -22,6 +22,7 @@ bun run start
 
 ## 文档
 
+- [来源与许可](SOURCES.md)列出内置资源、测试服资料及各模块参考的上游版本。
 - 用户指南：[用户指南概览](docs/user/index.md)
 - 主人与开发者文档：[运维与开发概览](docs/operator/index.md)
 - 迁移入口：[迁移指南](docs/operator/migration.md)
