@@ -82358,8 +82358,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/data.json",
-      "bytes": 49508,
-      "sha256": "ade6356a3c0fe3a20f495e774c5273829c1a5b65d85b14498b990aac69482146"
+      "bytes": 50480,
+      "sha256": "db4682ea6340b36fb32a14c955f7dc616d24e2549665e38765f8a1c58c30c900"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/extra.js",
@@ -89112,6 +89112,11 @@
       "sha256": "7fc3cba59273c7398a3362010f2ffaa96f8340152da1087405c0e6001f966420"
     },
     {
+      "path": "resources/builtin/games/miao/meta-sr/character/耀嘉音/data.json",
+      "bytes": 19697,
+      "sha256": "8adec7d57a5e143c13fceaf45ce081c5d345efd9de55977c5cc8e20c36f5b401"
+    },
+    {
       "path": "resources/builtin/games/miao/meta-sr/character/艾丝妲/calc.js",
       "bytes": 1019,
       "sha256": "3cfd010de58ce5bec0cb07e6c5d29b24e46cec3d3741434d525d840346a47ccb"
@@ -89195,6 +89200,11 @@
       "path": "resources/builtin/games/miao/meta-sr/character/艾丝妲/imgs/tree-3.webp",
       "bytes": 8084,
       "sha256": "314e3c969ae786af8d7c2feaea06087dca83137ec6d9c23002ecf4d915fa554e"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/character/艾莲/data.json",
+      "bytes": 22617,
+      "sha256": "909c260a07d4d3e77eafe4cec042b229770be5bf52d62ab2e65672661660ee67"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/花火/calc.js",

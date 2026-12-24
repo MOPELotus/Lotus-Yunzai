@@ -34,3 +34,6 @@ AxiuCN/Axiu-Plugin@bae9d78e309334bbb475740d85e7a7f09981b001 (GPL-3.0，许可证
 
 
 依据 [paigramteam/simnet 的提交 cde9332](https://github.com/paigramteam/simnet/commit/cde9332a4285f5df9748c3f49b697ba7f34e246b)，Lotus-Yunzai 将米游社客户端版本标识更新至 2.121.0，并同步了社区签到和游戏签到使用的 Web DS 参数。其他签名模式沿用原有盐值，Web 签名未引入 Android 的新 DS 参数。
+
+
+面向 Lotus-Yunzai 用户与维护者：原生星铁 4.8 资料新增艾莲（1514）与耀嘉音（1515），数据取自 https://static.nanoka.cc/hsr/4.8/zh/character/1514.json（SHA256：1bc6a1e3e6e6b8b1930eacd39de699ecb894ec64474145fcccfba923664e7fae）及 https://static.nanoka.cc/hsr/4.8/zh/character/1515.json（SHA256：0164f14dfc3d6737b5ece3cb4bf7d6ad01f5c2c5c7b2d531e9d16ec0be0a6958）。采用范围涵盖角色索引、基础成长/晋阶属性、完整技能参数、星魂、行迹与等级提升映射；仅转换数据格式，未采用上游代码，不包含立绘/图标文件，不新增未核实的伤害计算规则。资料站未提供可核实的独立许可，角色文案与游戏素材版权归原权利方。
