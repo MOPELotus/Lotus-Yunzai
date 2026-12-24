@@ -36,4 +36,7 @@ AxiuCN/Axiu-Plugin@bae9d78e309334bbb475740d85e7a7f09981b001 (GPL-3.0，许可证
 依据 [paigramteam/simnet 的提交 cde9332](https://github.com/paigramteam/simnet/commit/cde9332a4285f5df9748c3f49b697ba7f34e246b)，Lotus-Yunzai 将米游社客户端版本标识更新至 2.121.0，并同步了社区签到和游戏签到使用的 Web DS 参数。其他签名模式沿用原有盐值，Web 签名未引入 Android 的新 DS 参数。
 
 
-Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数据仍取自 https://static.nanoka.cc/hsr/4.8/zh/character/1514.json（SHA256 1bc6a1e3e6e6b8b1930eacd39de699ecb894ec64474145fcccfba923664e7fae）和 https://static.nanoka.cc/hsr/4.8/zh/character/1515.json（SHA256 0164f14dfc3d6737b5ece3cb4bf7d6ad01f5c2c5c7b2d531e9d16ec0be0a6958），范围涵盖角色索引、成长晋阶属性、技能参数、星魂与行迹及等级提升映射。此次补充按源 JSON 的 icon 字段与既有 https://static.nanoka.cc/assets/hsr/skillicons/ 路由下载技能、星魂和额外行迹 WebP 图标并原样保存，逐文件 URL 与 SHA256 记录于 resources/builtin/games/SOURCES.json。本次未包含立绘，也未新增未经核实的伤害计算规则；仅转换数据结构，未采用上游代码。资料站独立许可尚未查明，游戏文案与素材版权归原权利方。
+Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数据仍取自 https://static.nanoka.cc/hsr/4.8/zh/character/1514.json（SHA256 1bc6a1e3e6e6b8b1930eacd39de699ecb894ec64474145fcccfba923664e7fae）和 https://static.nanoka.cc/hsr/4.8/zh/character/1515.json（SHA256 0164f14dfc3d6737b5ece3cb4bf7d6ad01f5c2c5c7b2d531e9d16ec0be0a6958），范围涵盖角色索引、成长晋阶属性、技能参数、星魂与行迹及等级提升映射。此次补充按源 JSON 的 icon 字段与既有 https://static.nanoka.cc/assets/hsr/skillicons/ 路由下载技能、星魂和额外行迹 WebP 图标并原样保存，逐文件 URL 与 SHA256 记录于 resources/builtin/games/SOURCES.json。未新增未经核实的伤害计算规则；仅转换数据结构，未采用上游代码。资料站独立许可尚未查明，游戏文案与素材版权归原权利方。
+
+
+在现有 Atlas 图像来源派生规则下，星铁 4.8 角色艾莲（1514）与耀嘉音（1515）已自 https://static.nanoka.cc/assets/hsr/avatarshopicon/{id}.webp（376×512 角色半身图）与 avatardrawcard/{id}.webp（2048×2048 抽卡立绘）原样复制至各自 imgs/preview.webp 与 splash.webp，未经裁剪或重绘。四份文件的 URL 及 SHA256 均已逐一记录于 resources/builtin/games/SOURCES.json，需要独立头像构图的 face.webp 本次未加入。相关游戏素材版权归原权利方所有，且不声称已核实独立许可或已部署生产。

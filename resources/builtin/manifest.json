@@ -53273,8 +53273,8 @@
     },
     {
       "path": "resources/builtin/games/SOURCES.json",
-      "bytes": 1700865,
-      "sha256": "7f5cb2e6144030bc9458e27541770c481bd75db4ae9eeca09193233ea26fd034"
+      "bytes": 1702106,
+      "sha256": "ea4d9f4300156cc185680f86e6333ccb830c99e6756764d07cf78f20e9eb57c1"
     },
     {
       "path": "resources/builtin/games/flower-fonts/font/HYWH-65W.ttf",
@@ -89147,6 +89147,16 @@
       "sha256": "ae77b42ef2e43ad395be72dbba9e7663220c23dc1148a8a7c6a023012961bc25"
     },
     {
+      "path": "resources/builtin/games/miao/meta-sr/character/耀嘉音/imgs/preview.webp",
+      "bytes": 227976,
+      "sha256": "a68a426deb28607f7560122aca00d6cf5ac7b67396679c2d6dd3ee5c54e840f7"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/character/耀嘉音/imgs/splash.webp",
+      "bytes": 2543858,
+      "sha256": "7c572f732949c4297b8489f1c306daeff31874996380fa5c1dad9655c398c056"
+    },
+    {
       "path": "resources/builtin/games/miao/meta-sr/character/耀嘉音/imgs/talent-a.webp",
       "bytes": 5040,
       "sha256": "580e2d9d8091adbca6a09708469f2584211304647e3b9d6dc04c24f241d97c3d"
@@ -89325,6 +89335,16 @@
       "path": "resources/builtin/games/miao/meta-sr/character/艾莲/imgs/cons-6.webp",
       "bytes": 6684,
       "sha256": "20636d6d3a498df5099f2c3427e8bd767ac97a81826c8c6b95b34acab3666266"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/character/艾莲/imgs/preview.webp",
+      "bytes": 160396,
+      "sha256": "8d2a559c93386583d7149aee3622058ef0f02093eadcce472fd2b9c699e51c66"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/character/艾莲/imgs/splash.webp",
+      "bytes": 2761568,
+      "sha256": "7ca5426a3dccc512577b43528a09be11daa077ee126daf1744376457fef9513c"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/艾莲/imgs/talent-a.webp",

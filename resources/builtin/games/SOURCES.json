@@ -45317,5 +45317,37 @@
         "sha256": "ae77b42ef2e43ad395be72dbba9e7663220c23dc1148a8a7c6a023012961bc25"
       }
     ]
+  },
+  {
+    "repository": "https://static.nanoka.cc",
+    "revision": "hsr/4.8",
+    "destination": "miao",
+    "sourcePrefix": "assets/hsr",
+    "files": [
+      {
+        "path": "meta-sr/character/艾莲/imgs/preview.webp",
+        "url": "https://static.nanoka.cc/assets/hsr/avatarshopicon/1514.webp",
+        "bytes": 160396,
+        "sha256": "8d2a559c93386583d7149aee3622058ef0f02093eadcce472fd2b9c699e51c66"
+      },
+      {
+        "path": "meta-sr/character/艾莲/imgs/splash.webp",
+        "url": "https://static.nanoka.cc/assets/hsr/avatardrawcard/1514.webp",
+        "bytes": 2761568,
+        "sha256": "7ca5426a3dccc512577b43528a09be11daa077ee126daf1744376457fef9513c"
+      },
+      {
+        "path": "meta-sr/character/耀嘉音/imgs/preview.webp",
+        "url": "https://static.nanoka.cc/assets/hsr/avatarshopicon/1515.webp",
+        "bytes": 227976,
+        "sha256": "a68a426deb28607f7560122aca00d6cf5ac7b67396679c2d6dd3ee5c54e840f7"
+      },
+      {
+        "path": "meta-sr/character/耀嘉音/imgs/splash.webp",
+        "url": "https://static.nanoka.cc/assets/hsr/avatardrawcard/1515.webp",
+        "bytes": 2543858,
+        "sha256": "7c572f732949c4297b8489f1c306daeff31874996380fa5c1dad9655c398c056"
+      }
+    ]
   }
 ]
