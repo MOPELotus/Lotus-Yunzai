@@ -14,7 +14,7 @@ interface InstallCallbacks {
 const command = "#安装";
 const controls = /[\u0000-\u001f\u007f-\u009f]/u;
 const shortName = /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,63}$/u;
-const suffix = /-[Pp]lugin$/u;
+const suffix = /-plugin$/iu;
 const replies: Readonly<Record<InstallProgress, string>> = {
   checking: $t("lib.install-command.text_2ac36b053b"),
   building: $t("lib.install-command.text_734b0a5168"),

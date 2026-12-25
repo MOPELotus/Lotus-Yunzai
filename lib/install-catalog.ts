@@ -148,14 +148,14 @@ export function normalizeInstallCatalog(value?: unknown): InstallCatalog {
       const alias = catalogName(label);
       if (!alias || names.has(alias.toLowerCase())) throw invalid();
       names.add(alias.toLowerCase());
-      approved.set(alias, plugin);
+      approved.set(alias.toLowerCase(), plugin);
     }
     items.push(plugin);
   }
 
   function resolve(name: string) {
     const alias = catalogName(name);
-    return alias ? approved.get(alias) : undefined;
+    return alias ? approved.get(alias.toLowerCase()) : undefined;
   }
 
   const represented = new Set<ApprovedInstall>();

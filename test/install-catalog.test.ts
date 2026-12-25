@@ -25,10 +25,10 @@ test("本地批准项使用完整固定提交，支持扩展别名及旧后缀",
     DF: { ...second, url: "https://gitee.com/DenFengLai/DF-Plugin", directory: "DF-Plugin" },
   } });
   const plugin = { ...source, name: "Sample", branch: "release/v1.2" };
-  for (const alias of ["Sample", "Sample-Plugin", "Sample-plugin", "群工具", "SampleExtension"]) {
+  for (const alias of ["Sample", "Sample-Plugin", "Sample-plugin", "sample-PLUGIN", "SAMPLE-pLuGiN", "群工具", "SampleExtension", "sampleextension"]) {
     expect(catalog.resolve(alias)).toEqual(plugin);
   }
-  expect(catalog.resolve("sample")).toBeUndefined();
+  expect(catalog.resolve("sample")).toEqual(plugin);
   expect(catalog.resolve("Sample-plugin-Plugin")).toBeUndefined();
   expect(catalog.list).toContainEqual({ name: "Sample", url: source.url, approved: true });
   expect(catalog.list).toContainEqual({ name: "DF-Plugin", url: "https://gitee.com/DenFengLai/DF-Plugin", approved: true });

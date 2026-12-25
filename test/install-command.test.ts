@@ -41,10 +41,13 @@ test("安装入口兼容紧连短名、两个后缀和授权终端，保留短�
   await dispatch("#安装TRSS-Plugin");
   await dispatch("#安装 TRSS-plugin ", terminal);
   await dispatch("#安装Atlas", terminal);
+  await dispatch("#安装TRSS-PLUGIN");
+  await dispatch("#安装trss-pLuGiN");
   await dispatch("#更新TRSS-Plugin");
   expect(installed).toEqual([
     { shortName: "TRSS", type: "private" }, { shortName: "TRSS", type: "private" },
     { shortName: "TRSS", type: "terminal" }, { shortName: "Atlas", type: "terminal" },
+    { shortName: "TRSS", type: "private" }, { shortName: "trss", type: "private" },
   ]);
   expect(replies).toEqual([]);
 });
