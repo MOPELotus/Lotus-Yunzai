@@ -488,8 +488,8 @@
     },
     {
       "path": "packages/captcha/resources/v1.9.10-config.json",
-      "bytes": 333,
-      "sha256": "360248334899ec20f6b31337793c9848282786bdb5c2f959fd1b60ec942cda05"
+      "bytes": 494,
+      "sha256": "4a63e38d474d9bd3d273c97120b60f39ca8b866f4d0f636f1b46c5d54ce4ee85"
     },
     {
       "path": "packages/captcha/resources/v1.9.7-config.json",
