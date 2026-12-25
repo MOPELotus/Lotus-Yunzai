@@ -387,9 +387,14 @@ export class OneBotCalls {
     } catch { return undefined; }
   }
 
+  async statusVersion(send: Send, signal: AbortSignal) {
+    const value = await this.#request(send, "get_version_info", {}, signal);
+    return isRecord(value) ? value : undefined;
+  }
+
   async isNapCat(send: Send, signal: AbortSignal): Promise<boolean> {
     try {
-      const version = await this.#request(send, "get_version_info", {}, signal);
+      const version = await this.statusVersion(send, signal);
       return isRecord(version) && version.app_name === "NapCat.Onebot";
     } catch { return false; }
   }

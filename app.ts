@@ -534,7 +534,7 @@ if (import.meta.main) {
   let hoyolabLoginWeb: ReturnType<typeof createHoYoLabLoginWeb> | undefined;
   let panelOwnerSession: ReturnType<typeof createPanelOwnerSession> | undefined;
   let shopPlans: ReturnType<typeof createMiyousheShopPlans> | undefined;
-  let milkyOnline: { id: number; startedAt: number; signal: AbortSignal; send: MilkySession["send"];
+  let milkyOnline: { profile: MilkySession["profile"]; id: number; startedAt: number; signal: AbortSignal; send: MilkySession["send"];
     checkinNotify?: CheckinNotifyTransport; ownGroupCardAccount: OwnGroupCardAccount;
     timedWholeMute: MilkySession["timedWholeMute"]; noticeAccount: NoticeGroupAccount; uploadFile: MilkySession["uploadFile"] } | undefined;
   let stopping = false;
@@ -3866,8 +3866,8 @@ if (import.meta.main) {
       invitationReceipts,
       onSent: (event, message) => recordCount("send", event, message),
       masterIds: permissions.masterIds,
-      onOnline: (botId, signal, send, checkinNotify, ownGroupCardAccount, timedWholeMute, noticeAccount, uploadFile) => {
-        milkyOnline = { id: botId, startedAt: performance.now(), signal, send, checkinNotify, ownGroupCardAccount, timedWholeMute,
+      onOnline: (botId, signal, send, checkinNotify, ownGroupCardAccount, timedWholeMute, noticeAccount, uploadFile, profile) => {
+        milkyOnline = { profile, id: botId, startedAt: performance.now(), signal, send, checkinNotify, ownGroupCardAccount, timedWholeMute,
           noticeAccount, uploadFile };
         queueStartupMessages(botId, "milky", signal);
       },
@@ -4125,10 +4125,10 @@ if (import.meta.main) {
           ? readStorageCommand<string>(globalThis.redis, ["INFO", "clients"], request) : Promise.resolve(""), signal),
       runtimeStatus: createRuntimeStatus({
         accounts() {
-          const accounts = groups.onlineAccounts().map(account => ({ ...account, adapter: "onebot" as const }));
+          const accounts = groups.onlineAccounts().map(account => ({ ...account, ...groups.statusProfile(account.id), adapter: "onebot" as const }));
           const online = milkyOnline;
           if (!online || online.signal.aborted) return accounts;
-          return [...accounts, { id: online.id, adapter: "milky" as const,
+          return [...accounts, { id: online.id, adapter: "milky" as const, profile: online.profile, connection: online.signal,
             seconds: Math.max(0, Math.floor((performance.now() - online.startedAt) / 1_000)) }];
         },
         readCounts: counts.read,

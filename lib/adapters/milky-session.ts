@@ -67,12 +67,13 @@ export interface MilkyTransportOptions extends GroupActionPolicy {
   readonly masterIds?: (botId: number) => readonly number[];
   readonly onOnline?: (botId: number, signal: AbortSignal, send: MilkySession["send"], checkinNotify: CheckinNotifyTransport,
     ownGroupCardAccount: OwnGroupCardAccount, timedWholeMute: MilkySession["timedWholeMute"], noticeAccount: NoticeGroupAccount,
-    uploadFile: MilkySession["uploadFile"]) => void;
+    uploadFile: MilkySession["uploadFile"], profile: MilkySession["profile"]) => void;
   readonly isMaster?: (botId: number, userId: number) => boolean;
   readonly groupReviews?: ReturnType<typeof createMilkyGroupReviews>;
 }
 
 export interface MilkySession {
+  profile(signal: AbortSignal): Promise<{ nickname?: string; info?: Record<string, unknown> }>;
   readonly botId: number;
   readonly checkinNotify: CheckinNotifyTransport;
   readonly ownGroupCardAccount: OwnGroupCardAccount;
@@ -767,7 +768,11 @@ export async function openMilkySession(settings: MilkySettings, options: MilkyTr
     },
   };
 
-  return { botId: account, checkinNotify, ownGroupCardAccount: bindCard(), noticeAccount, uploadFile(target, file, active) {
+  return { botId: account, async profile(active) {
+    const result = await call.confirmed("get_impl_info", {}, active).catch(() => undefined);
+    return { nickname: typeof login.nickname === "string" ? login.nickname : undefined,
+      info: result?.status === "confirmed" ? result.data : undefined };
+  }, checkinNotify, ownGroupCardAccount: bindCard(), noticeAccount, uploadFile(target, file, active) {
     const operation = AbortSignal.any([signal, active]);
     if (operation.aborted || options.accepting?.() === false) return Promise.resolve("rejected");
     return uploadMilkyChatFile(target, file, (action, params) => call.confirmed(action, params, operation));

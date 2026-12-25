@@ -4,7 +4,11 @@ import type { RuntimeStatusAccount, RuntimeStatusSnapshot } from "../plugins/sys
 import type { RuntimeStatusRedis } from "../plugins/system/status-card-data.ts";
 import type { CommandContext } from "./commands.ts";
 
+import { statusAvatar, statusLabels, statusNickname } from "./status-identity.ts";
+
 interface OnlineAccount {
+  readonly connection?: AbortSignal;
+  profile?(signal: AbortSignal): Promise<{ nickname?: string; info?: Record<string, unknown> }>;
   readonly id: number;
   readonly adapter: RuntimeStatusAccount["adapter"];
   readonly seconds: number;
@@ -77,6 +81,7 @@ export async function readRuntimeStatusRedisClients(read: (signal: AbortSignal) 
 
 export function createRuntimeStatus(options: {
   readonly accounts: () => readonly OnlineAccount[];
+  readonly readAvatar?: (id: number, signal: AbortSignal) => Promise<Uint8Array | undefined>;
   readonly readCounts: (kind: "msg" | "image", scope: string, bucket: "total") => Promise<{ send: string; receive: string }>;
   readonly countImages: boolean;
   readonly readProtocolCounts?: (kind: "msg" | "image", scope: ProtocolCountScope, bucket: "total") => Promise<{ send: string; receive: string }>;
@@ -111,20 +116,28 @@ export function createRuntimeStatus(options: {
     const redisStatus = pro && options.readRedisStatus
       ? readRedisInfo(options.readRedisStatus, privateCredentialSignal)
         .then(info => info === undefined ? undefined : parseRuntimeStatusRedis(info)) : undefined;
-    const accounts = await Promise.all(current.map(async ({ adapter, seconds, id }): Promise<RuntimeStatusAccount> => {
-      const name = adapter === "onebot" ? "OneBot" : "Milky";
+    const accounts = await Promise.all(current.map(async ({ adapter, seconds, id, profile, connection }): Promise<RuntimeStatusAccount> => {
+      const signal = AbortSignal.any([AbortSignal.timeout(1500), ...(connection ? [connection] : []),
+        ...(privateCredentialSignal ? [privateCredentialSignal] : [])]);
+      const [identity, avatar] = await Promise.all([
+        profile?.(signal).catch(() => undefined),
+        profile && (options.readAvatar ?? statusAvatar)(id, signal).catch(() => undefined),
+      ]);
+      const labels = statusLabels(identity?.info);
+      const name = statusNickname(identity?.nickname) ?? labels.implementation ?? (adapter === "onebot" ? "OneBot" : "Milky");
+      const base = { name, adapter, seconds, ...labels, ...(avatar && { avatar }) };
       // Existing counters share account IDs across adapters. A dual connection cannot claim an adapter-specific total.
-      if (online.some(account => account.id === id && account.adapter !== adapter)) return { name, adapter, seconds };
+      if (online.some(account => account.id === id && account.adapter !== adapter)) return base;
       const scope = `bot:${id}`;
       const [messages, images] = await Promise.all([
         options.readCounts("msg", scope, "total").catch(() => undefined),
         options.countImages ? options.readCounts("image", scope, "total").catch(() => undefined) : undefined,
       ]);
-      return { name, adapter, seconds, ...(messages && { sent: messages.send, received: messages.receive }),
+      return { ...base, ...(messages && { sent: messages.send, received: messages.receive }),
         ...(images && { images: images.send }) };
     }));
     const redis = await redisStatus;
-    if (privateCredentialSignal?.aborted || (!terminal && !options.accounts().some(account => account.id === id && account.adapter === scope))) return;
+    if (privateCredentialSignal?.aborted || current.some(account => account.connection?.aborted) || (!terminal && !options.accounts().some(account => account.id === id && account.adapter === scope))) return;
     const loadedNames = pro ? options.loadedNames() : undefined;
     const snapshot = { accounts, ...(redis && { redis }) };
     if (!loadedNames) return snapshot;

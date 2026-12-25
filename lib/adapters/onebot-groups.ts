@@ -110,6 +110,22 @@ export class OneBotGroups implements GroupTransport {
     });
   }
 
+  statusProfile(id: number) {
+    const account = this.#connected.get(id);
+    if (!account) return;
+    const { calls, send, ownGroupCardAccount: owner } = account.connection;
+    return {
+      connection: owner?.signal,
+      async profile(signal: AbortSignal) {
+        const [nickname, info] = await Promise.all([
+          calls.loginNickname(send, id, signal).catch(() => undefined),
+          calls.statusVersion(send, signal).catch(() => undefined),
+        ]);
+        return { nickname: nickname ?? account.nickname ?? owner?.nickname, info };
+      },
+    };
+  }
+
   onlineAccounts(): readonly { readonly id: number; readonly seconds: number }[] {
     const now = this.#now();
     return this.onlineBindings().sort((left, right) => left.id - right.id).map(({ id, startedAt }) => ({

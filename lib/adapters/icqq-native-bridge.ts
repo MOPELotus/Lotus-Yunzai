@@ -23,6 +23,7 @@ interface Target extends IcqqMusicTarget { getChatHistory?(sequence: number, cou
 export interface IcqqNativeBridgeClient extends IcqqNativeActionClient, IcqqNativeRequestClient, IcqqNativeAnnouncementClient, IcqqWebClient {
   readonly uin: number;
   readonly nickname?: string;
+  readonly apk?: { readonly display?: string; readonly ver?: string; readonly version?: string };
   getForwardMsg?(resid: string, fileName?: string): Promise<unknown[]>;
   getFriendList(): Map<number, unknown>;
   getGroupList(): Map<number, unknown>;
@@ -305,6 +306,12 @@ export function createIcqqNativeBridge(account: number, native: IcqqNativeBridge
           time:typeof node.time==='number'?node.time:0,content,message:content});
       }
       return ok({messages:nodes});
+    }
+    if (action === "get_version_info") {
+      const sdk = await Bun.file(new URL("../../adapters/icqq/node_modules/@icqqjs/icqq/package.json", import.meta.url))
+        .json().catch(() => undefined);
+      return ok({ app_name: "ICQQ", app_version: sdk?.version, platform: native.apk?.display,
+        qq_version: native.apk?.ver ?? native.apk?.version });
     }
     if (action === "get_login_info") return ok({ user_id: account, nickname: native.nickname ?? String(account) });
     if (action === "get_friend_list") return ok([...native.getFriendList().values()]);
