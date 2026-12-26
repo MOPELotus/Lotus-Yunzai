@@ -42,7 +42,7 @@ for (const messageType of ["private", "group"] as const) {
     try {
       const before = await readFile(f.path);
       held = await lockFile(join(f.root, ".42.yaml.lotus-profile.sqlite"), "fixture-profile-lock");
-      const context: CommandContext = { user_id: 42, message_type: messageType,
+      const context: CommandContext = { user_id: 42, isMaster: false, message_type: messageType,
         ...(messageType === "private" ? { privateCredentialSignal: connection.signal } : { groupActivitySignal: connection.signal }) };
       const clearing = f.module.commands["#清除登录"]!("", context);
       await waitForStaging(f.root);
@@ -61,7 +61,7 @@ test("a rebound login published by the current lock owner cannot be removed by t
   try {
     held = await lockFile(join(f.root, ".42.yaml.lotus-profile.sqlite"), "fixture-profile-lock");
     const clearing = f.module.commands["#清除登录"]!("", {
-      user_id: 42, message_type: "private", privateCredentialSignal: connection.signal,
+      user_id: 42, isMaster: false, message_type: "private", privateCredentialSignal: connection.signal,
     });
     await waitForStaging(f.root);
     const replacement = Bun.YAML.stringify(document("8002")), staged = join(f.root, ".fixture-new-login");
@@ -80,11 +80,12 @@ test("an active clear removes domestic and overseas credentials together and pre
   const f = await fixture(), connection = new AbortController();
   try {
     const reply = await f.module.commands["#清除登录"]!("", {
-      user_id: 42, message_type: "private", privateCredentialSignal: connection.signal,
+      user_id: 42, isMaster: false, message_type: "private", privateCredentialSignal: connection.signal,
     });
     expect(reply).toContain("已清除");
-    const after = Bun.YAML.parse(await readFile(f.path, "utf8"));
-    for (const key of ["stuid", "ltuid", "stoken", "ltoken", "cookie", "stoken_cookie"]) expect(after.account[key]).toBe("");
+    const after = Bun.YAML.parse(await readFile(f.path, "utf8")) as
+      Omit<ReturnType<typeof document>, "games"> & { games: { os: Partial<ReturnType<typeof document>["games"]["os"]> } };
+    for (const key of ["stuid", "ltuid", "stoken", "ltoken", "cookie", "stoken_cookie"] as const) expect(after.account[key]).toBe("");
     expect(after.games.os).toEqual({});
     expect(after.account.current_uid).toEqual(document().account.current_uid);
     expect(after.account.game_roles).toEqual(document().account.game_roles);

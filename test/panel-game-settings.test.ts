@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { panelGameSettings } from "../lib/panel-game-settings.ts";
 import { panelApi } from "../lib/panel.ts";
 import { readGenshinShowcaseServer } from "../plugins/genshin/panel/showcase-config.ts";
+import { readGenshinSnapshotSettings } from "../plugins/genshin/panel/snapshot-settings.ts";
 import { readGridFightRecentCount } from "../plugins/starrail/grid-fight-config.ts";
 import { readShowcaseServer } from "../plugins/starrail/panel-showcase-config.ts";
 import { readStarRailOriginalSettings, starRailUsesBuiltInPortrait } from "../plugins/starrail/panel-original-config.ts";
@@ -44,15 +45,16 @@ test("游戏展柜和货币战争面板复用真实旧设置，并即刻由现�
     const result = await original!.json() as Result;
     expect(result.values).toEqual({ genshinSource: "0", starrailSource: "442", gridFightRecentCount: 3,
       starrailOriginalEnabled: true, starrailOriginalRecall: true, starrailOriginalRecallSeconds: 30, legacyPanelRecovery: false, starrailBuiltInPortraitGroups: "", starrailLegacyAliasMode: 2,
-      panelTrialDifference: true, panelTrialLongTitle: 1 });
+      panelTrialDifference: true, panelTrialLongTitle: 1, genshinSnapshotAutoSave: true });
 
     const values = { ...result.values, genshinSource: "332", starrailSource: "234", gridFightRecentCount: 1, legacyPanelRecovery: true,
-      panelTrialDifference: false, panelTrialLongTitle: 2 };
+      panelTrialDifference: false, panelTrialLongTitle: 2, genshinSnapshotAutoSave: false };
     expect((await panel(send(result.values, { ...values, genshinSource: "3" })))?.status).toBe(400);
     expect((await panel(send(result.values, { ...values, starrailSource: "1" })))?.status).toBe(400);
     expect((await panel(send(result.values, { ...values, gridFightRecentCount: 4 })))?.status).toBe(400);
     expect((await panel(send(result.values, { ...values, panelTrialDifference: "false" })))?.status).toBe(400);
     expect((await panel(send(result.values, { ...values, panelTrialLongTitle: 3 })))?.status).toBe(400);
+    expect((await panel(send(result.values, { ...values, genshinSnapshotAutoSave: "false" })))?.status).toBe(400);
     const saved = await panel(send(result.values, values));
     expect(saved?.status).toBe(200);
     expect(await readGenshinShowcaseServer(root)).toBe("332");
@@ -60,10 +62,11 @@ test("游戏展柜和货币战争面板复用真实旧设置，并即刻由现�
     expect(await readGridFightRecentCount(root)).toBe(1);
     expect(await readLegacyPanelRecoveryEnabled(root)).toBe(true);
     expect(await readPanelTrialDisplay(root)).toEqual({ showDifference: false, longTitle: 2 });
+    expect(await readGenshinSnapshotSettings(root)).toEqual({ autoSaveEnabled: false });
     const text = await readFile(config, "utf8");
     expect(text).toContain("# 保留此注释");
     expect(Bun.YAML.parse(text)).toEqual({
-      genshin: { unrelated: "keep", showcase_server: "332" },
+      genshin: { unrelated: "keep", showcase_server: "332", auto_snapshot: false },
       starrail: { part: "keep", showcase_server: "234", grid_fight_recent_count: 1 },
       extra: "yes",
       panel_legacy_recovery: true,

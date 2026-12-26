@@ -81,12 +81,14 @@ export async function saveStarRailShowcaseServer(root: URL, value: string, signa
 }
 
 async function showcasePanel(root: URL) {
-  const [{ readGenshinShowcaseServer }, { readShowcaseServer }, { readGridFightRecentCount }, originals] = await Promise.all([
+  const [{ readGenshinShowcaseServer }, { readShowcaseServer }, { readGridFightRecentCount }, originals, snapshotModule] = await Promise.all([
     import("../plugins/genshin/panel/showcase-config.ts"),
     import("../plugins/starrail/panel-showcase-config.ts"),
     import("../plugins/starrail/grid-fight-config.ts"),
     import("../plugins/starrail/panel-original-config.ts"),
+    import("../plugins/genshin/panel/snapshot-settings.ts"),
   ]);
+  const snapshots = snapshotModule.createGenshinSnapshotSettingsSchema(root);
   const fields: readonly SettingField[] = [
     { key: "panelTrialDifference", label: $t("lib.panel-game-settings.text_d8ed2c7c59"), type: "boolean",
       hint: $t("lib.panel-game-settings.text_8c87777f47") },
@@ -125,16 +127,19 @@ async function showcasePanel(root: URL) {
       key: "starrailOriginalRecallSeconds", label: $t("lib.panel-game-settings.text_ca33ef5e91"), type: "number", min: 0,
       max: originals.maxStarRailOriginalRecallSeconds, hint: $t("lib.panel-game-settings.text_eb1fb987c9"),
     },
+    ...snapshots.fields,
   ];
   async function read() {
     const [genshinSource, starrailSource, gridFightRecentCount, originalSettings, legacyPanelRecovery,
-      portraitGroups, starrailLegacyAliasMode, trial] = await Promise.all([
+      portraitGroups, starrailLegacyAliasMode, trial, snapshotSettings] = await Promise.all([
       readGenshinShowcaseServer(root), readShowcaseServer(root), readGridFightRecentCount(root), originals.readStarRailOriginalSettings(root),
       readLegacyPanelRecoveryEnabled(root), originals.readStarRailBuiltInPortraitGroups(root),
       readLegacyCharacterAliasMode("sr", fileURLToPath(root)).catch(() => 2), readPanelTrialDisplay(root),
+      snapshots.read(),
     ]);
     return { genshinSource, starrailSource, gridFightRecentCount, ...originalSettings, legacyPanelRecovery, starrailLegacyAliasMode,
       starrailBuiltInPortraitGroups: portraitGroups.join(", "),
+      ...snapshotSettings,
       panelTrialDifference: trial.showDifference, panelTrialLongTitle: trial.longTitle };
   }
   return {
@@ -147,6 +152,9 @@ async function showcasePanel(root: URL) {
           const current = effective as Awaited<ReturnType<typeof read>>;
           if (!isDeepStrictEqual(current, previous)) throw new GlobalConfigWriteError("conflict");
           const edits: Edit[] = [];
+          const snapshotEdits = snapshots.edits(current, values);
+          if (!snapshotEdits) throw new InvalidGameSettings();
+          edits.push(...snapshotEdits);
           if (typeof values.panelTrialDifference !== "boolean" || !isTrialTitleMode(values.panelTrialLongTitle)) throw new InvalidGameSettings();
           if (values.panelTrialDifference !== current.panelTrialDifference) {
             edits.push({ path: ["panel_trial", "show_difference"], value: values.panelTrialDifference });

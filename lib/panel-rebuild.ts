@@ -3,12 +3,13 @@ import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import { setTimeout } from "node:timers/promises";
 import { ProfileError, type createProfileStore } from "@lotus-yunzai/account";
-import type { MessageFallback } from "./commands.ts";
+import type { MessageFallback, MessageFallbackContext } from "./commands.ts";
 import { segment } from "./messages.ts";
 
 export type PanelRebuildGame = "gs" | "sr";
 export type PanelRebuilder = (
   qq: string, profileId: number, uid: string, signal: AbortSignal, verifyAuthority: () => void,
+  context?: Pick<MessageFallbackContext, "featureAllowed">,
 ) => Promise<boolean>;
 
 type PanelRebuildProfiles = Pick<ReturnType<typeof createProfileStore>, "listCheckinProfiles" | "savedRole">;
@@ -91,7 +92,7 @@ export function createPanelRebuild(profiles: PanelRebuildProfiles, signal: Abort
         }
         wait = true;
         try {
-          if (await update(qq, profileId, role.uid, active, verifyAuthority)) {
+          if (await update(qq, profileId, role.uid, active, verifyAuthority, { featureAllowed: context.featureAllowed })) {
             finished.add(key);
             report("done", $t("lib.panel-rebuild.text_7c0d266486"));
           } else report("skipped", $t("lib.panel-rebuild.text_7f9f355345"));

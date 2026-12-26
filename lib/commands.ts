@@ -37,6 +37,7 @@ export type CommandContext = Readonly<Pick<
   calculationSignal?: AbortSignal;
   authorizeOfficialNoticePush?: () => boolean;
   authorizeCheckinOwner?: () => boolean;
+  featureAllowed?: (names: readonly string[]) => boolean;
 }>;
 
 export type MessageFallbackContext = CommandContext & Readonly<Pick<MessageEvent,
@@ -420,6 +421,7 @@ export class CommandRegistry {
         verifyOwnGroupMembership: names[0] === "@lotus-yunzai/genshin" && !event.isDelegated && !event.attachmentOnly
           ? event.verifyOwnGroupMembership : undefined,
         reply: event.reply, forward: event.forward, isBotMaster, normalizedMessage, ...sharedCapabilities,
+        featureAllowed: (features: readonly string[]) => allowed([...names, ...features]),
         ...(trustedLegacyPanelRecovery && offerLegacyPanelRecovery && { offerLegacyPanelRecovery }),
         [ownerContactListSession]: names[0] === "@lotus-yunzai/panel-owner-session" ? event[ownerContactListSession] : undefined,
         [groupExportSession]: names[0] === "@lotus-yunzai/group-member-export" && !event.isDelegated ? event[groupExportSession] : undefined,

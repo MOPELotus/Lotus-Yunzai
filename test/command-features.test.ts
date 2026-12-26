@@ -140,6 +140,29 @@ test("异步取得功能标签后检查许可，并将同一派发上下文传�
   expect(await registry.dispatchFallback(group, () => true, () => false, "#星铁别称遗器排行")).toBe("#星铁别称遗器排行");
 });
 
+test("fallback feature guards stay bound to their module and recheck live dispatch policy", async () => {
+  const registry = new CommandRegistry();
+  let enabled = true;
+  const checks: (readonly string[])[] = [];
+  registry.registerModule({
+    name: "snapshot-guard-fixture", commands: {},
+    fallback(_message, context) {
+      expect(context.featureAllowed?.(["snapshot-fixture"])).toBe(true);
+      enabled = false;
+      expect(context.featureAllowed?.(["snapshot-fixture"])).toBe(false);
+      expect(context.featureAllowed?.([])).toBe(true);
+      return "guard-checked";
+    },
+  });
+  const event = { ...group, featureAllowed: () => true };
+  expect(await registry.dispatchFallback(event, names => {
+    checks.push(names);
+    expect(names[0]).toBe("snapshot-guard-fixture");
+    return enabled || !names.includes("snapshot-fixture");
+  }, () => false)).toBe("guard-checked");
+  expect(checks.filter(names => names.includes("snapshot-fixture"))).toHaveLength(2);
+});
+
 test("旧配置选择器匹配当前模块名称，禁用优先且保持其他功能可用", async () => {
   const root = await mkdtemp(join(tmpdir(), "lotus-yunzai-feature-names-"));
   try {

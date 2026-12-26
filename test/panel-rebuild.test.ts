@@ -91,6 +91,21 @@ test("the legacy cleanup alias returns the native status image after a safe rebu
   expect(await rebuild.invoke({ normalizedMessage: "#清理原铁 间隔0" })).toEqual({ type: "image", file: png });
 });
 
+test("rebuild forwards the live feature guard to each game without snapshotting its decision", async () => {
+  const rebuild = fixture();
+  let enabled = true, checked = 0;
+  rebuild.register("gs", async (_qq, _profile, _uid, _signal, verify, context) => {
+    verify();
+    expect(context?.featureAllowed?.(["snapshot-fixture"])).toBe(enabled);
+    enabled = !enabled;
+    expect(context?.featureAllowed?.(["snapshot-fixture"])).toBe(enabled);
+    checked++;
+    return true;
+  });
+  await rebuild.invoke({ featureAllowed: names => !names.includes("snapshot-fixture") || enabled });
+  expect(checked).toBe(2);
+});
+
 test("rebuild refuses overlap and stops when the current bot owner authorization changes", async () => {
   const rebuild = fixture();
   const entered = Promise.withResolvers<void>();
