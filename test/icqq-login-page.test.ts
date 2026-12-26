@@ -10,12 +10,13 @@ async function fixture(hangAction=false){
  const context={URL,Map,Set,JSON,Object,Number,Error,parseSliderResult:()=>{},crypto:{randomUUID:()=> '12345678-1234-4234-a234-123456789abc'},location:{pathname:'/icqq-login/11111111111111111111111111111111/',origin:'https://bot.example',hash:''},history:{replaceState(){}},document:{getElementById:node,createElement(){frame={contentWindow:{}};return frame}},addEventListener:(name:string,handler:(event:any)=>void)=>handlers.set(name,handler),setTimeout:()=>1,clearTimeout(){},AbortSignal:{timeout(ms:number){timers.push(ms);return globalThis.AbortSignal.timeout(hangAction?1:ms)}},
  fetch:async(path:string,init:any)=>{calls.push({path,body:init?.body?JSON.parse(init.body):undefined});if(hangAction&&path.endsWith('/action'))return await new Promise<never>((_,reject)=>{init.signal.addEventListener('abort',()=>reject(new Error('fixture-timeout')),{once:true})});return new Response(JSON.stringify(path.endsWith('/action')?{state:'transitioning'}:state),{status:200})}};
  runInNewContext(source,context);await Bun.sleep(1);
- const send=(data:any,patch:Record<string,unknown>={})=>handlers.get('message')!({source:frame.contentWindow,origin:'null',data:{nonce:'12345678-1234-4234-a234-123456789abc',...data},...patch});
- return{node,send,calls,timers};
+ const send=(data:any,patch:Record<string,unknown>={})=>handlers.get('message')!({source:frame.contentWindow,origin:'https://bot.example',data:{nonce:'12345678-1234-4234-a234-123456789abc',...data},...patch});
+ return{node,send,calls,timers,frame};
 }
-test('captcha failure feedback stays bound to its opaque frame and nonce without submitting a login action',async()=>{
- const f=await fixture();const original=f.node('status').textContent;
+test('captcha failure feedback stays bound to its real-origin frame and nonce without submitting a login action',async()=>{
+ const f=await fixture();const original=f.node('status').textContent;expect(f.frame.sandbox).toBe('allow-scripts allow-same-origin');
  f.send({type:'lotus.icqq.captcha-status',reason:'error',code:1001},{origin:'https://evil.example'});expect(f.node('status').textContent).toBe(original);
+ f.send({type:'lotus.icqq.captcha-status',reason:'error',code:1001},{origin:'null'});expect(f.node('status').textContent).toBe(original);
  f.send({type:'lotus.icqq.captcha-status',reason:'error',code:1001},{source:{}});expect(f.node('status').textContent).toBe(original);
  f.send({type:'lotus.icqq.captcha-status',reason:'error',nonce:'stale',code:1001});expect(f.node('status').textContent).toBe(original);
  f.send({type:'lotus.icqq.captcha-status',reason:'error',code:1001,ticket:'private-ticket'});expect(f.node('status').textContent).toContain('(1001)');expect(f.node('status').dataset.tone).toBe('error');expect(f.node('status').textContent).not.toContain('private-ticket');

@@ -3,7 +3,7 @@
   let input;
   try { input = JSON.parse(decodeURIComponent(location.hash.slice(1))); }
   catch { status.textContent = '验证参数已失效。'; return; }
-  try { history.replaceState(null, '', location.pathname); } catch { /* The frame keeps its opaque sandbox origin. */ }
+  try { history.replaceState(null, '', location.pathname); } catch { /* The wrapper uses its real page origin for the official SDK. */ }
   let parent, parameters;
   try {
     parent = typeof input.parentOrigin === 'string' ? new URL(input.parentOrigin) : null;
