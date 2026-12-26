@@ -78,3 +78,6 @@ Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数
 
 
 行为参考 AxiuCN/Axiu-Plugin（固定提交 24ac7d3134c1cc3f60a34380f038221ada1435d2，区间 3 提交、28 文件；其中 SK 指米游社 SToken）。本仓独立实现锁内会话、账号身份与档案 revision 校验，复用已有 clearLogin 校验，未复制 Axiu 独立 SK 文件及 SQLite/Redis 恢复实现。许可沿用本仓已保留的许可声明。
+
+
+通用原生构建来源说明：托管 TuneWeave 1.1.0 选定 6d7df9da27fff91de9cff4d7b460237afe5db07f 源码修复，以固定 revision、源码文件摘要与二进制摘要绑定构建收据，保留上游 MIT OR Apache-2.0 许可。
