@@ -15,7 +15,7 @@ const token = () => randomBytes(32).toString("base64url");
 const commonHeaders = { "Cache-Control": "no-store, no-transform", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex, nofollow, noarchive" };
 const mainCsp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-const captchaCsp = "default-src 'none'; script-src 'self' https://ssl.captcha.qq.com https://captcha.gtimg.com; style-src 'self' 'unsafe-inline'; img-src data: https://*.qq.com https://*.qpic.cn https://*.qcloud.com https://*.gtimg.com; connect-src https://*.qq.com https://*.qcloud.com https://captcha.gtimg.com; frame-src https://*.qq.com https://*.qcloud.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+const captchaCsp = "default-src 'none'; script-src 'self' https://ssl.captcha.qq.com https://captcha.gtimg.com https://t.captcha.qq.com; style-src 'self' 'unsafe-inline'; img-src data: https://*.qq.com https://*.qpic.cn https://*.qcloud.com https://*.gtimg.com; connect-src https://*.qq.com https://*.qcloud.com https://captcha.gtimg.com; frame-src https://*.qq.com https://*.qcloud.com https://captcha.gtimg.com; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 const headers = (captcha = false) => ({ ...commonHeaders, "Content-Security-Policy": captcha ? captchaCsp : mainCsp });
 const json = (value: unknown, status = 200, extra?: Record<string, string>) => Response.json(value, { status, headers: { ...headers(), ...extra } });
 async function body(request: Request) {

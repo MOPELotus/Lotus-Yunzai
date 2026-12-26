@@ -13,7 +13,7 @@ const parametersSource = readFileSync(new URL('../web/icqq-login/captcha-paramet
 const widgetSource = readFileSync(new URL('../web/icqq-login/captcha.js', import.meta.url), 'utf8');
 const origin = 'https://bot.example';
 const nonce = '12345678-1234-4234-a234-123456789abc';
-function fixture(url = 'https://ti.qq.com/safe/tools/captcha/sms-verify-login?uin=12345&sid=challenge%2Dsession&aid=2081081773&login_appid=16') {
+function fixture(url = 'https://ti.qq.com/safe/tools/captcha/sms-verify-login?uin=12345&sid=challenge%2Dsession&aid=2081081773&login_appid=16', userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/159.0.0.0 Safari/537.36') {
   const scripts: Script[] = [];
   const messages: { data: Record<string, unknown>; target: string }[] = [];
   const status = { textContent: '' }, element = {};
@@ -26,7 +26,7 @@ function fixture(url = 'https://ti.qq.com/safe/tools/captcha/sms-verify-login?ui
     capInit?: (element: unknown, options: Record<string, unknown> & { callback: Callback }) => void;
   } = { parent: { postMessage(data, target) { messages.push({ data, target }); } } };
   const context = {
-    URL, window,
+    URL, window, navigator: { userAgent },
     document: { getElementById: (id: string) => id === 'status' ? status : element,
       createElement: () => ({}), head: { append(script: Script) { scripts.push(script); } } },
     location: { hash: '#' + encodeURIComponent(JSON.stringify({ url, parentOrigin: origin, nonce })), pathname: '/icqq-login/captcha/' },
@@ -34,7 +34,7 @@ function fixture(url = 'https://ti.qq.com/safe/tools/captcha/sms-verify-login?ui
   };
   runInNewContext(parametersSource, context);
   runInNewContext(widgetSource, context);
-  return { scripts, messages, status, element, frames, legacy, shows: () => shows,
+  return { scripts, messages, status, element, frames, legacy, navigator: context.navigator, shows: () => shows,
     installNt() {
       window.TencentCaptcha = class {
         constructor(appId: string, callback: Callback, options: Record<string, unknown>) { frames.push({ appId, callback, options }); }
@@ -57,6 +57,16 @@ test('NT widget uses official app and challenge fields and posts a single result
   expect(f.messages).toEqual([{ target: origin, data: { type: 'lotus.icqq.captcha', nonce, ticket: 'fixture-ticket', randstr: 'fixture-random', sid: 'challenge%2Dsession' } }]);
   f.frames[0]!.callback({ ret: 0, ticket: 'second-ticket', randstr: 'second-random' });
   expect(f.messages).toHaveLength(1);
+});
+
+test('widget receives its Android compatibility UA before loading scripts and preserves real Android clients', () => {
+  const f = fixture();
+  expect(f.navigator.userAgent).toContain('Android');
+  expect(f.navigator.userAgent).toContain('Chrome/159.0.0.0 Mobile');
+  expect(f.navigator.userAgent).not.toContain('Windows NT');
+  const android = 'Mozilla/5.0 (Linux; Android 15; Mobile) Chrome/159.0.0.0 Mobile Safari/537.36';
+  const mobile = fixture(undefined, android);
+  expect(mobile.navigator.userAgent).toBe(android);
 });
 
 test('official script loading has one fallback and does not start a widget or fabricate a result after both fail', () => {

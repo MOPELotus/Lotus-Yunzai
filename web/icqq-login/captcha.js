@@ -15,6 +15,16 @@
   }
   let submitted = false;
   const failure = () => { status.textContent = 'QQ 官方验证码未能加载，请返回重试或使用手动验证。'; };
+  // Apply the QQ mobile-widget compatibility UA only inside this isolated frame.
+  // This changes the SDK's JavaScript-visible UA, not the parent page or HTTP headers.
+  try {
+    const original = navigator.userAgent;
+    if (!/Android/i.test(original)) {
+      const chrome = /(?:HeadlessChrome|Chrome|Chromium|CriOS)\/([\d.]+)/.exec(original)?.[1] ?? '131.0.0.0';
+      const android = `Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chrome} Mobile Safari/537.36`;
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => android });
+    }
+  } catch { failure(); return; }
   const callback = result => {
     if (submitted || !result || result.ret !== 0 || result.errorCode || typeof result.ticket !== 'string' ||
         !result.ticket || result.ticket.length > 2048 || /^terror_/i.test(result.ticket) || /[\s\u0000-\u001f\u007f]/u.test(result.ticket) ||

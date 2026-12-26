@@ -176,3 +176,8 @@ bun run icqq:login --instance=main --action=webLink --public-url=https://你的�
 验证范围说明：Windows 11 用户已实测 `aPad 9.5.0` + 本机 `qsign 9.5.0` 完整登录流程并成功落盘 token；当前维护与自动化测试环境为 Linux，本次自动化测试不登录真实 QQ 账号，也不覆盖现有 `device.json` 或 token，因此未在本次自动化环境中重新执行 Windows 真机登录。
 
 `/OneBotv11` 反向 WebSocket 仅用于外部 OneBot 客户端接入（必须携带 `X-Client-Role: universal` 请求头，可选 `X-Self-ID`），并非用于查询本进程内 ICQQ 机器人的接口。
+
+
+### Android UA 与真实组件加载验证
+
+当前验收范围：验证码回调代码已接入，mock 链路及 15 项 162 断言回归均已通过；已完成隔离 captcha.js 加载前的组件级 Android UA 兼容（仅作用于 JavaScript 可见层，保留真实 Android 浏览器原 UA 与桌面主页面 UA，不改变浏览器 HTTP 请求头），并补齐官方验证码必需 CSP（script-src 的 t.captcha.qq.com、frame-src 的 captcha.gtimg.com、worker-src 的 blob:，继续保持 opaque sandbox 与 nonce/来源校验）。真实组件加载验收仍未完成：实网未拦截环境下官方脚本与内部资源虽可获取，但嵌入页面仍存在加载遮罩，且末轮官方请求出现 403 后已停止重复读取；本次仅使用合成 uin/sid，未在有效真实 QQ 登录挑战下完成验证与 SDK 登录写入。
