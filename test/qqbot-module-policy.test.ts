@@ -12,7 +12,7 @@ test("audited public native modules are reachable without numeric or profile ide
 test("maintenance is explicit capability, never a numeric isMaster alias; statistics use the protocol namespace",()=>{
  let current=true;const signal=new AbortController().signal;
  const cap=issueScopedBusinessIdentity({protocolActor:message.actor,realmKey:"a".repeat(64),principal:"b".repeat(64),authRevision:"test",conversationKey:protocolConversationKey(message),storageOwnerKey:"qqbot_"+"b".repeat(64),dataRoot:"/var/tmp/policy-fixture",store:{} as never,current:()=>current,signal,permissions:["host-maintenance","game-settings"]});
- for(const [name,input] of [["atlas","#更新图鉴"],["guides","#强制更新配队资源"],["guides","#原神设置默认攻略2"],["media","#初始化工具环境"],["meme","#表情设置"],["notice","#发布公告 内容"]]){
+ for(const [name,input] of [["atlas","#更新图鉴"],["guides","#强制更新配队资源"],["guides","#原神设置默认攻略2"],["media","#初始化工具环境"],["media","#注销微博服务端登录"],["media","#网易云历史日推"],["media","#历史日推下一页"],["meme","#表情设置"],["notice","#发布公告 内容"]]){
   const event={...context,normalizedMessage:input};
   expect(qqbotModuleAllowed([`@lotus-yunzai/${name}`],event)).toBe(false);
   expect(qqbotModuleAllowed([`@lotus-yunzai/${name}`],{...event,profileOwner:cap})).toBe(true);
