@@ -14,6 +14,7 @@ import { reviewObservedBatch } from "./owner-request-batch.ts";
 import { inlineAvatar } from "./group-avatar.ts";
 import type { OwnerAccountOperation, OwnerAccountOutcome } from "./owner-account.ts";
 import { readQzonePage, readQzonePublishResult, type QzoneWriteResult } from "./qzone.ts";
+import type { OneBotLegacyPickReceipt, OneBotLegacyPickRequest } from "./onebot-legacy-pick.ts";
 
 type ResponseValue = Record<string, unknown> | undefined;
 interface ObservedRequest<T> {
@@ -85,7 +86,7 @@ export class OneBotCalls {
   #profileWrites = Promise.resolve();
   #closed = false;
 
-  async #request(send: Send, action: string, params: object, signal?: AbortSignal, timeout = 5_000): Promise<unknown> {
+  async #requestReceipt(send: Send, action: string, params: object, signal?: AbortSignal, timeout = 5_000): Promise<OneBotLegacyPickReceipt> {
     if (this.#closed) throw new OneBotNotSentError($t("lib.adapters.onebot-calls.text_b43e418521"));
     signal?.throwIfAborted();
     const echo = crypto.randomUUID();
@@ -101,12 +102,22 @@ export class OneBotCalls {
       if (!result) throw new Error($t("lib.adapters.onebot-calls.text_16eaffa3f7"));
       if (result.status === "failed") throw new OneBotRejectedError($t("lib.adapters.onebot-calls.text_8a666fcff5"));
       if (result.status !== "ok" || result.retcode !== 0) throw new Error($t("lib.adapters.onebot-calls.text_b19d911f04"));
-      return result.data;
+      return result as OneBotLegacyPickReceipt;
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
       this.#requests.delete(echo);
     }
+  }
+
+  async #request(send: Send, action: string, params: object, signal?: AbortSignal, timeout = 5_000): Promise<unknown> {
+    return (await this.#requestReceipt(send, action, params, signal, timeout)).data;
+  }
+
+  /** Restricted compatibility calls used only by the captured in-process pick facade. */
+  requestLegacyPick(send: Send, request: OneBotLegacyPickRequest, signal: AbortSignal): Promise<OneBotLegacyPickReceipt> {
+    if (!["send_poke", "set_msg_emoji_like", "fetch_emoji_like"].includes(request.action)) throw new TypeError("onebot-pick-action");
+    return this.#requestReceipt(send, request.action, request.params, signal);
   }
 
   async likeSelf(send: Send, userId: number, count: number, signal?: AbortSignal): Promise<number> {

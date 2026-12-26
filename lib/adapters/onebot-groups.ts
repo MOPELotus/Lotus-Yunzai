@@ -10,6 +10,7 @@ import { OneBotNotSentError, type OneBotCalls, type Send } from "./onebot-calls.
 import type { OwnGroupCardAccount } from "./own-group-card.ts";
 import { encodeOneBotForward, encodeOneBotReply } from "./onebot-message.ts";
 import { runTimedWholeMute, type TimedGroupMuteBinding, type TimedGroupMuteResult } from "./group-moderation.ts";
+import { createOneBotLegacyPick } from "./onebot-legacy-pick.ts";
 
 export interface GroupTarget {
   readonly id: number;
@@ -33,6 +34,8 @@ interface Connection {
 interface ConnectedAccount {
   readonly connection: Connection;
   readonly startedAt: number;
+  readonly compatibilityLifetime: AbortController;
+  legacyPick?: ReturnType<typeof createOneBotLegacyPick>;
   nickname?: string;
   nicknameRequested?: boolean;
 }
@@ -49,14 +52,29 @@ export class OneBotGroups implements GroupTransport {
 
   connect(botId: number, connection: Connection): () => void {
     this.#audienceExpected.add(botId);
-    const account = { connection, startedAt: this.#now() };
+    const account: ConnectedAccount = { connection, startedAt: this.#now(), compatibilityLifetime: new AbortController() };
     const previous = this.#connected.get(botId);
     this.#connected.set(botId, account);
+    previous?.compatibilityLifetime.abort();
     previous?.connection.retireMemberDisplay?.();
     if (this.#profilesRequested) this.#requestNickname(botId, account);
     return () => {
+      account.compatibilityLifetime.abort();
       if (this.#connected.get(botId) === account) this.#connected.delete(botId);
     };
+  }
+
+  /** A trusted plugin captures one live session; a reconnect never retargets old objects. */
+  legacyPickAccount(botId: number) {
+    const account = this.#connected.get(botId);
+    if (!account || account.compatibilityLifetime.signal.aborted || account.connection.ownGroupCardAccount?.signal.aborted) return;
+    return account.legacyPick ??= createOneBotLegacyPick({ botId,
+      signal: account.connection.ownGroupCardAccount
+        ? AbortSignal.any([account.compatibilityLifetime.signal, account.connection.ownGroupCardAccount.signal]) : account.compatibilityLifetime.signal,
+      current: () => this.#connected.get(botId) === account,
+      nickname: () => account.nickname ?? account.connection.ownGroupCardAccount?.nickname,
+      request: (request, signal) => account.connection.calls.requestLegacyPick(account.connection.send, request, signal),
+    });
   }
 
   transport(): GroupTransport {

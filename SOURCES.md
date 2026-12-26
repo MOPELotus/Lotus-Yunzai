@@ -81,3 +81,6 @@ Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数
 
 
 通用原生构建来源说明：托管 TuneWeave 1.1.0 选定 6d7df9da27fff91de9cff4d7b460237afe5db07f 源码修复，以固定 revision、源码文件摘要与二进制摘要绑定构建收据，保留上游 MIT OR Apache-2.0 许可。
+
+
+来源说明：参考 TRSS/TimeRainStarSky/Yunzai（GPL-3.0，固定 c2f8433c6ab287b4a99b6b555213e71385f8819b）OneBotv11.js 主动戳一戳、消息回应与回应者查询方法及返回字段契约。宿主独立适配已有 ICQQ 受信 pick 对象契约到 OneBot 并绑定当前连接，断线或替换后失效；不加产品命令/UI，不复制上游实现，不将本机合成 message_id 冒充 ICQQ seq。

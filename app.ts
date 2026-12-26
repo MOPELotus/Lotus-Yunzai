@@ -4194,15 +4194,19 @@ if (import.meta.main) {
         if (milky && !milky.signal.aborted) sessions.push({ id: milky.id, startedAt: milky.startedAt,
           nickname: memberDisplayName(milky.ownGroupCardAccount.nickname) });
         sessions.sort((left, right) => left.startedAt - right.startedAt);
-        const profiles: Record<number, { readonly nickname: string }> = Object.create(null);
+        const profiles: Record<number, { readonly nickname?: string }> = Object.create(null);
         for (const { id, nickname } of sessions) {
-          if (nickname !== undefined && !Object.hasOwn(profiles, id)) profiles[id] = Object.freeze({ nickname });
+          if (!Object.hasOwn(profiles, id)) {
+            const compatibility = groups.legacyPickAccount(id);
+            if (compatibility) profiles[id] = compatibility;
+            else if (nickname !== undefined) profiles[id] = Object.freeze({ nickname });
+          }
         }
         for (const [id, bot] of nativeIcqqBots) profiles[id] = bot as {readonly nickname:string};
         return Object.freeze(profiles);
       },
     }), {get(target, property, receiver) {
-      if (typeof property === "string" && /^[1-9]\d*$/u.test(property)) return nativeIcqqBots.get(Number(property));
+      if (typeof property === "string" && /^[1-9]\d*$/u.test(property)) return nativeIcqqBots.get(Number(property)) ?? groups.legacyPickAccount(Number(property));
       return Reflect.get(target, property, receiver);
     }});
     Object.assign(globalThis, { Bot: legacyBot });
