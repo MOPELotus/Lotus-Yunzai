@@ -5,6 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { hasPublicMode, samePath } from "../lib/private-path.ts";
 import { parseSliderResult } from "../web/icqq-login/slider-result.js";
+import { openIcqqLoginBrowser } from "../lib/adapters/icqq-login-browser.ts";
 
 const actions = new Set(["confirmQrCode", "sendSmsCode", "submitSmsCode", "submitSlider", "resumeAuth", "cancelLogin", "webLink"]);
 const instances = /^[a-z][a-z0-9-]{0,47}$/u;
@@ -20,11 +21,16 @@ export interface LoginCliOptions {
  output: (text: string) => void;
  input?: () => Promise<string>;
  request?: typeof fetch;
+ openBrowser?: typeof openIcqqLoginBrowser;
 }
 /** Local operator helper; no login, challenge or write action is initiated without explicit selection. */
 export async function runIcqqLogin(options: LoginCliOptions) {
  const args = new Map<string,string>();
  for (const value of options.args) {
+  if(value==="--open"){
+   if(args.has("open"))throw new Error("icqq-login-arguments");
+   args.set("open","true");continue;
+  }
   const match=/^--(instance|action|url|input-file|public-url)=(.+)$/u.exec(value);
   if (!match || args.has(match[1]!)) throw new Error("icqq-login-arguments");
   args.set(match[1]!,match[2]!);
@@ -32,6 +38,7 @@ export async function runIcqqLogin(options: LoginCliOptions) {
  const instance=args.get("instance"); const action=args.get("action");
  if (!instance || !instances.test(instance) || (action!==undefined && !actions.has(action))) throw new Error("icqq-login-arguments");
  if(args.has("public-url")&&action!=="webLink")throw new Error("icqq-login-arguments");
+ if(args.has("open")&&action!=="webLink")throw new Error("icqq-login-arguments");
  const base=resolve(options.root,"data/icqq/login");
  const baseInfo=await lstat(base);
  if(!baseInfo.isDirectory() || baseInfo.isSymbolicLink() || hasPublicMode(baseInfo) || !samePath(await realpath(base),base))throw new Error("icqq-login-private-path");
@@ -63,6 +70,10 @@ export async function runIcqqLogin(options: LoginCliOptions) {
   const result=await issued.json() as Record<string,unknown>;const link=typeof result.url==="string"?URL.parse(result.url):null;
   if(!link||link.username||link.password||link.search||!/^\/icqq-login\/[a-f0-9]{32}\/$/u.test(link.pathname)||!/^#ticket=[A-Za-z0-9_-]{43}$/u.test(link.hash)||link.protocol!=="https:"&&!(link.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(link.hostname)))throw new Error("icqq-login-invalid-link");
   if(publicUrl&&link.origin!==new URL(publicUrl).origin)throw new Error("icqq-login-invalid-link");
+  if(args.has("open")){
+   await (options.openBrowser??openIcqqLoginBrowser)(link.href,resolve(options.root,"data/icqq/browser"));
+   options.output(JSON.stringify({instance,opened:true,expiresAt:result.expiresAt}));return;
+  }
   options.output(JSON.stringify({instance,url:link.href,expiresAt:result.expiresAt}));return;
  }
  if(!action){

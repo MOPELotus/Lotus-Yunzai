@@ -180,4 +180,14 @@ bun run icqq:login --instance=main --action=webLink --public-url=https://你的�
 
 ### Android UA 与真实组件加载验证
 
-当前验收范围：验证码回调代码已接入，mock 链路及 15 项 162 断言回归均已通过；已完成隔离 captcha.js 加载前的组件级 Android UA 兼容（仅作用于 JavaScript 可见层，保留真实 Android 浏览器原 UA 与桌面主页面 UA，不改变浏览器 HTTP 请求头），并补齐官方验证码必需 CSP（script-src 的 t.captcha.qq.com、frame-src 的 captcha.gtimg.com、worker-src 的 blob:，继续保持 opaque sandbox 与 nonce/来源校验）。真实组件加载验收仍未完成：实网未拦截环境下官方脚本与内部资源虽可获取，但嵌入页面仍存在加载遮罩，且末轮官方请求出现 403 后已停止重复读取；本次仅使用合成 uin/sid，未在有效真实 QQ 登录挑战下完成验证与 SDK 登录写入。
+在 Windows 部署机上运行以下命令，将示例地址替换为实际访问地址。浏览器会在执行命令的机器上打开。通过 SSH 在 Linux 上运行时，打开的是 Linux 上的浏览器。
+
+```sh
+bun run icqq:login --instance=main --action=webLink --open --public-url=https://bot.example.com
+```
+
+`--open` 会查找本机 Edge 或 Chrome，用独立的私有浏览器配置打开一次性验证页，保留默认浏览器设置和原有配置。一次性链接存入本机私有引导文件，不出现在进程参数或命令行输出中。请本人完成滑块验证，页面会自动回传并提交结果。
+
+网页自身只能调整验证码框内 JavaScript 读取的 UA。使用 `--open` 后，HTTP 请求头和页面 JavaScript 都使用相同的 Android 移动端 UA。不加 `--open` 时，`webLink` 的行为保持不变。
+
+已在本机 Chrome 验证两处 UA 一致。使用模拟账号参数时，嵌入页仍显示「Safety check」遮罩，真人滑块和真实账号登录仍待验证。
