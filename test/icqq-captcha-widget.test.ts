@@ -17,6 +17,7 @@ function fixture(url = 'https://ti.qq.com/safe/tools/captcha/sms-verify-login?ui
   const scripts: Script[] = [];
   const messages: { data: Record<string, unknown>; target: string }[] = [];
   const status = { textContent: '' }, element = {};
+  const events = new Map<string, (event: unknown) => void>();
   const frames: { appId: string; options: Record<string, unknown>; callback: Callback }[] = [];
   const legacy: { element: unknown; options: Record<string, unknown> & { callback: Callback } }[] = [];
   let shows = 0;
@@ -26,7 +27,7 @@ function fixture(url = 'https://ti.qq.com/safe/tools/captcha/sms-verify-login?ui
     capInit?: (element: unknown, options: Record<string, unknown> & { callback: Callback }) => void;
   } = { parent: { postMessage(data, target) { messages.push({ data, target }); } } };
   const context = {
-    URL, window, navigator: { userAgent },
+    URL, window, navigator: { userAgent }, addEventListener: (name: string, handler: (event: unknown) => void) => events.set(name, handler),
     document: { getElementById: (id: string) => id === 'status' ? status : element,
       createElement: () => ({}), head: { append(script: Script) { scripts.push(script); } } },
     location: { hash: '#' + encodeURIComponent(JSON.stringify({ url, parentOrigin: origin, nonce })), pathname: '/icqq-login/captcha/' },
@@ -34,7 +35,7 @@ function fixture(url = 'https://ti.qq.com/safe/tools/captcha/sms-verify-login?ui
   };
   runInNewContext(parametersSource, context);
   runInNewContext(widgetSource, context);
-  return { scripts, messages, status, element, frames, legacy, navigator: context.navigator, shows: () => shows,
+  return { scripts, messages, status, element, frames, legacy, events, navigator: context.navigator, shows: () => shows,
     installNt() {
       window.TencentCaptcha = class {
         constructor(appId: string, callback: Callback, options: Record<string, unknown>) { frames.push({ appId, callback, options }); }
@@ -51,7 +52,8 @@ test('NT widget uses official app and challenge fields and posts a single result
   f.installNt(); f.scripts[0]!.onload!();
   expect(f.frames).toHaveLength(1); expect(f.shows()).toBe(1);
   expect(f.frames[0]!.appId).toBe('2081081773');
-  expect(f.frames[0]!.options).toEqual({ type: 'full', showHeader: false, login_appid: '16', uin: '12345', sid: 'challenge%2Dsession', enableAged: true });
+  const { ready, ...options } = f.frames[0]!.options; expect(typeof ready).toBe('function');
+  expect(options).toEqual({ type: 'full', showHeader: false, login_appid: '16', uin: '12345', sid: 'challenge%2Dsession', enableAged: true });
   expect(f.messages).toHaveLength(0);
   f.frames[0]!.callback({ ret: 0, ticket: 'fixture-ticket', randstr: 'fixture-random', sid: 'untrusted-result-sid' });
   expect(f.messages).toEqual([{ target: origin, data: { type: 'lotus.icqq.captcha', nonce, ticket: 'fixture-ticket', randstr: 'fixture-random', sid: 'challenge%2Dsession' } }]);
@@ -75,7 +77,7 @@ test('official script loading has one fallback and does not start a widget or fa
   f.installNt(); f.scripts[1]!.onload!(); expect(f.shows()).toBe(1);
   expect(f.messages).toHaveLength(0);
   const failed = fixture(); failed.scripts[0]!.onerror!(); failed.scripts[1]!.onerror!();
-  expect(failed.scripts).toHaveLength(2); expect(failed.shows()).toBe(0); expect(failed.messages).toHaveLength(0);
+  expect(failed.scripts).toHaveLength(2); expect(failed.shows()).toBe(0); expect(failed.messages.map(m => m.data.reason)).toEqual(['load']);
   expect(failed.status.textContent).toContain('未能加载');
 });
 
@@ -87,6 +89,7 @@ test('error and terror callbacks never submit a login action', () => {
     { ret: 0, errorCode: 1001, ticket: 'fixture-ticket', randstr: 'fixture-random' },
     { ret: 0, ticket: 'terror_1001_appid_time', randstr: 'fixture-random' },
     { ret: 0, ticket: 'TERROR_1001_appid_time', randstr: 'fixture-random' },
+    { ret: 0, ticket: 'trerror_1001_appid_time', randstr: 'fixture-random' },
     { ret: 0, ticket: '', randstr: 'fixture-random' },
     { ret: 0, ticket: 'fixture-ticket', randstr: '' },
     { ret: 0, ticket: 'fixture-ticket' },
@@ -95,9 +98,11 @@ test('error and terror callbacks never submit a login action', () => {
     { ret: 0, ticket: 'x'.repeat(2049), randstr: 'fixture-random' },
     { ret: 0, ticket: 'fixture-ticket', randstr: 'x'.repeat(2049) },
   ];
-  for (const result of invalid) { callback(result); expect(f.messages).toHaveLength(0); }
+  for (const result of invalid) { callback(result); expect(f.messages.filter(m => m.data.type === 'lotus.icqq.captcha')).toHaveLength(0); }
+  expect(JSON.stringify(f.messages)).not.toContain('fixture-ticket');
+  expect(JSON.stringify(f.messages)).not.toContain('fixture-random');
   callback({ ret: 0, errorCode: 0, ticket: 'fixture-ticket', randstr: 'fixture-random' });
-  expect(f.messages).toHaveLength(1);
+  expect(f.messages.filter(m => m.data.type === 'lotus.icqq.captcha')).toHaveLength(1);
 });
 
 test('legacy capInit retains the issued query and capcd with the same guarded completion channel', () => {
@@ -116,4 +121,34 @@ test('unrecognized NT routes do not load any third-party script', () => {
   const f = fixture('https://ti.qq.com/safe/tools/captcha/unrecognized?uin=12345&sid=session');
   expect(f.scripts).toHaveLength(0); expect(f.messages).toHaveLength(0); expect(f.shows()).toBe(0);
   expect(f.status.textContent).toBe('验证参数已失效。');
+});
+
+
+test('official close and error callbacks report only bounded diagnostic fields and can later succeed', () => {
+  const f = fixture(); f.installNt(); f.scripts[0]!.onload!();
+  (f.frames[0]!.options.ready as () => void)();
+  f.frames[0]!.callback({ ret: 2 });
+  f.frames[0]!.callback({ ret: 0, errorCode: 1001, ticket: 'private-ticket', randstr: 'private-random' });
+  f.frames[0]!.callback({ ret: 0, errorCode: Infinity, ticket: 'private-ticket', randstr: 'private-random' });
+  expect(f.messages.map(m => m.data)).toEqual([
+    { type: 'lotus.icqq.captcha-status', nonce, reason: 'ready' },
+    { type: 'lotus.icqq.captcha-status', nonce, reason: 'closed' },
+    { type: 'lotus.icqq.captcha-status', nonce, reason: 'error', code: 1001 },
+    { type: 'lotus.icqq.captcha-status', nonce, reason: 'error' },
+  ]);
+  expect(f.messages.every(m => m.target === origin)).toBe(true);
+  expect(JSON.stringify(f.messages)).not.toContain('private-');
+  f.frames[0]!.callback({ ret: 0, ticket: 'valid-ticket', randstr: 'valid-random' });
+  expect(f.messages.at(-1)!.data.type).toBe('lotus.icqq.captcha');
+  const count = f.messages.length; f.events.get('securitypolicyviolation')!({ blockedURI: 'https://secret.example?sid=private' });
+  expect(f.messages).toHaveLength(count);
+});
+
+test('resource diagnostics strip URLs, script payloads and CSP details', () => {
+  const f = fixture();
+  f.events.get('securitypolicyviolation')!({ blockedURI: 'https://secret.example?sid=private' });
+  f.events.get('error')!({ filename: 'https://captcha.gtimg.com/sdk.js?ticket=private', message: 'secret-cookie' });
+  f.events.get('error')!({ filename: 'https://evil.example/a.js', message: 'secret-cookie' });
+  expect(f.messages.map(m => m.data.reason)).toEqual(['policy', 'script']);
+  expect(JSON.stringify(f.messages)).not.toMatch(/private|secret|evil/);
 });

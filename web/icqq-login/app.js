@@ -28,7 +28,7 @@ function render(value){
  if(actionError){message(actionError,'error');return;}
  message(value.kind==='qrcode'?'请使用手机 QQ 扫码并确认。':value.kind==='slider'?'需要完成滑块验证。':value.kind==='device'?"请使用手机 QQ 扫描下方二维码完成官方设备验证，完成后返回本页点击“已完成验证，继续登录”。":'需要完成 QQ 官方身份验证。');
 }
-async function request(path,init){const response=await fetch(root+path,{credentials:'same-origin',cache:'no-store',redirect:'error',...init});let result;try{result=await response.json();}catch{throw Error('network');}return{response,result};}
+async function request(path,init){const response=await fetch(root+path,{credentials:'same-origin',cache:'no-store',redirect:'error',...init,signal:AbortSignal.timeout(20000)});let result;try{result=await response.json();}catch{throw Error('network');}return{response,result};}
 async function refresh(){
  clearTimeout(poll);if(pending)return;
  try{const{response,result}=await request('state');if(!response.ok){terminal('failed');return;}render(result);}
@@ -50,13 +50,23 @@ byId('submit-slider').onclick=()=>{const input=byId('slider-result').value.trim(
  if(!data||typeof data.ticket!=='string'||!data.ticket||data.ticket.length>2048||['ticket','randstr','sid'].some(key=>data[key]!==undefined&&(typeof data[key]!=='string'||data[key].length>2048))){message('验证结果格式不正确。','error');return;}void perform('submitSlider',Object.fromEntries(['ticket','randstr','sid'].filter(key=>data[key]!==undefined).map(key=>[key,data[key]])));};
 byId('copy-device').onclick=async()=>{try{await navigator.clipboard.writeText(byId('device-json').value);message('设备资料已复制。');}catch{byId('device-json').select();message('请手动复制已选中的设备资料。');}};
 function openSlider(){
- if(!state?.url)return;const url=new URL(state.url);if(!((url.origin==='https://ssl.captcha.qq.com'&&url.pathname==='/template/wireless_mqq_captcha.html')||(url.origin==='https://ti.qq.com'&&url.pathname==='/safe/tools/captcha/sms-verify-login'))){message('当前验证地址不支持内嵌，请打开 QQ 官方页面并手动填写验证结果。','error');return;}
+ if(!state?.url)return;actionError='';const url=new URL(state.url);if(!((url.origin==='https://ssl.captcha.qq.com'&&url.pathname==='/template/wireless_mqq_captcha.html')||(url.origin==='https://ti.qq.com'&&url.pathname==='/safe/tools/captcha/sms-verify-login'))){message('当前验证地址不支持内嵌，请打开 QQ 官方页面并手动填写验证结果。','error');return;}
  nonce=crypto.randomUUID();frame=document.createElement('iframe');frame.title='QQ 官方滑块验证';frame.sandbox='allow-scripts';
  frame.src='/icqq-login/captcha/#'+encodeURIComponent(JSON.stringify({url:state.url,nonce,parentOrigin:location.origin}));byId('captcha-frame').replaceChildren(frame);
 }
 byId('start-slider').onclick=openSlider;
-addEventListener('message',event=>{if(!frame||event.source!==frame.contentWindow||event.origin!=='null'||!event.data||event.data.type!=='lotus.icqq.captcha'||event.data.nonce!==nonce)return;
- const data=event.data;if(typeof data.ticket!=='string'||!data.ticket||data.ticket.length>2048||typeof data.randstr!=='string'||data.randstr.length>2048)return;
+addEventListener('message',event=>{if(!frame||event.source!==frame.contentWindow||event.origin!=='null'||!event.data||event.data.nonce!==nonce)return;
+ const data=event.data;
+ if(data.type==='lotus.icqq.captcha-status'){
+  const texts={load:'官方验证组件加载失败，可稍后重试。',closed:'你已关闭本次验证，如需继续请点击“打开验证”。',invalid:'验证组件回调格式异常，未向 QQ 提交。',policy:'当前页面策略阻止了验证资源加载，请向维护者提供脱敏后的错误码。',script:'官方验证脚本运行异常，未收到验证结果。',error:"验证返回错误，请稍后重试",ready:'验证组件已显示，请由本人完成验证。'};
+  if(!Object.hasOwn(texts,data.reason))return;
+  const code=Number.isSafeInteger(data.code)&&Math.abs(data.code)<=2147483647?` (${data.code})`:'';
+  actionError=data.reason==='ready'?'':texts[data.reason]+code;
+  if(actionError)message(actionError,'error');else message(texts.ready);
+  return;
+ }
+ if(data.type!=='lotus.icqq.captcha')return;
+ if(typeof data.ticket!=='string'||!data.ticket||data.ticket.length>2048||typeof data.randstr!=='string'||data.randstr.length>2048)return;
  byId('captcha-frame').replaceChildren();frame=undefined;nonce='';void perform('submitSlider',{ticket:data.ticket,randstr:data.randstr,...(typeof data.sid==='string'&&data.sid.length<=2048?{sid:data.sid}:{})});});
 const fragment=location.hash;history.replaceState(null,'',root);
 const ticket=/^#ticket=([A-Za-z0-9_-]{43})$/.exec(fragment)?.[1];

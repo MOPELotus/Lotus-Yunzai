@@ -14,7 +14,17 @@
     status.textContent = '验证参数已失效。'; return;
   }
   let submitted = false;
-  const failure = () => { status.textContent = 'QQ 官方验证码未能加载，请返回重试或使用手动验证。'; };
+  const report = (reason, code) => {
+    if (submitted) return;
+    window.parent.postMessage({ type: 'lotus.icqq.captcha-status', nonce: input.nonce, reason,
+      ...(Number.isSafeInteger(code) && Math.abs(code) <= 2147483647 && { code }) }, parent.origin);
+  };
+  const failure = () => { status.textContent = 'QQ 官方验证码未能加载，请返回重试或使用手动验证。'; report('load'); };
+  addEventListener('securitypolicyviolation', () => report('policy'));
+  addEventListener('error', event => {
+    try { if (['https://captcha.gtimg.com', 'https://ssl.captcha.qq.com', 'https://t.captcha.qq.com'].includes(new URL(event.filename).origin)) report('script'); }
+    catch { /* Do not forward script URLs or error payloads. */ }
+  });
   // Apply the QQ mobile-widget compatibility UA only inside this isolated frame.
   // This changes the SDK's JavaScript-visible UA, not the parent page or HTTP headers.
   try {
@@ -26,10 +36,13 @@
     }
   } catch { failure(); return; }
   const callback = result => {
-    if (submitted || !result || result.ret !== 0 || result.errorCode || typeof result.ticket !== 'string' ||
-        !result.ticket || result.ticket.length > 2048 || /^terror_/i.test(result.ticket) || /[\s\u0000-\u001f\u007f]/u.test(result.ticket) ||
+    if (submitted) return;
+    if (result?.ret === 2) { report('closed'); return; }
+    if (result?.errorCode) { report('error', result.errorCode); return; }
+    if (!result || result.ret !== 0 || typeof result.ticket !== 'string' ||
+        !result.ticket || result.ticket.length > 2048 || /^(?:terror|trerror)_/i.test(result.ticket) || /[\s\u0000-\u001f\u007f]/u.test(result.ticket) ||
         typeof result.randstr !== 'string' || result.randstr.length > 2048 || /[\s\u0000-\u001f\u007f]/u.test(result.randstr) ||
-        parameters.kind === 'nt' && !result.randstr) return;
+        parameters.kind === 'nt' && !result.randstr) { report('invalid'); return; }
     submitted = true;
     window.parent.postMessage({ type: 'lotus.icqq.captcha', nonce: input.nonce, ticket: result.ticket, randstr: result.randstr,
       ...(parameters.sid && { sid: parameters.sid }) }, parent.origin);
@@ -53,6 +66,7 @@
       const captcha = new window.TencentCaptcha(parameters.appId, callback, {
         type: 'full', showHeader: false, login_appid: parameters.loginAppId ?? null,
         uin: parameters.uin, sid: parameters.sid, enableAged: true,
+        ready: () => report('ready'),
       });
       captcha.show();
     }, () => typeof window.TencentCaptcha === 'function');
