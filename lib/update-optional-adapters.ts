@@ -1,3 +1,4 @@
+import { samePath } from "./private-path.ts";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import { cp, lstat, mkdir, readFile, readdir, readlink, realpath, rm } from "node:fs/promises";
@@ -9,7 +10,7 @@ const failure = () => new Error("optional-adapter-update-dependencies");
 const within = (root: string, path: string) => { const sub = relative(root, path); return sub !== ".." && !sub.startsWith(".." + sep) && !isAbsolute(sub); };
 async function physicalFile(path: string) {
   const info = await lstat(path);
-  if (!info.isFile() || info.nlink !== 1 || info.size > 4 * 1024 * 1024 || await realpath(path) !== path) throw failure();
+  if (!info.isFile() || info.nlink !== 1 || info.size > 4 * 1024 * 1024 || !samePath(await realpath(path), path)) throw failure();
   return readFile(path);
 }
 export async function recordOptionalAdapterSelection(root: string, selected: readonly OptionalAdapter[]) {
@@ -17,7 +18,7 @@ export async function recordOptionalAdapterSelection(root: string, selected: rea
   const previous = await selectedOptionalAdapters(root);
   const directory = join(root, "data");
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  if (await realpath(directory) !== directory) throw failure();
+  if (!samePath(await realpath(directory), directory)) throw failure();
   const file = join(root, selectionPath);
   const { open } = await import("node:fs/promises");
   let existing: unknown;
@@ -43,7 +44,7 @@ export async function selectedOptionalAdapters(root: string): Promise<OptionalAd
 
 /** Hash files and relative internal links; absolute/cache/workspace links are never carried into a candidate. */
 async function inventory(root: string, signal?: AbortSignal) {
-  if (!(await lstat(root)).isDirectory() || await realpath(root) !== root) throw failure();
+  if (!(await lstat(root)).isDirectory() || !samePath(await realpath(root), root)) throw failure();
   const hash = createHash("sha256");
   let count = 0, bytes = 0;
   async function walk(directory: string) {

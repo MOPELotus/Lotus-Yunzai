@@ -1,3 +1,4 @@
+import { hasPublicMode, samePath } from "../private-path.ts";
 import {createHash,randomUUID} from "node:crypto";
 import {renameSync} from "node:fs";
 import {mkdir,lstat,realpath,readFile,writeFile,rm} from "node:fs/promises";
@@ -48,9 +49,9 @@ async function privateDirectory(path:string){
  const root=resolve(path);let cursor=parse(root).root;
  for(const part of relative(cursor,root).split(sep).filter(Boolean)){
   cursor=join(cursor,part);await mkdir(cursor,{mode:0o700}).catch((e:NodeJS.ErrnoException)=>{if(e.code!=="EEXIST")throw e;});
-  const stat=await lstat(cursor);if(!stat.isDirectory()||stat.isSymbolicLink()||await realpath(cursor)!==cursor)throw invalid();
+  const stat=await lstat(cursor);if(!stat.isDirectory()||stat.isSymbolicLink()||!samePath(await realpath(cursor), cursor))throw invalid();
  }
- if((await lstat(root)).mode&0o077)throw invalid();return root;
+ if(hasPublicMode(await lstat(root)))throw invalid();return root;
 }
 /** Only actors returned by the trusted current-route member reader can be resolved to profiles. */
 export function createQqBotGroupProfiles(options:QqBotGroupProfilesOptions):QqBotGroupProfileProvider {
@@ -103,7 +104,7 @@ export function createQqBotGroupProfiles(options:QqBotGroupProfilesOptions):QqBo
  const featureKey=(value:string)=>/^[a-z][a-z0-9._-]{0,63}$/u.test(value);
  async function readPreferences():Promise<Preferences>{
   await privateDirectory(join(resolve(options.stateDirectory),stateKey));guard();
-  try{const info=await lstat(file);if(!info.isFile()||info.isSymbolicLink()||(info.mode&0o077)||info.nlink!==1||info.size>3*1024*1024)throw invalid();
+  try{const info=await lstat(file);if(!info.isFile()||info.isSymbolicLink()||hasPublicMode(info)||info.nlink!==1||info.size>3*1024*1024)throw invalid();
    const parsed=JSON.parse(await readFile(file,"utf8"));if(!parsed||parsed.version!==1||!parsed.games||typeof parsed.games!=="object")throw invalid();
    const result:Visibility={};for(const game of games){const values=parsed.games[game];if(values===undefined)continue;if(!values||typeof values!=="object"||Array.isArray(values))throw invalid();
     const safe:Record<string,boolean>={};for(const [owner,value]of Object.entries(values)){if(!/^qqbot_[a-f0-9]{64}$/u.test(owner)||typeof value!=="boolean")throw invalid();safe[owner]=value;}result[game]=safe;}

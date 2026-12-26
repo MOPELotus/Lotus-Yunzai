@@ -1,3 +1,4 @@
+import { samePath } from "./private-path.ts";
 import { mkdir, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { createLocalGit, isGitCheckout, type LocalGit } from "./local-git.ts";
@@ -29,14 +30,14 @@ export async function seedUpdateSubmodules(source: string, destination: string, 
     let physical: string;
     try { physical = await realpath(from); } catch { continue; }
     const within = relative(source, physical);
-    if (physical !== from || isAbsolute(within) || within === ".." || within.startsWith(`..${sep}`) || !await isGitCheckout(git, from)) continue;
+    if (!samePath(physical, from) || isAbsolute(within) || within === ".." || within.startsWith(`..${sep}`) || !await isGitCheckout(git, from)) continue;
     // Reuse only the declared origin, so changed URLs still go through normal Git submodule synchronization.
     if ((await git(from, ["remote", "get-url", "origin"]))?.trimEnd() !== url) continue;
     const entry = await git(destination, ["ls-tree", "-z", "HEAD", "--", path]);
     const revision = entry && /^160000 commit ([a-f0-9]{40}|[a-f0-9]{64})\t/u.exec(entry)?.[1];
     if (!revision || await git(from, ["cat-file", "-t", revision]) !== "commit\n") continue;
     await mkdir(dirname(to), { recursive: true });
-    if (await realpath(dirname(to)) !== dirname(to)) continue;
+    if (!samePath(await realpath(dirname(to)), dirname(to))) continue;
     await checkoutUpdateRevision(from, revision, to, signal);
     await seedUpdateSubmodules(from, to, signal, depth + 1);
   }

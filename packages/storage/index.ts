@@ -4,6 +4,7 @@ const $t = createTextTranslator("storage", messageCatalog.messages);
 import { createClient } from "redis";
 
 export { createRoleJsonArchive, type AcquireRoleArchiveLock } from "./role-json-archive.ts";
+export { hasPublicMode, samePath } from "./private-path.ts";
 
 export interface StorageConnectionOptions {
   readonly socketPath?: string;

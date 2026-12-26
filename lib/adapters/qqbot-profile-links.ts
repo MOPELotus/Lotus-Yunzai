@@ -1,3 +1,4 @@
+import { hasPublicMode, samePath } from "../private-path.ts";
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { chmod, lstat, realpath } from "node:fs/promises";
@@ -11,10 +12,10 @@ const realm=(m:Pick<ProtocolIncomingMessage,"scope">)=>JSON.stringify([m.scope.a
 interface Pending {code:string;realm:string;owner:string;expires:number;candidate:string|null;group_id:string|null;viewed:number;context:string;epoch:string}
 interface Link {alias:string;realm:string;owner:string;group_id:string;generation:string;context:string;epoch:string;owner_context:string;owner_epoch:string}
 export async function createQqBotProfileLinks(directory:string,clock=Date.now){
- if(await realpath(directory)!==directory)throw new Error("qqbot-links-path");
+ if(!samePath(await realpath(directory), directory))throw new Error("qqbot-links-path");
  const path=join(directory,"links.sqlite");
  const info=await lstat(path).catch((e:NodeJS.ErrnoException)=>{if(e.code!=="ENOENT")throw e;});
- if(info&&(!info.isFile()||info.isSymbolicLink()||(info.mode&0o077)||info.nlink!==1))throw new Error("qqbot-links-path");
+ if(info&&(!info.isFile()||info.isSymbolicLink()||hasPublicMode(info)||info.nlink!==1))throw new Error("qqbot-links-path");
  const db=new Database(path);await chmod(path,0o600);
  db.exec("PRAGMA busy_timeout=2000;CREATE TABLE IF NOT EXISTS pending(code TEXT PRIMARY KEY,realm TEXT NOT NULL,owner TEXT NOT NULL,expires INTEGER NOT NULL,candidate TEXT,group_id TEXT,viewed INTEGER NOT NULL DEFAULT 0);CREATE TABLE IF NOT EXISTS links(alias TEXT PRIMARY KEY,realm TEXT NOT NULL,owner TEXT NOT NULL,group_id TEXT NOT NULL)");
  if(!(db.query("PRAGMA table_info(links)").all() as {name:string}[]).some(row=>row.name==="generation"))db.exec("ALTER TABLE links ADD COLUMN generation TEXT NOT NULL DEFAULT ''");

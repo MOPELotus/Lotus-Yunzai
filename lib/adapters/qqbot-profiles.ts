@@ -1,3 +1,4 @@
+import { hasPublicMode, samePath } from "../private-path.ts";
 import { createTranslator } from "../../packages/i18n/index.ts";
 import catalog from "../../i18n/zh-CN.json";
 const text = createTranslator("core", catalog.messages);
@@ -43,7 +44,7 @@ async function migratePrivateOwner(directory:string,owner:string,current:()=>boo
     const match=/^1(?:-([1-9]\d{0,2}))?\.yaml$/u.exec(name);if(!match)continue;
     const id=Number(match[1]??1);if(id>MAX_PROFILE_ID)throw new Error("qqbot-profile-migration");
     guard();const path=join(directory,name),stat=await lstat(path);
-    if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||(stat.mode&0o077))throw new Error("qqbot-profile-migration");
+    if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||hasPublicMode(stat))throw new Error("qqbot-profile-migration");
     await createProfileStore(directory).describe("1",id);
     const original=await readFile(path);const parsed=Bun.YAML.parse(original.toString("utf8")) as Record<string,unknown>;
     const user=parsed.user!==null&&typeof parsed.user==="object"?parsed.user as Record<string,unknown>:{};
@@ -54,7 +55,7 @@ async function migratePrivateOwner(directory:string,owner:string,current:()=>boo
       if(!(await readFile(path)).equals(original))throw new Error("qqbot-profile-migration-changed");
       await link(staged,target).catch(async(e:NodeJS.ErrnoException)=>{
         if(e.code!=="EEXIST")throw e;const info=await lstat(target);
-        if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||(info.mode&0o077)||(await readFile(target,"utf8"))!==migrated)throw new Error("qqbot-profile-migration-conflict");
+        if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||hasPublicMode(info)||(await readFile(target,"utf8"))!==migrated)throw new Error("qqbot-profile-migration-conflict");
       });
       guard();if(!(await readFile(path)).equals(original))throw new Error("qqbot-profile-migration-changed");await rm(path);
     }finally{await rm(staged,{force:true});}
@@ -65,9 +66,9 @@ async function prepareProfileRoot(root:string){
   for(const component of relative(cursor,base).split(sep).filter(Boolean)){
     cursor=join(cursor,component);let info=await lstat(cursor).catch((e:NodeJS.ErrnoException)=>{if(e.code!=="ENOENT")throw e;});
     if(!info){await mkdir(cursor,{mode:0o700}).catch((e:NodeJS.ErrnoException)=>{if(e.code!=="EEXIST")throw e;});info=await lstat(cursor);}
-    if(!info.isDirectory() || info.isSymbolicLink() || await realpath(cursor)!==cursor)throw new Error("qqbot-profile-path");
+    if(!info.isDirectory() || info.isSymbolicLink() || !samePath(await realpath(cursor), cursor))throw new Error("qqbot-profile-path");
   }
-  if(await realpath(base)!==base || !(await lstat(base)).isDirectory() || ((await lstat(base)).mode&0o077))throw new Error("qqbot-profile-path");
+  if(!samePath(await realpath(base), base) || !(await lstat(base)).isDirectory() || hasPublicMode(await lstat(base)))throw new Error("qqbot-profile-path");
   return base;
 }
 async function storeAt(root:string,principal:string,current:()=>boolean=()=>true){
@@ -75,7 +76,7 @@ async function storeAt(root:string,principal:string,current:()=>boolean=()=>true
   const base=await prepareProfileRoot(root);
   const path=join(base,principal);await mkdir(path,{mode:0o700}).catch((e:NodeJS.ErrnoException)=>{if(e.code!=="EEXIST")throw e;});
   const stat=await lstat(path);
-  if(!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode&0o077) || await realpath(path)!==path)throw new Error("qqbot-profile-path");
+  if(!stat.isDirectory() || stat.isSymbolicLink() || hasPublicMode(stat) || !samePath(await realpath(path), path))throw new Error("qqbot-profile-path");
   const owner=`qqbot_${principal}`;await migratePrivateOwner(path,owner,current);
   return createProfileStore(path,{scopedOwner:owner,current});
 }
@@ -164,7 +165,7 @@ export function createQqBotProfileCommands(options: QqBotProfileOptions) {
       const filenames=await readdir(directory);if(filenames.length>1024)throw Error("qqbot-lifecycle-journal-limit");
       for(const filename of filenames){
         if(!/^[a-f0-9]{64}\.json$/u.test(filename))continue;
-        const info=await lstat(join(directory,filename));if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||(info.mode&0o077)||info.size>16384)throw Error("qqbot-lifecycle-journal-file");
+        const info=await lstat(join(directory,filename));if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||hasPublicMode(info)||info.size>16384)throw Error("qqbot-lifecycle-journal-file");
         const target=JSON.parse(await readFile(join(directory,filename),"utf8")) as Revocation;
         validateLifecycle(target.scope,target.conversation,target.actor,target.eventId);
         if(!target.conversation&&!lifecycleText(target.guildId)||target.channelId!==undefined&&!lifecycleText(target.channelId)||revocationKey(target)+".json"!==filename)throw Error("qqbot-lifecycle-journal");

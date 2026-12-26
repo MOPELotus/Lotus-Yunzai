@@ -1,3 +1,4 @@
+import { samePath } from "./private-path.ts";
 import { prepareUpdateOptionalAdapters } from "./update-optional-adapters.ts";
 import { seedUpdateSubmodules } from "./update-submodules.ts";
 import type { ManagedUpdateProgress } from "./managed-update-protocol.ts";
@@ -116,7 +117,7 @@ async function verifyStagedPins(directory: string, signal?: AbortSignal) {
   });
   for (const { path, revision } of pins) {
     const child = join(directory, path);
-    if (!within(directory, child) || await realpath(child) !== child || await readActiveRevision(child, signal) !== revision) {
+    if (!within(directory, child) || !samePath(await realpath(child), child) || await readActiveRevision(child, signal) !== revision) {
       throw new Error($t("lib.update-staging.text_390b41d6d0"));
     }
     await verifyStagedPins(child, signal);
@@ -152,7 +153,7 @@ function dotenvFile(name: string): boolean {
 async function pluginStatePaths(
   source: string, tracked: boolean, stateDirectories = pluginStateDirectories,
 ): Promise<string[]> {
-  if (await realpath(source) !== source) throw new Error($t("lib.update-staging.text_ab6672606a"));
+  if (!samePath(await realpath(source), source)) throw new Error($t("lib.update-staging.text_ab6672606a"));
   const paths = (await readdir(source)).filter((name) => dotenvFile(name) ||
     (tracked && stateDirectories.includes(name)));
   if (!tracked || !paths.length) return paths.map((path) => `plugins/${basename(source)}/${path}`);
@@ -179,7 +180,7 @@ async function probeStagedUpdate(
     if (!within(directory, parent)) throw new Error($t("lib.update-staging.text_1de9964b9a"));
     while (parent !== directory) {
       try {
-        if (await realpath(parent) !== parent) throw new Error($t("lib.update-staging.text_bd9579fbe1"));
+        if (!samePath(await realpath(parent), parent)) throw new Error($t("lib.update-staging.text_bd9579fbe1"));
       } catch (error) {
         if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") throw error;
       }
@@ -248,7 +249,7 @@ export async function stageUpdate(
     await initializeUpdateSubmodules(directory, cache, signal);
     const pluginRoot = join(directory, "plugins");
     await mkdir(pluginRoot, { recursive: true });
-    if (await realpath(pluginRoot) !== pluginRoot) throw new Error($t("lib.update-staging.text_e7aa5dafcd"));
+    if (!samePath(await realpath(pluginRoot), pluginRoot)) throw new Error($t("lib.update-staging.text_e7aa5dafcd"));
     const [trackedActive, trackedCandidate] = await Promise.all([trackedPluginNames(host), trackedPluginNames(directory)]);
     const retainedBuiltIns = [...builtIns].filter((name) => trackedActive.has(name) && trackedCandidate.has(name));
     const copies: { source: string; head: string; destination: string; stagedHead: string; target?: ReadyUpdate }[] = [];

@@ -1,3 +1,4 @@
+import { samePath } from "./private-path.ts";
 import { lstat, readdir, readFile, readlink, realpath, rm, statfs } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { lockFile } from './file-lock.ts';
@@ -67,7 +68,7 @@ export async function pruneUpdateBackups(active: string, minimumFreeBytes = 0): 
       if (entries.some(name => persistentDirectories.includes(name as typeof persistentDirectories[number]) || isUpdateDotenvPath(name))) continue;
       // Recheck directly before deleting; rm removes symlinks without following their targets.
       const info = await lstat(path);
-      if (!info.isDirectory() || info.isSymbolicLink() || await realpath(path) !== path || relative(parent, path).includes(sep)) continue;
+      if (!info.isDirectory() || info.isSymbolicLink() || !samePath(await realpath(path), path) || relative(parent, path).includes(sep)) continue;
       await rm(path, { recursive: true, force: true });
       removed.push(path);
     }

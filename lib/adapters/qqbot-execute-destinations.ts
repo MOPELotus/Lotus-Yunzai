@@ -1,3 +1,4 @@
+import { hasPublicMode, samePath } from "../private-path.ts";
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,lstat,realpath,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
@@ -9,10 +10,10 @@ export interface QqBotExecuteDestination{readonly target:ProtocolProactiveTarget
 export function createQqBotExecuteDestinations(options:{directory:string;signal:AbortSignal;clock?:()=>number}){
  const root=resolve(options.directory),now=options.clock??Date.now,serial=new Map<string,Promise<unknown>>();let closed=false;
  const keyFor=(key:string)=>createHash('sha256').update(key).digest('hex');
- async function directory(){await mkdir(root,{recursive:true,mode:0o700});const info=await lstat(root);if(!info.isDirectory()||info.isSymbolicLink()||(info.mode&0o077)||await realpath(root)!==root)throw Error('qqbot-execute-destination-path');}
+ async function directory(){await mkdir(root,{recursive:true,mode:0o700});const info=await lstat(root);if(!info.isDirectory()||info.isSymbolicLink()||hasPublicMode(info)||!samePath(await realpath(root), root))throw Error('qqbot-execute-destination-path');}
  const validTarget=(target:ProtocolProactiveTarget,key:string)=>target?.scope?.adapter==='qqbot'&&typeof target.token==='string'&&/^[A-Za-z0-9_-]{43}$/u.test(target.token)&&protocolConversationKey(target)===key;
  async function read(key:string){await directory();const file=join(root,keyFor(key)+'.json');const info=await lstat(file).catch((error:NodeJS.ErrnoException)=>{if(error.code!=='ENOENT')throw error;});if(!info)return;
-  if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||(info.mode&0o077)||info.size>256*1024)throw Error('qqbot-execute-destination-file');
+  if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||hasPublicMode(info)||info.size>256*1024)throw Error('qqbot-execute-destination-file');
   const value=JSON.parse(await readFile(file,'utf8')) as SavedDestination;
   if(value.version!==1||value.key!==key||!Number.isFinite(value.seenAt)||!validTarget(value.target,key)||!value.actors||typeof value.actors!=='object'||Object.keys(value.actors).length>512||Object.entries(value.actors).some(([actor,revision])=>!actor||actor.length>512||typeof revision!=='string'||!revision||revision.length>256))throw Error('qqbot-execute-destination-data');return value;
  }

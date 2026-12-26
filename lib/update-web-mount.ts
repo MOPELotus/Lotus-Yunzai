@@ -1,3 +1,4 @@
+import { hasPublicMode, samePath } from "./private-path.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -62,13 +63,13 @@ async function managedSocketDirectory(root: string, socket: string) {
     if (resolved && installedPath(root, resolved) !== undefined) throw new WebMountUpdateError(socketError);
     return;
   }
-  if (!path || (resolved && parent !== resolved)) throw new WebMountUpdateError(socketError);
+  if (!path || (resolved && !samePath(resolved, parent))) throw new WebMountUpdateError(socketError);
   // The activation already moves these ancestors. Never add overlapping paths.
   if (persistent.has(path.split(sep)[0]!)) return;
   const parentInfo = await info(parent);
   if (!parentInfo) return;
   const uid = process.getuid?.();
-  if (!parentInfo.isDirectory() || parentInfo.uid !== uid || (parentInfo.mode & 0o7777) !== 0o700) {
+  if (!parentInfo.isDirectory() || (uid !== undefined && parentInfo.uid !== uid) || (process.platform !== "win32" && (parentInfo.mode & 0o7777) !== 0o700)) {
     throw new WebMountUpdateError(socketError);
   }
 
@@ -78,9 +79,9 @@ async function managedSocketDirectory(root: string, socket: string) {
     const entryInfo = await info(join(parent, entry));
     if (!entryInfo) continue;
     const allowed = entry === endpoint
-      ? entryInfo.isSocket() && (entryInfo.mode & 0o7777) === 0o600
+      ? entryInfo.isSocket() && (process.platform === "win32" || (entryInfo.mode & 0o7777) === 0o600)
       : [lock, lock + "-journal", lock + "-wal", lock + "-shm"].includes(entry) && entryInfo.isFile();
-    if (!allowed || entryInfo.uid !== uid || (entryInfo.mode & 0o077) !== 0) throw new WebMountUpdateError(socketError);
+    if (!allowed || (uid !== undefined && entryInfo.uid !== uid) || hasPublicMode(entryInfo)) throw new WebMountUpdateError(socketError);
   }
   return path.split(sep).join("/");
 }

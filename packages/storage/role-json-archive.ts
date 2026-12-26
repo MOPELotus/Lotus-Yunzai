@@ -1,3 +1,4 @@
+import { samePath } from "./private-path.ts";
 import { createTranslator as createTextTranslator } from "../i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("storage", messageCatalog.messages);
@@ -141,7 +142,7 @@ export function createRoleJsonArchive(
       const root = await realpath(directory);
       const target = join(root, qq);
       if (create) await mkdir(target, { recursive: true, mode: 0o700 });
-      if (!(await lstat(target)).isDirectory() || await realpath(target) !== target) {
+      if (!(await lstat(target)).isDirectory() || !samePath(await realpath(target), target)) {
         throw new Error($t("role-json-archive.text_e33b804f96", { "subject": subject }));
       }
       return target;

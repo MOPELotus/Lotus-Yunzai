@@ -1,3 +1,4 @@
+import { hasPublicMode, samePath } from "../private-path.ts";
 import {createHash,randomBytes} from "node:crypto";
 import {mkdir,lstat,realpath,readFile,open,rename,rm} from "node:fs/promises";
 import {dirname,resolve} from "node:path";
@@ -48,9 +49,9 @@ export function createQqBotNotices(options:QqBotNoticeOptions){
  const duration=options.deadlineMs??20_000;if(!Number.isSafeInteger(duration)||duration<1||duration>20_000)throw Error("qqbot-notice-deadline");
  const file=resolve(typeof options.file==="string"?options.file:fileURLToPath(options.file)),directory=dirname(file),clock=options.clock??Date.now;
  const local=new AbortController(),signal=AbortSignal.any([local.signal,options.signal]);let state=empty(),closed=false,queue=Promise.resolve();
- const ready=(async()=>{await mkdir(directory,{recursive:true,mode:0o700});const folder=await lstat(directory);if(!folder.isDirectory()||folder.isSymbolicLink()||(folder.mode&0o077)||await realpath(directory)!==directory)throw Error("qqbot-notice-private-path");
+ const ready=(async()=>{await mkdir(directory,{recursive:true,mode:0o700});const folder=await lstat(directory);if(!folder.isDirectory()||folder.isSymbolicLink()||hasPublicMode(folder)||!samePath(await realpath(directory), directory))throw Error("qqbot-notice-private-path");
   const info=await lstat(file).catch(error=>{if((error as NodeJS.ErrnoException).code==="ENOENT")return;throw error;});if(!info)return;
-  if(!info.isFile()||info.isSymbolicLink()||(info.mode&0o077)||info.size>1024*1024)throw Error("qqbot-notice-private-file");
+  if(!info.isFile()||info.isSymbolicLink()||hasPublicMode(info)||info.size>1024*1024)throw Error("qqbot-notice-private-file");
   const value=object(JSON.parse(await readFile(file,"utf8")));
   if(!value||value.version!==1||!Array.isArray(value.subscriptions)||value.subscriptions.length>256||!value.subscriptions.every(validSubscription)||new Set(value.subscriptions.map(row=>row.key)).size!==value.subscriptions.length||!Array.isArray(value.blocked)||value.blocked.length>512||!value.blocked.every(conversationKey)||!object(value.seen)||Object.keys(value.seen as object).length>2048||!Object.entries(value.seen as object).every(([key,value])=>/^[a-f0-9]{64}$/u.test(key)&&Number.isSafeInteger(value))||!object(value.roles)||Object.keys(value.roles as object).length>512||!Object.entries(value.roles as object).every(([key,value])=>/^[a-f0-9]{64}$/u.test(key)&&typeof value==="boolean"))throw Error("qqbot-notice-state");
   state=value as unknown as State;

@@ -1,3 +1,4 @@
+import { hasPublicMode, samePath } from "../private-path.ts";
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, renameSync } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promises';
@@ -42,7 +43,7 @@ export function createQqBotTaskRuntime(options:QqBotTaskRuntimeOptions){
  function mutate<T>(action:()=>Promise<T>):Promise<T>{const run=mutation.then(action);mutation=run.then(()=>{},()=>{});return run;}
  let closed=false, timer:ReturnType<typeof setInterval>|undefined;
  const report=(id:string,stage:Parameters<NonNullable<QqBotTaskRuntimeOptions['onStatus']>>[0]['stage'],status:string)=>{try{options.onStatus?.({id,stage,status});}catch{}};
- async function ensure(){await mkdir(directory,{recursive:true,mode:0o700});const info=await lstat(directory);if(!info.isDirectory()||info.isSymbolicLink()||(info.mode&0o077)||await realpath(directory)!==directory)throw Error('qqbot-task-directory');}
+ async function ensure(){await mkdir(directory,{recursive:true,mode:0o700});const info=await lstat(directory);if(!info.isDirectory()||info.isSymbolicLink()||hasPublicMode(info)||!samePath(await realpath(directory), directory))throw Error('qqbot-task-directory');}
  async function persist(job:Job, guard:()=>boolean=()=>true){
   await ensure();const tmp=join(directory,'.'+randomUUID());let handle;
   try{handle=await open(tmp,constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY|constants.O_NOFOLLOW,0o600);await handle.writeFile(JSON.stringify(job));await handle.sync();await handle.close();handle=undefined;
@@ -102,7 +103,8 @@ export function createQqBotTaskRuntime(options:QqBotTaskRuntimeOptions){
  async function restore(){
   await ensure();const names=await readdir(directory);if(names.length>2048)throw Error('qqbot-task-limit');
   for(const name of names){if(closed||options.signal.aborted)return;if(!/^[a-f0-9]{64}\.json$/u.test(name))continue;let handle;
-   try{handle=await open(join(directory,name),constants.O_RDONLY|constants.O_NOFOLLOW);const info=await handle.stat();if(!info.isFile()||(info.mode&0o077)||info.size>65536)throw Error();const job=JSON.parse(await handle.readFile('utf8')) as Job;
+   try{const path=join(directory,name),before=process.platform==='win32'?await lstat(path):undefined;if(before&&(!before.isFile()||before.isSymbolicLink()||!samePath(await realpath(path),path)))throw Error();
+    handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);const info=await handle.stat();if(!info.isFile()||hasPublicMode(info)||info.size>65536||(before&&(info.dev!==before.dev||info.ino!==before.ino)))throw Error();const job=JSON.parse(await handle.readFile('utf8')) as Job;
     if(job.version!==1||job.id!==name.slice(0,-5)||!validTask(job)||!job.authRevision||(job.deliveryClaims!==undefined&&(!Array.isArray(job.deliveryClaims)||job.deliveryClaims.length>128||!job.deliveryClaims.every(value=>typeof value==='string'&&/^[a-f0-9]{64}$/u.test(value))))||!Number.isFinite(job.nextAt)||!job.origin||job.origin.parts.length!==0||!job.target||job.target.token.length!==43||protocolConversationKey(job.target)!==protocolConversationKey(job.origin))throw Error();
     const scope=await options.resolveScope(job.origin,options.signal);if(options.signal.aborted||closed)return;if(!scope||!matches(scope,job)){await remove(job.id);continue;}if((job.scope==='conversation-singleton'||job.scope==='guild-singleton')&&await singletonAllowed(job.origin,scope,options.signal,job.target)===false){await remove(job.id);continue;}if(!closed&&!options.signal.aborted)jobs.set(job.id,{job,controller:new AbortController()});
    }catch{report(name.slice(0,-5),'restore','invalid');}finally{await handle?.close();}
