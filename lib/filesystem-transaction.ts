@@ -15,6 +15,7 @@ export async function exists(path: string): Promise<boolean> {
 }
 
 export async function syncDirectory(path: string) {
+  if (process.platform === "win32") return;
   const handle = await open(path, "r");
   try {
     await handle.sync();
