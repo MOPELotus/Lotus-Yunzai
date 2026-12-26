@@ -9,6 +9,7 @@ import { prepareMigrationFilesystemSync } from "../migration-filesystem-sync.ts"
 import { lockFile } from "../file-lock.ts";
 import { isManagedPluginDirectory } from "../managed-update-protocol.ts";
 import { planMigration, withinInstallation, type LegacyMigrationPlan } from "./migration-plan.ts";
+import { samePath } from "../private-path.ts";
 
 const blockSize = 128 * 1024;
 const sourceChanged = () => new Error($t("lib.plugins.legacy-backup-stage.text_376ba5efee"));
@@ -94,6 +95,7 @@ async function transferFile(source: string, destination: string, info: Stats, co
 }
 
 async function syncDirectory(path: string) {
+  if (process.platform === "win32") return;
   const directory = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
     await directory.sync();
@@ -112,6 +114,9 @@ async function transferTree(source: string, destination: string, copy: boolean, 
 
   if (info.isDirectory()) {
     if (copy) await mkdir(destination, { mode: 0o700 });
+    const copiedDirectory = copy && process.platform === "win32" ? await lstat(destination) : undefined;
+    if (copiedDirectory && (!copiedDirectory.isDirectory() || copiedDirectory.isSymbolicLink() ||
+        !samePath(await realpath(destination), destination))) throw collision();
     const names = (await readdir(source)).filter(archivedName).sort();
     if (!copy && !isDeepStrictEqual(names, (await readdir(destination)).filter(archivedName).sort())) throw collision();
     for (const name of names) {
@@ -119,16 +124,22 @@ async function transferTree(source: string, destination: string, copy: boolean, 
       await transferTree(join(source, name), join(destination, name), copy, signal, deferredSync);
     }
     if (copy) {
-      const folder = await open(destination, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-      try {
-        const owner = await folder.stat();
-        if ((info.mode & 0o6000) && (owner.uid !== info.uid || owner.gid !== info.gid)) {
-          throw new Error($t("lib.plugins.legacy-backup-stage.text_2afd7ae6be"));
+      if (copiedDirectory) {
+        const current = await lstat(destination);
+        if (!current.isDirectory() || current.isSymbolicLink() || current.dev !== copiedDirectory.dev ||
+            current.ino !== copiedDirectory.ino || !samePath(await realpath(destination), destination)) throw collision();
+      } else {
+        const folder = await open(destination, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+        try {
+          const owner = await folder.stat();
+          if ((info.mode & 0o6000) && (owner.uid !== info.uid || owner.gid !== info.gid)) {
+            throw new Error($t("lib.plugins.legacy-backup-stage.text_2afd7ae6be"));
+          }
+          await folder.chmod(fileMode(info));
+          if (!deferredSync) await folder.sync();
+        } finally {
+          await folder.close();
         }
-        await folder.chmod(fileMode(info));
-        if (!deferredSync) await folder.sync();
-      } finally {
-        await folder.close();
       }
     }
   } else if (info.isSymbolicLink()) {

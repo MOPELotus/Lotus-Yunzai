@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { checkinHandbackHoldStage, isCheckinScheduleDate, legacyUnconfirmedStage, parseCheckinSchedulePlan,
   type CheckinScheduleEntry, type CheckinSchedulePlan } from "./checkin-schedule-plan.ts";
 import { lockFile } from "./file-lock.ts";
+import { samePath } from "./private-path.ts";
 
 interface ScheduleUpdate<T> {
   readonly plan?: CheckinSchedulePlan;
@@ -50,7 +51,7 @@ async function scheduleDirectory(path: string, create: boolean): Promise<Stats |
     });
     info = await named(path);
   }
-  if (!info?.isDirectory() || await realpath(path) !== path) {
+  if (!info?.isDirectory() || !samePath(await realpath(path), path)) {
     throw new Error($t("lib.checkin-schedule-store.text_25b8af08bb"));
   }
   return info;
@@ -247,9 +248,11 @@ export function createCheckinScheduleStore(path: string, legacy: readonly { id: 
     verifyScope();
     const { file, stage, lock } = files(date);
     const initial = (await scheduleDirectory(directory, true))!;
-    const anchor = await open(directory, safeRead | constants.O_DIRECTORY);
+    const anchor = process.platform === "win32" ? undefined : await open(directory, safeRead | constants.O_DIRECTORY);
     try {
-      if (!sameInode(initial, await anchor.stat())) throw new Error($t("lib.checkin-schedule-store.text_45300fc505"));
+      if (anchor) {
+        if (!sameInode(initial, await anchor.stat())) throw new Error($t("lib.checkin-schedule-store.text_45300fc505"));
+      } else await assertDirectory(directory, initial);
       await checkLock(lock);
       const database = await lockFile(lock, $t("lib.checkin-schedule-store.text_6cca4c5a33"));
       try {
@@ -288,7 +291,8 @@ export function createCheckinScheduleStore(path: string, legacy: readonly { id: 
             linkSync(stage, file);
             unlinkSync(stage);
           }
-          await anchor.sync();
+          if (anchor) await anchor.sync();
+          else await assertDirectory(directory, initial);
         } finally {
           const staged = await output.stat();
           await output.close();
@@ -299,7 +303,7 @@ export function createCheckinScheduleStore(path: string, legacy: readonly { id: 
         database.close();
       }
     } finally {
-      await anchor.close();
+      await anchor?.close();
     }
   }
 

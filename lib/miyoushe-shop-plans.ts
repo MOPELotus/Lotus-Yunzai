@@ -255,8 +255,10 @@ function createStore(file: string, legacyFiles: NonNullable<Options["legacyFiles
           await output.sync();
         } finally { await output.close(); }
         await rename(stage, file);
-        const anchor = await open(directory, constants.O_DIRECTORY);
-        try { await anchor.sync(); } finally { await anchor.close(); }
+        if (process.platform !== "win32") {
+          const anchor = await open(directory, constants.O_DIRECTORY);
+          try { await anchor.sync(); } finally { await anchor.close(); }
+        }
       } finally { await rm(stage, { force: true }); }
       return result;
     } finally { guard.close(); }

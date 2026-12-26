@@ -7,6 +7,7 @@ import { link, lstat, open, readdir, realpath, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
+import { samePath } from "./private-path.ts";
 
 const dailyLog = /^command\.(\d{4}-\d{2}-\d{2})\.log(?:\.gz)?$/u;
 const retainedArchives = 180;
@@ -55,7 +56,7 @@ async function archive(source: string, signal?: AbortSignal) {
       if ((error as NodeJS.ErrnoException | undefined)?.code === "EEXIST") return;
       throw error;
     }
-    await sync(dirname(source), constants.O_RDONLY | constants.O_DIRECTORY);
+    if (process.platform !== "win32") await sync(dirname(source), constants.O_RDONLY | constants.O_DIRECTORY);
     if (unchanged(before, await lstat(source))) await unlink(source);
   } finally {
     try {
@@ -72,7 +73,7 @@ export async function archiveRuntimeLogs(directory: string, currentFilename: str
   const currentDate = dailyLog.exec(currentFilename)?.[1];
   if (!currentDate || !currentFilename.endsWith(".log")) return;
   signal?.throwIfAborted();
-  if (await realpath(directory) !== directory) throw new Error($t("lib.runtime-log-archive.text_47964e017d"));
+  if (!samePath(await realpath(directory), directory)) throw new Error($t("lib.runtime-log-archive.text_47964e017d"));
   const previous: string[] = [];
   const archived: string[] = [];
   for (const file of await readdir(directory, { withFileTypes: true })) {

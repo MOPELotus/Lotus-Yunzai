@@ -200,8 +200,10 @@ function createJournal(file: string, legacy: readonly string[], requireExisting:
         verifyScope();
         // Publish synchronously so revocation cannot run between the last check and atomic rename.
         renameSync(temporary, file);
-        const anchor = await open(directory, constants.O_DIRECTORY);
-        try { await anchor.sync(); } finally { await anchor.close(); }
+        if (process.platform !== "win32") {
+          const anchor = await open(directory, constants.O_DIRECTORY);
+          try { await anchor.sync(); } finally { await anchor.close(); }
+        }
       } finally { await rm(temporary, { force: true }); }
       return true;
     } finally { lock.close(); }
