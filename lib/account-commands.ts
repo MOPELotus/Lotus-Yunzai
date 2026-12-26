@@ -171,12 +171,19 @@ export function accountCommands(
   function clear(id: number): CommandHandler {
     return async (argument, context) => {
       if (argument) return $t("lib.account-commands.text_b605222a05");
-      if (!accountCommandIdentity(context, options.profileScope)) return $t("lib.account-commands.text_ed7488ebef");
+      const identity = accountCommandIdentity(context, options.profileScope);
+      if (!identity) return $t("lib.account-commands.text_ed7488ebef");
+      const signal = identity.signal ?? new AbortController().signal;
 
       try {
-        await profiles.clearLogin(accountCommandIdentity(context, options.profileScope)!.owner, id);
+        const current = await profiles.checkinSettings(identity.owner, id);
+        await profiles.clearLogin(identity.owner, id, {
+          revision: current.revision, signal, canCommit: identity.current, verify: identity.verify,
+        });
+        if (!identity.current()) return [];
         return $t("lib.account-commands.text_3db385c0e4", { "id": id });
       } catch {
+        if (!identity.current()) return [];
         return $t("lib.account-commands.text_e959863834", { "id": id });
       }
     };
