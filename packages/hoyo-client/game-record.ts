@@ -47,6 +47,7 @@ const zzzCardPaths = {
   "zzz-deadly": "hadal_mem_detail_v2",
   "zzz-holo-boss": "holo_boss_detail",
   "zzz-void-front": "void_front_battle_period_detail",
+  "zzz-curtain": "void_front_battle_period_detail_v2",
   "zzz-climbing-tower": "climbing_tower_detail",
   "zzz-hollow-abstract": "abyss_abstract",
   "zzz-hollow-detail": "abyss_detail",
@@ -59,7 +60,7 @@ const genshinPanelPaths = {
   "genshin-panel-list": "character/list",
   "genshin-panel-detail": "character/detail",
 } as const;
-type ZzzPeriodRecord = "zzz-hadal" | "zzz-deadly" | "zzz-holo-boss" | "zzz-void-front";
+type ZzzPeriodRecord = "zzz-hadal" | "zzz-deadly" | "zzz-holo-boss" | "zzz-void-front" | "zzz-curtain";
 type RecordOptions = { readonly signal?: AbortSignal } & (
   { readonly kind: "daily-note" | "genshin-index" | "genshin-gcg-deck" | "genshin-gcg-collection-summary" | "starrail-avatar-info" | "starrail-index" | "starrail-avatar-basic" | "starrail-grid-fight" | "genshin-panel-list" |
     Exclude<keyof typeof zzzCardPaths, ZzzPeriodRecord | "zzz-panel-detail"> } |
@@ -71,6 +72,8 @@ type RecordOptions = { readonly signal?: AbortSignal } & (
   { readonly kind: "genshin-monthly"; readonly month: number } |
   { readonly kind: "starrail-monthly"; readonly month?: string } |
   { readonly kind: "genshin-gcg-cards"; readonly collection: "character" | "action" } |
+  { readonly kind: "genshin-gcg-schedules" | "genshin-gcg-matches" } |
+  { readonly kind: "genshin-gcg-challenge"; readonly scheduleId: string } |
   { readonly kind: "genshin-panel-detail"; readonly characterIds: readonly number[] } |
   { readonly kind: "zzz-panel-detail"; readonly characterId: number } |
   { readonly kind: "zzz-monthly"; readonly month: string } |
@@ -202,6 +205,7 @@ export async function readCnGameRecord(source: ProfileRequestContext, transport:
   const genshinMonthly = kind === "genshin-monthly";
   const forDeck = kind === "genshin-gcg-deck";
   const forGcgCards = kind === "genshin-gcg-cards" || kind === "genshin-gcg-collection-summary";
+  const forGcgBattle = kind === "genshin-gcg-schedules" || kind === "genshin-gcg-matches" || kind === "genshin-gcg-challenge";
   const forGenshinChallenge = kind === "genshin-abyss" || kind === "genshin-theater";
   const hardChallenge = kind === "genshin-hard-challenge" || kind === "genshin-hard-popularity";
   const forGenshinPanel = kind === "genshin-panel-list" || kind === "genshin-panel-detail";
@@ -216,9 +220,9 @@ export async function readCnGameRecord(source: ProfileRequestContext, transport:
   const monthly = zzzMonthly || starRailMonthly || genshinMonthly;
   const forZzz = zzzMonthly || Object.hasOwn(zzzCardPaths, kind);
   const label = forNote ? $t("game-record.text_d6d2aa99fd") : genshinMonthly ? $t("game-record.text_68bc8c9666") : zzzPanelDetail ? $t("game-record.text_ce4af56042") : kind === "zzz-holo-boss" ? $t("game-record.text_29e80a0630") :
-    kind === "zzz-void-front" ? $t("game-record.text_86bf7c9458") : climbingTower ? $t("game-record.text_16a75e0027") :
+    kind === "zzz-curtain" ? $t("game-record.curtain.title") : kind === "zzz-void-front" ? $t("game-record.text_86bf7c9458") : climbingTower ? $t("game-record.text_16a75e0027") :
     hollow ? (hollowLost ? $t("game-record.text_fc57224a51") : $t("game-record.text_e865364b94")) : zenkov ? $t("game-record.text_0a991a8e6c") : exploration ? $t("game-record.text_ad3b2b17cf") : zzzMonthly ? $t("game-record.text_2551c3eb77") : kind === "zzz-owned-buddy" ? $t("game-record.text_42a387e33f") : forZzz ? $t("game-record.text_341ac2816f") :
-    starRailRogue ? $t("game-record.text_c0ef333bd0") : starRailGridFight ? $t("game-record.text_6bb5243e98") : starRailMonthly ? $t("game-record.text_92f4941f67") : starRailRoster ? $t("game-record.text_f61cd5e41f") : starRailPanel ? $t("game-record.text_6ce5363a7d") : hardChallenge ? $t("game-record.text_c3354e0ec8") : forGenshinChallenge ? (kind === "genshin-abyss" ? $t("game-record.text_82f72c6585") : $t("game-record.text_8cb870ae6a")) : forGenshinPanel ? $t("game-record.text_0b3ee04b94") : forDeck ? $t("game-record.text_fa0be28724") : forGcgCards ? $t("game-record.text_b25bca67a8") : $t("game-record.text_a2a4c50077");
+    starRailRogue ? $t("game-record.text_c0ef333bd0") : starRailGridFight ? $t("game-record.text_6bb5243e98") : starRailMonthly ? $t("game-record.text_92f4941f67") : starRailRoster ? $t("game-record.text_f61cd5e41f") : starRailPanel ? $t("game-record.text_6ce5363a7d") : hardChallenge ? $t("game-record.text_c3354e0ec8") : forGenshinChallenge ? (kind === "genshin-abyss" ? $t("game-record.text_82f72c6585") : $t("game-record.text_8cb870ae6a")) : forGenshinPanel ? $t("game-record.text_0b3ee04b94") : forDeck ? $t("game-record.text_fa0be28724") : forGcgCards || forGcgBattle ? $t("game-record.text_b25bca67a8") : $t("game-record.text_a2a4c50077");
   const subject = $t("game-record.text_7c6d31e82d", { "label": label });
   const overseas = source.international;
   const overseasRoutes = {
@@ -255,7 +259,10 @@ export async function readCnGameRecord(source: ProfileRequestContext, transport:
       (!/^20\d{2}(?:0[1-9]|1[0-2])$/u.test(options.month) || options.month < "202304")) {
     throw new HoyoRequestError("invalid-input", $t("game-record.text_7121d16ea8"));
   }
-  const regionalPeriod = options.kind === "zzz-deadly" || options.kind === "zzz-holo-boss" || options.kind === "zzz-void-front";
+  if (options.kind === "genshin-gcg-challenge" && !/^\d{1,16}$/u.test(options.scheduleId)) {
+    throw new HoyoRequestError("invalid-input", $t("game-record.text_e03f7c80cf", { "subject": subject }));
+  }
+  const regionalPeriod = options.kind === "zzz-deadly" || options.kind === "zzz-holo-boss" || options.kind === "zzz-void-front" || options.kind === "zzz-curtain";
   const zzzPeriod = options.kind === "zzz-hadal" || regionalPeriod;
   const usesRegion = regionalPeriod || climbingTower || hollowLost || zenkov || exploration || monthly;
   if (zzzPeriod && options.scheduleType !== 1 && options.scheduleType !== 2) {
@@ -275,6 +282,7 @@ export async function readCnGameRecord(source: ProfileRequestContext, transport:
     : genshinMonthly ? "/event/ys_ledger/monthInfo" : starRailMonthly ? "/event/srledger/month_info" : zzzMonthly ? "/event/nap_ledger/month_info"
     : forZzz ? `/event/game_record_zzz/api/zzz/${zzzCardPaths[kind as keyof typeof zzzCardPaths]}`
     : forDeck ? "/game_record/app/genshin/api/gcg/deckList"
+    : forGcgBattle ? `/game_record/app/genshin/api/gcg/${kind === "genshin-gcg-schedules" ? "challenge/schedule" : kind === "genshin-gcg-matches" ? "matchList" : "challenge/record"}`
     : forGcgCards ? `/game_record/app/genshin/api/gcg/${kind === "genshin-gcg-cards" ? "cardList" : "basicInfo"}`
     : hardChallenge ? `/game_record/app/genshin/api/hard_challenge${kind === "genshin-hard-popularity" ? "/popularity" : ""}`
     : forGenshinChallenge ? `/game_record/app/genshin/api/${kind === "genshin-abyss" ? "spiralAbyss" : "role_combat"}`
@@ -304,6 +312,7 @@ export async function readCnGameRecord(source: ProfileRequestContext, transport:
       endpoint.searchParams.set("offset", "0");
     }
     if (starRailRogue) endpoint.searchParams.set("need_detail", "true");
+    if (options.kind === "genshin-gcg-challenge") endpoint.searchParams.set("schedule_id", options.scheduleId);
     endpoint.searchParams.set(usesRegion ? "uid" : "role_id", uid);
     if (options.kind === "genshin-abyss" || options.kind === "starrail-rogue") endpoint.searchParams.set("schedule_type", String(options.scheduleType));
     if (kind === "genshin-theater" || kind === "genshin-hard-challenge") endpoint.searchParams.set("need_detail", "true");
@@ -369,7 +378,7 @@ export async function readCnGameRecord(source: ProfileRequestContext, transport:
     await response.body?.cancel().catch(() => undefined);
     throw apiError(undefined, response.status, undefined, label);
   }
-  if (forStarRail || forGenshinPanel || forGenshinChallenge || hardChallenge || forDeck || forGcgCards || zzzPanelDetail || zzzPeriod || climbingTower || hollow || zenkov || exploration || monthly || kind === "zzz-avatar") {
+  if (forStarRail || forGenshinPanel || forGenshinChallenge || hardChallenge || forDeck || forGcgCards || forGcgBattle || zzzPanelDetail || zzzPeriod || climbingTower || hollow || zenkov || exploration || monthly || kind === "zzz-avatar") {
     const aigis = response.headers.get("x-rpc-aigis")?.trim();
     if (aigis && aigis !== "{}") {
       await response.body?.cancel().catch(() => undefined);

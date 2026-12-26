@@ -63,6 +63,8 @@ import { readZzzZenkov } from "./zzz-zenkov.ts";
 import { readZzzHollowZero } from "./zzz-hollow-zero.ts";
 import { readZzzClimbingTower } from "./zzz-climbing-tower.ts";
 import { readZzzVoidFront } from "./zzz-void-front.ts";
+import { readZzzCurtain } from "./zzz-curtain.ts";
+import { readGenshinGcgBattle, type GenshinGcgBattleOptions } from "./genshin-gcg-battle.ts";
 import { readZzzPanel, type ZzzPanelOptions } from "./zzz-panel.ts";
 import { readZzzShiyu } from "./zzz-shiyu.ts";
 import { isZzzTuningCookieExpired, readZzzTuning, readZzzTuningInventory, resolveZzzTuningRegion, type ZzzTuningOptions } from "./zzz-tuning.ts";
@@ -115,6 +117,8 @@ export { starRailGachaPools, type StarRailGachaOptions, type StarRailGachaPool }
 export { resolveZzzTuningRegion, zzzTuningPools, ZzzTuningRateLimitError, type ZzzTuningOptions, type ZzzTuningSnapshot } from "./zzz-tuning.ts";
 export { isZzzGachaLinkMessage, parseZzzGachaLink, readZzzGachaLink, resolveZzzGachaLinkRole, ZzzGachaLinkError,
   type ZzzGachaLink } from "./zzz-gacha-link.ts";
+export { readZzzCurtain } from "./zzz-curtain.ts";
+export { readGenshinGcgBattle, type GenshinGcgBattleOptions } from "./genshin-gcg-battle.ts";
 export type GenshinGachaSnapshot = Awaited<ReturnType<typeof readGenshinGacha>>;
 
 const gameBiz: Record<Game, string> = {
@@ -1041,6 +1045,12 @@ export function createHoyoClient(
       const role = publicRecordTarget(source, target, "zzz");
       return readForProfile(source, options, (current, request, settings, guard) =>
         readZzzHoloBoss({ ...current, role }, request, settings, async () => { await guard?.(); await settings.verifyTarget?.(); }), isPublicRecordCookieExpired);
+    },
+    fetchGenshinGcgBattle(source: ProfileRequestContext, options: GenshinGcgBattleOptions) {
+      return readForProfile(source, options, readGenshinGcgBattle, isGameRecordCookieExpired);
+    },
+    fetchZzzCurtain(source: ProfileRequestContext, options: Parameters<typeof readZzzCurtain>[2]) {
+      return readForProfile(source, options, readZzzCurtain, isGameRecordCookieExpired);
     },
     fetchZzzVoidFront(source: ProfileRequestContext, options: Parameters<typeof readZzzVoidFront>[2]) {
       return readForProfile(source, options, readZzzVoidFront, isGameRecordCookieExpired);

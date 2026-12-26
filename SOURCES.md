@@ -42,3 +42,11 @@ Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数
 
 
 在现有 Atlas 图像来源派生规则下，星铁 4.8 角色艾莲（1514）与耀嘉音（1515）已自 https://static.nanoka.cc/assets/hsr/avatarshopicon/{id}.webp（376×512 角色半身图）与 avatardrawcard/{id}.webp（2048×2048 抽卡立绘）原样复制至各自 imgs/preview.webp 与 splash.webp，未经裁剪或重绘。四份文件的 URL 及 SHA256 均已逐一记录于 resources/builtin/games/SOURCES.json，需要独立头像构图的 face.webp 本次未加入。相关游戏素材版权归原权利方所有，且不声称已核实独立许可或已部署生产。
+
+
+### 共享只读协议参考来源
+
+* **原神七圣召唤战绩**（`gcg/challenge/schedule`、`gcg/matchList`、`gcg/challenge/record`）：固定参考 [BTMuli/TeyvatGuide@f23d8c4](https://github.com/BTMuli/TeyvatGuide/commit/f23d8c4b87965edb03e057e97bcd8b74e25b6ef8)（MIT License）。
+* **绝区零启幕编演**（`GET /event/game_record_zzz/api/zzz/void_front_battle_period_detail_v2`）：固定参考 [ZZZure/ZZZ-Plugin@232dc93](https://github.com/ZZZure/ZZZ-Plugin/commit/232dc9373ab7ad110baee67aee35e0ebf80772bf) 中的 `dist/lib/mysapi/tool.js`（AGPL-3.0 License）。
+
+**边界与验证说明**：主仓仅提供共享只读协议访问，业务模型与图卡分别归属 `genshin` / `zzz` 子仓；保留原有临界推演等路由，不复制私有配置。当前仅以合成 fixture 与物理 A4000 完成验证，不宣称真实账号已验证。

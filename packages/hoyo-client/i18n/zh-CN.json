@@ -1056,7 +1056,8 @@
     "hoyolab-authkey.privacy": "HoYoLAB未公开{subject}数据，请前往HoYoLAB隐私设置开启后重试。",
     "errors.captcha-local-busy": "本地验证码处理器繁忙，请稍后再试。",
     "zzz-tuning.diagnostic": "绝区零抽卡更新阶段失败",
-    "gacha-update.diagnostic": "抽卡更新失败诊断"
+    "gacha-update.diagnostic": "抽卡更新失败诊断",
+    "game-record.curtain.title": "启幕编演"
   },
   "parameters": {
     "cloud-genshin-wallet.text_fc172384f6": {
