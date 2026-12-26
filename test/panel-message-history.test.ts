@@ -39,7 +39,9 @@ describe("temporary owner panel message history", () => {
       f.history.capture(event("private", { message_type: "private", isPrivate: true, isGroup: false }));
       f.history.capture(event("ltoken=private-secret"));
       for (const text of ["井确认清理凭据 " + "a".repeat(32), "/撤销凭据清理 " + "b".repeat(32),
-        "#原神胡桃云回调 fixture-secret", "https://registered.example/?code=fixture-code&state=fixture-state", "authkey=fixture-auth"]) {
+        "#原神胡桃云回调 fixture-secret", "https://registered.example/?code=fixture-code&state=fixture-state",
+        "lotus-fixture://oauth/callback?code=fixture-code&state=fixture-state",
+        "cn.example.lotus:/callback?code=fixture-code&state=fixture-state", "authkey=fixture-auth"]) {
         f.history.capture(event(text));
         f.history.capture(event([{ type: "text", text }]));
       }

@@ -190,9 +190,9 @@ device_fp=<13位十六进制设备指纹>
 
 ## 胡桃云第三方同步（当前关闭）
 
-胡桃云为可选的第三方抽卡记录云同步服务，当前未配置并保持关闭状态。目前服务方公开首页仅见“开发者许可”说明，第三方 OAuth 应用的注册、批准方式及 HTTPS 回调支持均尚未核实。
+胡桃云可用于备份抽卡记录，或把云端记录下载后与本地记录合并。目前 Lotus-Yunzai 尚未配置自己的已登记客户端，同步保持关闭，本地抽卡记录照常使用。
 
-当前不提供已核实的 OAuth 开通或配置步骤，也不要求用户提供 `client_id`；请勿复用其他应用的身份凭证。关于该集成的来源与状态详情，可参考 [子仓说明](https://github.com/MOPELotus/Lotus-Yunzai-Genshin/blob/codex/upstream-sync-20261212/SOURCES.md#hutao-desktop-oauth)。
+[官方桌面授权文档](https://homa.snapgenshin.cn/swagger/DesktopAuthorization/swagger.json)支持已登记的自定义协议回调或 HTTP 环回 IP 回调。第三方应用如何申请、获批和登记回调仍待确认。客户端编号（`client_id`）由服务方为应用登记，用户无需提供，也请勿借用其他应用的编号。详见[原神模块来源说明](https://github.com/MOPELotus/Lotus-Yunzai-Genshin/blob/codex/upstream-sync-20261212/SOURCES.md#hutao-desktop-oauth)。
 
 ## 相关文档
 

@@ -1,7 +1,7 @@
 /** Credential guards remain available when the optional game module is disabled. */
 export const containsHutaoDesktopCommand = (text: string) => /胡桃云\s*(?:回调|授权|下载|上传|退出)/u.test(text);
 export const isHutaoDesktopCallbackInput = (text: string) => /^\s*[#＃]?\s*(?:原神\s*)?胡桃云\s*回调/u.test(text);
-const urls = /https?:\/\/[^\s<>"']+/giu;
+const urls = /\b[a-z][a-z0-9+.-]*:(?:\/\/|\/)[^\s<>"']+/giu;
 function callbackUrl(value: string) {
   try {
     const parsed = new URL(value);
