@@ -1,3 +1,4 @@
+import {parseSliderResult} from './slider-result.js';
 const byId=id=>document.getElementById(id),root=location.pathname,sections=['qr','slider','device','auth'];
 let state,csrf='',pending=false,poll,frame,nonce='',lastGeneration='',actionError='';const claimed=new Map();
 const message=(text,tone='info')=>{byId('status').textContent=text;byId('status').dataset.tone=tone;};
@@ -9,6 +10,7 @@ function render(value){
  if(value.state!=='challenge'){terminal('failed');return;}
  byId('challenge').hidden=false;
  for(const name of sections)byId(name+'-section').hidden=value.kind!==(name==='qr'?'qrcode':name);
+ byId('verification-qr-section').hidden=!value.url||!['device','auth'].includes(value.kind);
  const available=value.availableActions||[],used=[...(value.usedActions||[]),...(claimed.get(value.generation)||[])];
  for(const [id,action]of[['confirm-qr','confirmQrCode'],['send-sms','sendSmsCode'],['resume-auth','resumeAuth'],['cancel','cancelLogin'],['submit-slider','submitSlider']]){
   byId(id).hidden=!available.includes(action);byId(id).disabled=pending||used.includes(action);
@@ -19,10 +21,12 @@ function render(value){
  byId('device-info').hidden=!value.device;byId('device-json').value=value.device?JSON.stringify(value.device,null,2):'';
  if(lastGeneration!==value.generation){
   lastGeneration=value.generation;actionError='';byId('slider-result').value='';byId('sms-code').value='';byId('captcha-frame').replaceChildren();frame=undefined;nonce='';
+  if(value.url&&['device','auth'].includes(value.kind)){const img=byId('verification-qr');img.removeAttribute('src');img.src=root+'verification-qr';}
   if(value.hasImage&&value.kind==='qrcode'){const img=byId('qr');img.removeAttribute('src');img.src=root+'image';}
+  if(value.kind==='slider'&&value.url&&available.includes('submitSlider'))openSlider();
  }
  if(actionError){message(actionError,'error');return;}
- message(value.kind==='qrcode'?'请使用手机 QQ 扫码并确认。':value.kind==='slider'?'需要完成滑块验证。':value.kind==='device'?'请选择短信或官方页面完成设备验证。':'需要完成 QQ 官方身份验证。');
+ message(value.kind==='qrcode'?'请使用手机 QQ 扫码并确认。':value.kind==='slider'?'需要完成滑块验证。':value.kind==='device'?"请使用手机 QQ 扫描下方二维码完成官方设备验证，完成后返回本页点击“已完成验证，继续登录”。":'需要完成 QQ 官方身份验证。');
 }
 async function request(path,init){const response=await fetch(root+path,{credentials:'same-origin',cache:'no-store',redirect:'error',...init});let result;try{result=await response.json();}catch{throw Error('network');}return{response,result};}
 async function refresh(){
@@ -42,14 +46,15 @@ async function perform(action,data={}){
 }
 byId('confirm-qr').onclick=()=>perform('confirmQrCode');byId('send-sms').onclick=()=>perform('sendSmsCode');byId('resume-auth').onclick=()=>perform('resumeAuth');byId('cancel').onclick=()=>perform('cancelLogin');
 byId('sms-form').onsubmit=event=>{event.preventDefault();const code=byId('sms-code').value.trim();if(/^\d{4,8}$/.test(code))void perform('submitSmsCode',{code});};
-byId('submit-slider').onclick=()=>{const input=byId('slider-result').value.trim();let data;try{data=input.startsWith('{')?JSON.parse(input):{ticket:input};}catch{message('验证结果不是有效的 ticket 或 JSON。','error');return;}
+byId('submit-slider').onclick=()=>{const input=byId('slider-result').value.trim();let data;try{data=parseSliderResult(input);}catch{message('请输入有效的 ticket、JSON 或 onVerifyCAPTCHA 回调链接','error');return;}
  if(!data||typeof data.ticket!=='string'||!data.ticket||data.ticket.length>2048||['ticket','randstr','sid'].some(key=>data[key]!==undefined&&(typeof data[key]!=='string'||data[key].length>2048))){message('验证结果格式不正确。','error');return;}void perform('submitSlider',Object.fromEntries(['ticket','randstr','sid'].filter(key=>data[key]!==undefined).map(key=>[key,data[key]])));};
 byId('copy-device').onclick=async()=>{try{await navigator.clipboard.writeText(byId('device-json').value);message('设备资料已复制。');}catch{byId('device-json').select();message('请手动复制已选中的设备资料。');}};
-byId('start-slider').onclick=()=>{
- if(!state?.url)return;const url=new URL(state.url);if(url.origin!=='https://ssl.captcha.qq.com'||url.pathname!=='/template/wireless_mqq_captcha.html'){message('当前验证地址不支持内嵌，请打开 QQ 官方页面并手动填写验证结果。','error');return;}
+function openSlider(){
+ if(!state?.url)return;const url=new URL(state.url);if(!((url.origin==='https://ssl.captcha.qq.com'&&url.pathname==='/template/wireless_mqq_captcha.html')||(url.origin==='https://ti.qq.com'&&url.pathname==='/safe/tools/captcha/sms-verify-login'))){message('当前验证地址不支持内嵌，请打开 QQ 官方页面并手动填写验证结果。','error');return;}
  nonce=crypto.randomUUID();frame=document.createElement('iframe');frame.title='QQ 官方滑块验证';frame.sandbox='allow-scripts';
  frame.src='/icqq-login/captcha/#'+encodeURIComponent(JSON.stringify({url:state.url,nonce,parentOrigin:location.origin}));byId('captcha-frame').replaceChildren(frame);
-};
+}
+byId('start-slider').onclick=openSlider;
 addEventListener('message',event=>{if(!frame||event.source!==frame.contentWindow||event.origin!=='null'||!event.data||event.data.type!=='lotus.icqq.captcha'||event.data.nonce!==nonce)return;
  const data=event.data;if(typeof data.ticket!=='string'||!data.ticket||data.ticket.length>2048||typeof data.randstr!=='string'||data.randstr.length>2048)return;
  byId('captcha-frame').replaceChildren();frame=undefined;nonce='';void perform('submitSlider',{ticket:data.ticket,randstr:data.randstr,...(typeof data.sid==='string'&&data.sid.length<=2048?{sid:data.sid}:{})});});

@@ -50,7 +50,7 @@ async function wait<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
     if (signal.aborted) abort();
   });
 }
-/** SDK 1.13.8 actions. The caller remains responsible for normal host authorization. */
+/** SDK 1.14.0 actions. The caller remains responsible for normal host authorization. */
 export function createIcqqNativeActions(account: number, native: IcqqNativeActionClient, online: () => boolean,
   options: IcqqNativeActionOptions = {}) {
   const actions = new Set(["set_group_name", "set_group_leave", "set_group_special_title", "delete_friend", "send_like", "set_qq_profile",

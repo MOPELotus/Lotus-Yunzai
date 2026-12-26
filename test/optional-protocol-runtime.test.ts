@@ -37,9 +37,11 @@ test("optional adapter compatibility settings reach the SDK without logging in",
   try {
     await mkdir(join(root,"config/optional-protocols"), {recursive:true});
     const file = join(root,"config/optional-protocols/icqq.yaml");
-    await writeFile(file, "enable: true\ninstances:\n  main:\n    account: '123456'\n    markdown:\n      mode: mix\n      button: separate\n      appid: 123\n");
+    await writeFile(file, "enable: true\ninstances:\n  main:\n    account: '123456'\n    loginTimeoutMs: 1800000\n    markdown:\n      mode: mix\n      button: separate\n      appid: 123\n");
     const result = await loadConfiguredOptionalProtocols(pathToFileURL(root+"/"), {signal:new AbortController().signal});
     expect(result.icqq[0]?.markdown).toEqual({mode:"mix",button:"separate",appid:123});
+    await writeFile(file, "enable: true\ninstances:\n  main:\n    account: '123456'\n    loginTimeoutMs: 1800001\n");
+    await expect(loadConfiguredOptionalProtocols(pathToFileURL(root+"/"), {signal:new AbortController().signal})).rejects.toThrow("optional-protocol:icqq:load-failed");
     await writeFile(file, "enable: true\ninstances:\n  main:\n    account: '123456'\n    markdown:\n      mode: invalid\n");
     await expect(loadConfiguredOptionalProtocols(pathToFileURL(root+"/"), {signal:new AbortController().signal})).rejects.toThrow("optional-protocol:icqq:load-failed");
     const node = {type:"node" as const,messages:[[{type:"face" as const,id:"14"}]]};

@@ -101,7 +101,7 @@ export async function loadConfiguredOptionalProtocols(root: URL, options: Option
               (password !== undefined && typeof password !== "string") || (version !== undefined && typeof version !== "string") ||
               (platform !== undefined && (typeof platform !== "number" || !Number.isInteger(platform) || platform < 1 || platform > 7)) ||
               (signEndpoint !== undefined && typeof signEndpoint !== "string") ||
-              (loginTimeoutMs !== undefined && (typeof loginTimeoutMs !== "number" || !Number.isSafeInteger(loginTimeoutMs) || loginTimeoutMs < 1 || loginTimeoutMs > 300_000)) ||
+              (loginTimeoutMs !== undefined && (typeof loginTimeoutMs !== "number" || !Number.isSafeInteger(loginTimeoutMs) || loginTimeoutMs < 1 || loginTimeoutMs > 1_800_000)) ||
               (dataDirectory !== undefined && (typeof dataDirectory !== "string" || !isAbsolute(dataDirectory)))) throw new Error("configuration");
           accounts.add(account);
           const factory = mod.createIcqqNativeSdkFactory({
@@ -109,6 +109,7 @@ export async function loadConfiguredOptionalProtocols(root: URL, options: Option
             password: password as string | undefined, platform: platform as number | undefined,
             version: version as string | undefined, signEndpoint: signEndpoint as string | undefined,
             loginTimeoutMs: loginTimeoutMs as number | undefined, onLoginChallenge: options.onIcqqChallenge?.(instance),
+            diagnose: (code, details) => console.warn({ event: "icqq-diagnostic", instance, code, details }),
           });
           icqq.push({ instance, account, factory, ...(md && {markdown: md as ConfiguredIcqqInstance["markdown"]}) });
         }

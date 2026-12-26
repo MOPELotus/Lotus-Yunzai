@@ -15,7 +15,9 @@ test("private challenge only available with operator auth, files600, exact actio
   expect((await controller.handle(new Request(path),()=>false))?.status).toBe(401);
   const meta=await (await controller.handle(new Request(path),()=>true))!.json();
   const dirs=await readdir(join(root,"data/icqq/login"));expect(dirs).toHaveLength(1);
-  expect((await stat(join(root,"data/icqq/login",dirs[0]!,"challenge.json"))).mode & 0o777).toBe(0o600);
+  const challengeFile = await stat(join(root,"data/icqq/login",dirs[0]!,"challenge.json"));
+  expect(challengeFile.isFile()).toBe(true);
+  if (process.platform !== "win32") expect(challengeFile.mode & 0o777).toBe(0o600);
   expect((await readFile(join(root,"data/icqq/login",dirs[0]!,"qr.png"))).length).toBe(3);
   expect((await controller.handle(new Request(path+"/image"),()=>true))?.headers.get("cache-control")).toBe("no-store");
   const post=(data:unknown)=>controller.handle(new Request(path,{method:"POST",body:JSON.stringify(data)}),()=>true);
@@ -49,10 +51,29 @@ test("bounded actions reject wrong kind, overlap, malformed and stale cancelled 
 
 test("challenge persistence refuses symlinked private roots and invalid instance names",async()=>{
  const root=await mkdtemp(join(tmpdir(),"icqq-login-"));const outside=await mkdtemp(join(tmpdir(),"icqq-outside-"));const c=createIcqqLoginController(root);
- try{expect(()=>c.onChallenge("../oops")).toThrow();await symlink(outside,join(root,"data"));
+ try{expect(()=>c.onChallenge("../oops")).toThrow();await symlink(outside,join(root,"data"),process.platform === "win32" ? "junction" : "dir");
  await expect(c.onChallenge("main")({kind:"device"},actions,new AbortController().signal)).rejects.toThrow("icqq-login-private-path");
  expect(await readdir(outside)).toEqual([]);
  }finally{await c.close();await rm(root,{recursive:true,force:true});await rm(outside,{recursive:true,force:true});}
+});
+
+test("a new challenge renews the same attempt without reviving stale actions or extending on reads", async()=>{
+ const root=await mkdtemp(join(tmpdir(),"icqq-renew-"));let now=1000;
+ const c=createIcqqLoginController(root,{clock:()=>now}),first=new AbortController(),second=new AbortController();
+ const attemptId="12345678-1234-1234-1234-123456789abc";let resumed=0;
+ try{
+  await c.onChallenge("main")({kind:"slider",attemptId,expiresAt:now+300000},actions,first.signal);
+  const before=(await c.inspect("main"))!;now+=299000;first.abort("icqq-login-replaced");
+  await c.onChallenge("main")({kind:"device",attemptId,expiresAt:now+300000},{...actions,resumeAuth:async()=>{resumed++;}},second.signal);
+  now+=2000;const after=(await c.inspect("main"))!;
+  expect(after.attemptId).toBe(attemptId);expect(after.generation).not.toBe(before.generation);
+  expect(after.availableActions).toContain("resumeAuth");expect(after.expiresAt).toBe(600000);
+  expect((await c.act("main",attemptId,before.generation!,{action:"resumeAuth"})).status).toBe(409);
+  expect((await c.act("main",attemptId,after.generation!,{action:"resumeAuth"})).status).toBe(200);expect(resumed).toBe(1);
+  expect((await c.act("main",attemptId,after.generation!,{action:"resumeAuth"})).status).toBe(409);
+  now=after.expiresAt!;expect(await c.inspect("main")).toBeUndefined();
+  expect((await c.handle(new Request(path),()=>true))?.status).toBe(409);
+ }finally{await c.close();await rm(root,{recursive:true,force:true});}
 });
 
 test("local token requires exact instance and stops authorizing on cancellation",async()=>{

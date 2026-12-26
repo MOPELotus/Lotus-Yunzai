@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, lstat, realpath, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hasPublicMode, samePath } from "../private-path.ts";
 import type { IcqqLoginActions, IcqqLoginChallenge } from "../../adapters/icqq/src/sdk.ts";
 
 export interface IcqqChallengeView {
@@ -15,8 +16,9 @@ export interface IcqqChallengeView {
   readonly hasImage?: boolean;
   readonly availableActions?: readonly string[];
   readonly usedActions?: readonly string[];
+  readonly expiresAt?: number;
 }
-interface Attempt { readonly id: string; readonly expires: number; state: IcqqChallengeView["state"]; generation: string }
+interface Attempt { readonly id: string; expires: number; state: IcqqChallengeView["state"]; generation: string }
 const instancePattern = /^[a-z][a-z0-9-]{0,47}$/u;
 interface Pending {
   readonly generation: string;
@@ -34,7 +36,7 @@ interface Pending {
 async function privateDirectory(path: string) {
   await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; });
   const info = await lstat(path);
-  if (!info.isDirectory() || info.isSymbolicLink() || await realpath(path) !== path || (info.mode & 0o077)) throw new Error("icqq-login-private-path");
+  if (!info.isDirectory() || info.isSymbolicLink() || !samePath(await realpath(path), path) || hasPublicMode(info)) throw new Error("icqq-login-private-path");
 }
 async function body(request: Request): Promise<Record<string, unknown>> {
   if (!request.body || Number(request.headers.get("content-length")) > 8192) throw new Error("body");
@@ -60,7 +62,7 @@ const response = (status: number, value?: unknown) => value === undefined
   : Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
 /** Login material stays local; callers must provide the host's existing operator authorization. */
-export function createIcqqLoginController(root: URL | string) {
+export function createIcqqLoginController(root: URL | string, { clock = Date.now }: { readonly clock?: () => number } = {}) {
   const base = resolve(typeof root === "string" ? root : fileURLToPath(root));
   const pending = new Map<string, Pending>();
   const attempts = new Map<string, Attempt>();
@@ -76,13 +78,15 @@ export function createIcqqLoginController(root: URL | string) {
     return async (challenge: IcqqLoginChallenge, actions: IcqqLoginActions, signal: AbortSignal) => {
       if (closed || signal.aborted) return;
       if (!["qrcode", "slider", "device", "auth"].includes(challenge.kind) || (challenge.image?.byteLength ?? 0) > 2 * 1024 * 1024) throw new Error("icqq-login-challenge");
+      const expires = challenge.expiresAt === undefined ? clock() + 300_000 : challenge.expiresAt;
+      if (!Number.isSafeInteger(expires) || expires > clock() + 1_800_000) throw new Error("icqq-login-challenge");
       const previous = pending.get(instance); if (previous) remove(previous);
       const generation = randomUUID();
       const directory = join(base, "data", "icqq", "login", generation);
       const attemptId = typeof challenge.attemptId === "string" && /^[a-f0-9-]{36}$/u.test(challenge.attemptId) ? challenge.attemptId : generation;
       const previousAttempt = attempts.get(instance);
-      const attempt: Attempt = previousAttempt?.id === attemptId ? previousAttempt : { id: attemptId, state: "challenge", generation, expires: Date.now() + 300_000 };
-      attempt.state = "challenge"; attempt.generation = generation; attempts.set(instance, attempt);
+      const attempt: Attempt = previousAttempt?.id === attemptId ? previousAttempt : { id: attemptId, state: "challenge", generation, expires };
+      attempt.state = "challenge"; attempt.generation = generation; attempt.expires = expires; attempts.set(instance, attempt);
       const item: Pending = { generation, attemptId, directory, token: randomBytes(32).toString("hex"), challenge: { ...challenge, image: challenge.image?.slice() },
         actions, signal, used: new Set(), busy: false, ready: Promise.resolve(), abort() {
           if (pending.get(instance) === item) pending.delete(instance);
@@ -99,7 +103,7 @@ export function createIcqqLoginController(root: URL | string) {
         let path = base;
         for (const component of ["data", "icqq"]) {
           path = join(path, component); await mkdir(path, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => { if (e.code !== "EEXIST") throw e; });
-          const info = await lstat(path); if (!info.isDirectory() || info.isSymbolicLink() || await realpath(path) !== path) throw new Error("icqq-login-private-path");
+          const info = await lstat(path); if (!info.isDirectory() || info.isSymbolicLink() || !samePath(await realpath(path), path)) throw new Error("icqq-login-private-path");
         }
         await privateDirectory(join(path, "login")); await privateDirectory(directory);
         if (item.challenge.image) await writeFile(join(directory, "qr.png"), item.challenge.image, { mode: 0o600, flag: "wx" });
@@ -119,7 +123,7 @@ export function createIcqqLoginController(root: URL | string) {
     const item = pending.get(match[1]!);
     if (!item || item.signal.aborted) return response(404);
     await item.ready.catch(() => {});
-    const active = () => authorized() && !item.signal.aborted && pending.get(match[1]!) === item;
+    const active = () => authorized() && !item.signal.aborted && pending.get(match[1]!) === item && (attempts.get(match[1]!)?.expires ?? 0) > clock();
     if (!active()) return response(409);
     if (request.method === "GET") {
       if (match[2]) return item.challenge.image ? new Response(Buffer.from(item.challenge.image), { headers: { "Content-Type": "image/png", "Cache-Control": "no-store" } }) : response(404);
@@ -141,7 +145,7 @@ export function createIcqqLoginController(root: URL | string) {
     if (action === "sendSmsCode" && item.challenge.kind === "device") run = () => item.actions.sendSmsCode();
     if (action === "submitSmsCode" && item.challenge.kind === "device" && typeof code === "string" && /^\d{4,8}$/u.test(code)) run = () => item.actions.submitSmsCode(code);
     if (action === "confirmQrCode" && item.challenge.kind === "qrcode") run = () => item.actions.confirmQrCode();
-    if (action === "resumeAuth" && item.challenge.kind === "auth" && item.actions.resumeAuth) run = () => item.actions.resumeAuth!();
+    if (action === "resumeAuth" && (item.challenge.kind === "auth" || item.challenge.kind === "device") && item.actions.resumeAuth) run = () => item.actions.resumeAuth!();
     if (action === "cancelLogin" && item.actions.cancelLogin) run = () => item.actions.cancelLogin!();
     if (!run) return response(400);
     if (item.busy || item.used.has(String(action))) return response(409);
@@ -169,14 +173,14 @@ export function createIcqqLoginController(root: URL | string) {
   async function inspect(instance: string, attemptId?: string): Promise<IcqqChallengeView | undefined> {
     if (closed) return;
     const attempt = attempts.get(instance);
-    if (!attempt || attempt.expires <= Date.now() || attemptId !== undefined && attempt.id !== attemptId) return;
+    if (!attempt || attempt.expires <= clock() || attemptId !== undefined && attempt.id !== attemptId) return;
     const item = pending.get(instance);
     if (item) await item.ready.catch(() => {});
     if (closed || attempts.get(instance) !== attempt) return;
     if (!item || item.signal.aborted || pending.get(instance) !== item || item.attemptId !== attempt.id) return { attemptId: attempt.id, state: attempt.state };
-    return { attemptId: item.attemptId, state: "challenge", generation: item.generation, kind: item.challenge.kind,
+    return { attemptId: item.attemptId, state: "challenge", generation: item.generation, kind: item.challenge.kind, expiresAt: attempt.expires,
       url: item.challenge.url, phone: item.challenge.phone, device: item.challenge.device, hasImage: !!item.challenge.image,
-      availableActions: [...(item.challenge.kind === "qrcode" ? ["confirmQrCode"] : item.challenge.kind === "slider" ? ["submitSlider"] : item.challenge.kind === "device" ? ["sendSmsCode", "submitSmsCode"] : item.actions.resumeAuth ? ["resumeAuth"] : []), ...(item.actions.cancelLogin ? ["cancelLogin"] : [])],
+      availableActions: [...(item.challenge.kind === "qrcode" ? ["confirmQrCode"] : item.challenge.kind === "slider" ? ["submitSlider"] : item.challenge.kind === "device" ? ["sendSmsCode", "submitSmsCode", ...(item.actions.resumeAuth ? ["resumeAuth"] : [])] : item.actions.resumeAuth ? ["resumeAuth"] : []), ...(item.actions.cancelLogin ? ["cancelLogin"] : [])],
       usedActions: [...item.used] };
   }
   async function act(instance: string, attemptId: string, generation: string, data: Record<string, unknown>): Promise<Response> {
@@ -195,7 +199,7 @@ export function createIcqqLoginController(root: URL | string) {
     const match = /^\/panel\/api\/adapters\/icqq\/login\/([a-z][a-z0-9-]{0,47})(?:\/image|\/web-link)?$/u.exec(new URL(request.url).pathname);
     const item = match && pending.get(match[1]!);
     const supplied = request.headers.get("X-Lotus-Icqq-Login-Token");
-    if (closed || !item || item.signal.aborted || !supplied || supplied.length !== 64) return false;
+    if (closed || !item || item.signal.aborted || (attempts.get(match![1]!)?.expires ?? 0) <= clock() || !supplied || supplied.length !== 64) return false;
     const candidate = Buffer.from(supplied);
     return candidate.length === 64 && timingSafeEqual(candidate, Buffer.from(item.token));
   }, async close() {

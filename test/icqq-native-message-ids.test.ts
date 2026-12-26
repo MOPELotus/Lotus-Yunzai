@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, chmodSync, symlinkSync, mkdirSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, chmodSync, symlinkSync, linkSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createIcqqMessageIdAllocator, nextProcessIcqqMessageId } from "../lib/adapters/icqq-native-message-ids.ts";
@@ -42,15 +42,18 @@ test("unknown lock remains untouched and unrelated account allocation still work
 
 test("allocator refuses symlink ancestors, state symlinks and insecure leaf permissions", () => fixture(root => {
   const actual=join(root,"actual"); mkdirSync(actual,{mode:0o700});
-  symlinkSync(actual,join(root,"alias"));
+  symlinkSync(actual,join(root,"alias"),process.platform === "win32" ? "junction" : "dir");
   expect(() => createIcqqMessageIdAllocator(join(root,"alias","state"),10001)).toThrow("icqq-message-id:unsafe-path");
   expect(existsSync(join(actual,"state"))).toBe(false);
   writeFileSync(join(root,"real.json"),"preserve",{mode:0o600});
-  symlinkSync(join(root,"real.json"),join(root,"10001.json"));
+  if (process.platform === "win32") linkSync(join(root,"real.json"),join(root,"10001.json"));
+  else symlinkSync(join(root,"real.json"),join(root,"10001.json"));
   expect(() => createIcqqMessageIdAllocator(root,10001)()).toThrow("icqq-message-id:unsafe-file");
   expect(readFileSync(join(root,"real.json"),"utf8")).toBe("preserve");
-  chmodSync(actual,0o755);
-  expect(() => createIcqqMessageIdAllocator(actual,10001)).toThrow("icqq-message-id:unsafe-directory");
+  if (process.platform !== "win32") {
+    chmodSync(actual,0o755);
+    expect(() => createIcqqMessageIdAllocator(actual,10001)).toThrow("icqq-message-id:unsafe-directory");
+  }
 }));
 
 test("invalid state cannot reset sequence and pure process IDs survive bridge recreation", () => fixture(root => {

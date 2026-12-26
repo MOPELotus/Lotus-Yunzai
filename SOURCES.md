@@ -4,7 +4,8 @@
 
 | 来源 | 固定版本或引用 | 采用范围 |
 | --- | --- | --- |
-| ICQQ | `@icqqjs/icqq@1.13.8`，见 `adapters/icqq/SOURCES.md` | 通过获授权安装的内部 SDK 使用当前会话及网页票据；不公开分发 SDK、账号数据或凭据。 |
+| ICQQ | `@icqqjs/icqq@1.14.0`，见 `adapters/icqq/SOURCES.md` | 通过获授权安装的内部 SDK 使用当前会话及网页票据；不公开分发 SDK、账号数据或凭据。 |
+| [腾讯 QQ 登录验证页](https://ti.qq.com/safe/tools/captcha/sms-verify-login) | 页面 HTML SHA-256 `cf483e3d97c691b4e4df610991b7070d13e4c6b7b0ad820fe391c57e6dbf4143` | 仅参考官方页面的交互、TencentCaptcha 初始化参数和回调格式。项目独立接入官方组件，运行时加载 [TCaptcha.js](https://captcha.gtimg.com/TCaptcha.js)（[备用地址](https://ssl.captcha.qq.com/TCaptcha.js)），不复制或分发腾讯脚本。 |
 | QQBot / ICQQ 协议兼容 | TRSS 固定来源与采用边界见 `adapters/qqbot/SOURCES.md`、`adapters/icqq/SOURCES.md` | 宿主接入子仓的消息转换、SDK 扩展及事件；不复制游戏业务，不将模拟验证写为真实账号验收。 |
 | OneBot 接入安全边界 | [TRSS `d5b6827d953e6ece3c6dfb03fc2ab2b329b31b82`](https://github.com/TimeRainStarSky/Yunzai/commit/d5b6827d953e6ece3c6dfb03fc2ab2b329b31b82)，GPL-3.0 | 仅参考无认证握手收窄至回环地址的安全策略，宿主独立实现；局域网连接使用已配置令牌，HTTP 公开路由仍独立鉴权。未复制上游实现代码。 |
 | 安装命令大小写兼容（`-plugin`后缀任意ASCII大小写剥离、已批准目录名录/别名查找不区分大小写） | [TimeRainStarSky/Yunzai@20d20a2](https://github.com/TimeRainStarSky/Yunzai/commit/20d20a2a4e3a3e9f5b8acad7dad5d1bc091860b9)（GPL-3.0，复核头 `0e1fa4b31cd63de7c297a9c78ab3002c55f8ee21`） | 独立Bun实现，保留实际目录大小写与既有权限检查，不自动批准或安装陌生插件；TRSS状态认证/文件命名改动不移植（本地/status鉴权按配置，公开文件以随机令牌隔离，下载名独立清洗，非同一机制） |

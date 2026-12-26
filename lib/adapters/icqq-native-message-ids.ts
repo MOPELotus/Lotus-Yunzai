@@ -2,6 +2,7 @@ import { constants, closeSync, existsSync, fsyncSync, fstatSync, lstatSync, mkdi
   realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { hasPublicMode, samePath } from "../private-path.ts";
 
 const maximum = 2_147_483_647;
 const validAccount = (account: number) => Number.isSafeInteger(account) && account > 0;
@@ -13,21 +14,21 @@ function optionalStat(path: string) {
 }
 function directory(path: string) {
   const absolute = resolve(path);
-  if (!isAbsolute(path) || path !== absolute) fail("unsafe-path");
+  if (!isAbsolute(path) || !samePath(path, absolute)) fail("unsafe-path");
   let current = parse(absolute).root;
   for (const component of relative(current, absolute).split(sep).filter(Boolean)) {
     current = join(current, component);
     let info = optionalStat(current);
     if (!info) { mkdirSync(current, {mode: 0o700}); info = lstatSync(current); }
-    if (!info.isDirectory() || info.isSymbolicLink() || realpathSync(current) !== current) fail("unsafe-path");
+    if (!info.isDirectory() || info.isSymbolicLink() || !samePath(realpathSync(current), current)) fail("unsafe-path");
   }
   const info = lstatSync(absolute);
-  if ((info.mode & 0o077) || (typeof process.getuid === "function" && info.uid !== process.getuid())) fail("unsafe-directory");
+  if (hasPublicMode(info) || (typeof process.getuid === "function" && info.uid !== process.getuid())) fail("unsafe-directory");
   return absolute;
 }
 function privateFile(path: string) {
   const info = optionalStat(path);
-  if (info && (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || (info.mode & 0o077) ||
+  if (info && (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || hasPublicMode(info) ||
       (typeof process.getuid === "function" && info.uid !== process.getuid()))) fail("unsafe-file");
   return info;
 }
@@ -75,8 +76,10 @@ export function createIcqqMessageIdAllocator(path: string, account: number, bloc
       try { writeFileSync(fd, JSON.stringify({version: 1, account: String(account), next: end}) + "\n"); fsyncSync(fd); }
       finally { closeSync(fd); }
       renameSync(temp, statePath); tempCreated = false;
-      const dirfd = openSync(dirname(statePath), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-      try { fsyncSync(dirfd); } finally { closeSync(dirfd); }
+      if (process.platform !== "win32") {
+        const dirfd = openSync(dirname(statePath), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+        try { fsyncSync(dirfd); } finally { closeSync(dirfd); }
+      }
       next = start; limit = end;
     } finally {
       closeSync(lock);

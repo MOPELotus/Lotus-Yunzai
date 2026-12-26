@@ -84,7 +84,7 @@ test("current stranger info supports own profile flow and rejects cross-user/mal
   expect((await createIcqqNativeActions(123, { uin: 123, getStrangerInfo: async () => ({ user_id: 999, nickname: "other" }) }, () => true)("get_stranger_info", { user_id: 123 }, signal()))?.status).toBe("unknown");
 });
 
-test.skipIf(process.env.ICQQ_OFFLINE_SDK_TEST !== "1")("installed SDK 1.13.8 actually delegates action wrappers to expected methods without login", async () => {
+test.skipIf(process.env.ICQQ_OFFLINE_SDK_TEST !== "1")("installed SDK 1.14.0 actually delegates action wrappers to expected methods without login", async () => {
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");

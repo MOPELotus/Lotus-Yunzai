@@ -8,13 +8,13 @@ const noop=async()=>{};
 const defaults={submitSlider:noop,sendSmsCode:noop,submitSmsCode:noop,confirmQrCode:noop};
 const origin="https://bot.example",privatePath=origin+"/panel/api/adapters/icqq/login/main/web-link";
 async function fixture(){
- const root=await mkdtemp(join(tmpdir(),"lotus-icqq-web-")),controller=createIcqqLoginController(root),lifecycle=new AbortController();let now=1000;
+ const root=await mkdtemp(join(tmpdir(),"lotus-icqq-web-"));let now=1000;const controller=createIcqqLoginController(root,{clock:()=>now}),lifecycle=new AbortController();
  const web=createIcqqLoginWeb(controller,{signal:lifecycle.signal,publicBase:()=>new URL(origin),clock:()=>now,lifetimeMs:30_000});
  const issue=async(authorized=true)=>web.issue(new Request(privatePath,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}),()=>authorized);
  const command=async(path:string,body:unknown,headers:Record<string,string>={})=>web.handle(new Request(path,{method:"POST",headers:{Origin:origin,"Content-Type":"application/json",...headers},body:JSON.stringify(body)}));
  const redeem=async()=>{const issued=await issue();expect(issued?.status).toBe(200);const link=new URL((await issued!.json()).url);const url=origin+link.pathname;const ticket=link.hash.slice(8);
   const response=await command(url+"redeem",{ticket});expect(response?.status).toBe(200);const cookie=response!.headers.get("set-cookie")!.split(";")[0]!;const state=await response!.json();return{url,ticket,cookie,state,link};};
- return{root,controller,lifecycle,web,issue,command,redeem,advance:(ms:number)=>{now+=ms;},async close(){web.close();lifecycle.abort();await controller.close();await rm(root,{recursive:true,force:true});}};
+ return{root,controller,lifecycle,web,issue,command,redeem,now:()=>now,advance:(ms:number)=>{now+=ms;},async close(){web.close();lifecycle.abort();await controller.close();await rm(root,{recursive:true,force:true});}};
 }
 test("anonymous shell exposes no login material, one-use fragment exchange is origin-bound and concurrent replay-safe",async()=>{
  const f=await fixture(),signal=new AbortController();
@@ -68,7 +68,7 @@ test("cancel and expiry revoke links and bounded input rejects untrusted verific
   const result=await f.command(g.url+"action",{action:"cancelLogin",generation:g.state.generation},{Cookie:g.cookie,"X-Lotus-CSRF":g.state.csrf});expect(await result!.json()).toMatchObject({state:"cancelled"});expect(cancellations).toBe(1);
   expect((await f.web.handle(new Request(g.url+"image",{headers:{Cookie:g.cookie}})))?.status).toBe(410);
  }finally{await f.close();}
- const expired=await fixture(),s2=new AbortController();try{await expired.controller.onChallenge("main")({kind:"device"},defaults,s2.signal);const g=await expired.redeem();expired.advance(30001);expect((await expired.web.handle(new Request(g.url+"state",{headers:{Cookie:g.cookie}})))?.status).toBe(410);}finally{await expired.close();}
+ const expired=await fixture(),s2=new AbortController();try{await expired.controller.onChallenge("main")({kind:"device",expiresAt:expired.now()+30000},defaults,s2.signal);const g=await expired.redeem();expired.advance(30001);expect((await expired.web.handle(new Request(g.url+"state",{headers:{Cookie:g.cookie}})))?.status).toBe(410);}finally{await expired.close();}
  for(const value of ["http://public.example/","https://example.com/path","https://u:p@example.com/","https://example.com/?secret=1"])expect(icqqLoginPublicBase(value)).toBeUndefined();
  for(const value of ["javascript:alert(1)","https://accounts.qq.com.evil.example/","https://qq.com@evil.example/","file:///etc/passwd","https://accounts.qq.com:8443/"])expect(icqqVerificationUrl(value)).toBeUndefined();
 });
@@ -83,5 +83,23 @@ test("oversized bodies, rate exhaustion and authorization loss cannot reach an S
   f.advance(1100);s.abort("icqq-login-failed");
   expect(await(await f.web.handle(new Request(g.url+"state",{headers:{Cookie:g.cookie}})))!.json()).toMatchObject({state:"failed"});
   expect((await f.command(g.url+"action",{generation:g.state.generation,action:"sendSmsCode"},{Cookie:g.cookie,"X-Lotus-CSRF":g.state.csrf}))?.status).toBe(410);expect(sends).toBe(0);
+ }finally{await f.close();}
+});
+
+test("redeemed browser session follows each bounded challenge beyond the first window and offers QQ verification QR",async()=>{
+ const f=await fixture(),first=new AbortController(),second=new AbortController(),attemptId="12345678-1234-1234-1234-123456789abc";let resumes=0;
+ try{
+  await f.controller.onChallenge("main")({kind:"slider",attemptId,expiresAt:f.now()+300000},defaults,first.signal);
+  const g=await f.redeem();f.advance(299000);first.abort("icqq-login-replaced");
+  await f.controller.onChallenge("main")({kind:"device",attemptId,expiresAt:f.now()+300000,url:"https://accounts.qq.com/safe/verify?fixture=1"},{...defaults,resumeAuth:async()=>{resumes++;}},second.signal);
+  f.advance(2000);
+  const result=await f.web.handle(new Request(g.url+"state",{headers:{Cookie:g.cookie}})),state=await result!.json();
+  expect(result?.status).toBe(200);expect(state.kind).toBe("device");expect(state.availableActions).toContain("resumeAuth");
+  expect(state.expiresAt).toBe(600000);expect(result?.headers.get("set-cookie")).toContain("Max-Age=298");
+  expect((await f.web.handle(new Request(g.url+"verification-qr")))?.status).toBe(401);
+  const qr=await f.web.handle(new Request(g.url+"verification-qr",{headers:{Cookie:g.cookie}}));
+  expect(qr?.status).toBe(200);expect(qr?.headers.get("content-type")).toBe("image/svg+xml");expect(await qr!.text()).toContain("<svg");expect(resumes).toBe(0);
+  expect((await f.command(g.url+"action",{generation:state.generation,action:"resumeAuth"},{Cookie:g.cookie,"X-Lotus-CSRF":state.csrf}))?.status).toBe(200);expect(resumes).toBe(1);
+  f.advance(298000);expect((await f.web.handle(new Request(g.url+"state",{headers:{Cookie:g.cookie}})))?.status).toBe(410);
  }finally{await f.close();}
 });

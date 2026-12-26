@@ -102,12 +102,12 @@ test("strict data wrapper parser never executes JavaScript and bounded response 
   await expect(web.call("qzoneList", auth, signal())).rejects.toThrow("icqq-web-unknown");
 });
 
-test.skipIf(process.env.ICQQ_OFFLINE_SDK_TEST !== "1")("actual SDK 1.13.8 cookie getter feeds isolated Qzone auth without invoking login or ticket network", async () => {
+test.skipIf(process.env.ICQQ_OFFLINE_SDK_TEST !== "1")("actual SDK 1.14.0 cookie getter feeds isolated Qzone auth without invoking login or ticket network", async () => {
   const { createRequire } = await import("node:module");
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
   const require = createRequire(new URL("../adapters/icqq/node_modules/@icqqjs/icqq/lib/index.js", import.meta.url));
-  const sdk = require("./index.js"), metadata = require("../package.json"); expect(metadata.version).toBe("1.13.8");
+  const sdk = require("./index.js"), metadata = require("../package.json"); expect(metadata.version).toBe("1.14.0");
   const directory = await mkdtemp(join(tmpdir(), "icqq-web-offline-"));
   const client = sdk.createClient({ data_dir: directory, log_level: "off", platform: 2 }); let tickets = 0;
   try {

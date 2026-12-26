@@ -12,7 +12,7 @@ async function wait<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => { const abort = () => reject(signal.reason); signal.addEventListener("abort", abort, { once: true });
     void pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort)); if (signal.aborted) abort(); });
 }
-/** Fixed SDK 1.13.8 single-channel announcement actions; never invoke its retrying add() compatibility wrapper. */
+/** Fixed SDK 1.14.0 single-channel announcement actions; never invoke its retrying add() compatibility wrapper. */
 export function createIcqqNativeAnnouncements(account: number, native: IcqqNativeAnnouncementClient, online: () => boolean) {
   return async (action: string, params: Row, signal: AbortSignal): Promise<LocalOneBotActionResult | undefined> => {
     if (!["_get_group_notice", "_send_group_notice", "_del_group_notice"].includes(action)) return;
@@ -44,7 +44,7 @@ export function createIcqqNativeAnnouncements(account: number, native: IcqqNativ
             (params.is_show_edit_card !== undefined && params.is_show_edit_card !== 1) ||
             (params.tip_window_type !== undefined && params.tip_window_type !== 1) ||
             (params.confirm_required !== undefined && params.confirm_required !== 1)) return fail();
-        // TypeScript-private in the fixed dependency, but an ordinary callable method in 1.13.8 JS.
+        // TypeScript-private in the fixed dependency, but an ordinary callable method in 1.14.0 JS.
         // Its public add() catches even network timeouts and rewrites through a second channel.
         if (typeof announcement.addNt !== "function") return fail();
         method = announcement.addNt as typeof method; argument = params.content;

@@ -4,7 +4,7 @@ import type { createIcqqLoginController, IcqqChallengeView } from "./icqq-login-
 type Controller = Pick<ReturnType<typeof createIcqqLoginController>, "inspect" | "act" | "image">;
 interface Grant {
   readonly id: string; readonly instance: string; readonly attemptId: string; readonly ticketHash: string;
-  readonly origin: string; readonly secure: boolean; readonly expires: number;
+  readonly origin: string; readonly secure: boolean; expires: number; generation?: string;
   redeemed: boolean; sessionHash?: string; csrf?: string; failed: number; window: number; count: number;
 }
 const mount = "/icqq-login";
@@ -15,7 +15,7 @@ const token = () => randomBytes(32).toString("base64url");
 const commonHeaders = { "Cache-Control": "no-store, no-transform", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex, nofollow, noarchive" };
 const mainCsp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-const captchaCsp = "default-src 'none'; script-src 'self' https://ssl.captcha.qq.com; style-src 'self' 'unsafe-inline'; img-src data: https://*.qq.com https://*.qpic.cn https://*.qcloud.com https://*.gtimg.com; connect-src https://*.qq.com https://*.qcloud.com; frame-src https://*.qq.com https://*.qcloud.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+const captchaCsp = "default-src 'none'; script-src 'self' https://ssl.captcha.qq.com https://captcha.gtimg.com; style-src 'self' 'unsafe-inline'; img-src data: https://*.qq.com https://*.qpic.cn https://*.qcloud.com https://*.gtimg.com; connect-src https://*.qq.com https://*.qcloud.com https://captcha.gtimg.com; frame-src https://*.qq.com https://*.qcloud.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 const headers = (captcha = false) => ({ ...commonHeaders, "Content-Security-Policy": captcha ? captchaCsp : mainCsp });
 const json = (value: unknown, status = 200, extra?: Record<string, string>) => Response.json(value, { status, headers: { ...headers(), ...extra } });
 async function body(request: Request) {
@@ -49,15 +49,30 @@ export function createIcqqLoginWeb(controller: Controller, options: { readonly s
   if (!Number.isSafeInteger(duration) || duration < 1 || duration > 300_000) throw new Error("icqq-login-web-lifetime");
   const grants = new Map<string, Grant>(); let closed = false;
   const active = () => !closed && !options.signal.aborted;
-  const cleanup = () => { for (const [id, grant] of grants) if (grant.expires <= now()) grants.delete(id); };
-  const timer = setInterval(cleanup, 30_000); timer.unref();
+  const current = async (grant: Grant) => {
+    const state = await controller.inspect(grant.instance, grant.attemptId);
+    // Only a new SDK challenge can renew an already-redeemed session. Polls never extend it.
+    if (grant.redeemed && state?.state === "challenge" && state.generation !== grant.generation &&
+        typeof state.expiresAt === "number" && Number.isSafeInteger(state.expiresAt) &&
+        state.expiresAt > now() && state.expiresAt <= now() + 1_800_000) {
+      grant.generation = state.generation;
+      grant.expires = state.expiresAt;
+    }
+    return state;
+  };
+  const cleanup = async () => {
+    for (const [id, grant] of grants) {
+      if (grant.redeemed) await current(grant);
+      if (grants.get(id) === grant && grant.expires <= now()) grants.delete(id);
+    }
+  };
+  const timer = setInterval(() => { void cleanup().catch(() => {}); }, 30_000); timer.unref();
   const close = () => { closed = true; clearInterval(timer); grants.clear(); options.signal.removeEventListener("abort", close); };
   options.signal.addEventListener("abort", close, { once: true });
   const cookieName = (grant: Grant) => `LotusIcqq_${grant.id}`;
   const cookie = (grant: Grant, value: string, maxAge: number) => `${cookieName(grant)}=${value}; Path=${mount}/${grant.id}/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${grant.secure ? "; Secure" : ""}`;
   const revoke = (grant: Grant, value: unknown, status = 200) => { grants.delete(grant.id); return json(value, status, { "Set-Cookie": cookie(grant, "", 0) }); };
   const origin = (request: Request, grant: Grant) => request.headers.get("origin") === grant.origin && request.headers.get("sec-fetch-site") !== "cross-site";
-  const current = (grant: Grant) => controller.inspect(grant.instance, grant.attemptId);
   const liveGrant = (grant: Grant, request: Request) => active() && !request.signal.aborted && grants.get(grant.id) === grant && grant.expires > now();
   const view = (state: IcqqChallengeView, grant: Grant) => {
     const verifiedUrl = icqqVerificationUrl(state.url);
@@ -78,12 +93,12 @@ export function createIcqqLoginWeb(controller: Controller, options: { readonly s
       const state = await controller.inspect(match[1]!);
       if (!active() || !authorized() || request.signal.aborted) return json({ error: "unauthorized" }, 401);
       if (!state || state.state !== "challenge") return json({ error: "no-challenge" }, 404);
-      cleanup();
+      await cleanup();
       for (const [id, grant] of grants) if (grant.instance === match[1]) grants.delete(id);
       if (grants.size >= 128) return json({ error: "busy" }, 429);
       const id = randomBytes(16).toString("hex"), ticket = token();
       const grant: Grant = { id, instance: match[1]!, attemptId: state.attemptId, origin: base.origin, secure: base.protocol === "https:",
-        ticketHash: hash(ticket), expires: now() + duration, redeemed: false, failed: 0, window: 0, count: 0 };
+        ticketHash: hash(ticket), expires: now() + duration, generation: state.generation, redeemed: false, failed: 0, window: 0, count: 0 };
       grants.set(id, grant); const link = new URL(`${mount}/${id}/`, base); link.hash = `ticket=${ticket}`;
       return json({ url: link.href, expiresAt: grant.expires });
     },
@@ -92,15 +107,17 @@ export function createIcqqLoginWeb(controller: Controller, options: { readonly s
       if (url.pathname !== mount && !url.pathname.startsWith(mount + "/")) return;
       if (url.search || !active() || request.signal.aborted) return json({ error: "expired" }, 410);
       const files: Record<string, [string, string, boolean?]> = { [`${mount}/app.js`]: ["app.js", "text/javascript"], [`${mount}/login.css`]: ["login.css", "text/css"],
+        [`${mount}/slider-result.js`]: ["slider-result.js", "text/javascript"],
+        [`${mount}/captcha-parameters.js`]: ["captcha-parameters.js", "text/javascript", true],
         [`${mount}/captcha/`]: ["captcha.html", "text/html", true], [`${mount}/captcha.js`]: ["captcha.js", "text/javascript", true] };
-      const match = new RegExp(`^${mount}/([a-f0-9]{32})/(redeem|state|image|action)?$`, "u").exec(url.pathname);
+      const match = new RegExp(`^${mount}/([a-f0-9]{32})/(redeem|state|image|verification-qr|action)?$`, "u").exec(url.pathname);
       if (request.method === "GET" && (files[url.pathname] || match && !match[2])) {
         const [name, type, captcha] = files[url.pathname] ?? ["index.html", "text/html"];
         const asset = Bun.file(new URL(name, options.assetDirectory ?? new URL("../../web/icqq-login/", import.meta.url)));
         return await asset.exists() ? new Response(asset, { headers: { ...headers(captcha), ...(captcha ? { "X-Frame-Options": "SAMEORIGIN" } : {}), "Content-Type": `${type}; charset=utf-8` } }) : json({ error: "unavailable" }, 503);
       }
       if (!match || !match[2]) return json({ error: "not-found" }, 404);
-      cleanup(); const grant = grants.get(match[1]!);
+      await cleanup(); const grant = grants.get(match[1]!);
       if (!grant || !instancePattern.test(grant.instance)) return json({ error: "expired" }, 410);
       const window = Math.floor(now() / 1000); if (grant.window !== window) { grant.window = window; grant.count = 0; }
       if (++grant.count > 10) return json({ error: "rate-limit" }, 429);
@@ -110,7 +127,7 @@ export function createIcqqLoginWeb(controller: Controller, options: { readonly s
         let data: Record<string, unknown>; try { data = await body(request); } catch { return json({ error: "body" }, 400); }
         if (Object.keys(data).some(key => key !== "ticket") || typeof data.ticket !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(data.ticket)) return json({ error: "ticket" }, 400);
         if (grant.redeemed || grant.failed >= 8 || !equal(hash(data.ticket), grant.ticketHash)) { grant.failed++; return json({ error: "expired" }, grant.failed >= 8 ? 429 : 410); }
-        grant.redeemed = true;
+        grant.redeemed = true; grant.generation = undefined;
         const state = await current(grant);
         if (!liveGrant(grant, request) || !state || state.state !== "challenge" && state.state !== "transitioning") return revoke(grant, { error: "expired" }, 410);
         const session = token(); grant.sessionHash = hash(session); grant.csrf = token();
@@ -121,7 +138,18 @@ export function createIcqqLoginWeb(controller: Controller, options: { readonly s
       const state = await current(grant);
       if (!liveGrant(grant, request) || !state) return revoke(grant, { error: "expired" }, 410);
       if (["complete", "cancelled", "failed"].includes(state.state)) return revoke(grant, { state: state.state });
-      if (match[2] === "state" && request.method === "GET") return json(view(state, grant));
+      if (match[2] === "state" && request.method === "GET") return json(view(state, grant), 200,
+        { "Set-Cookie": cookie(grant, supplied, Math.max(1, Math.floor((grant.expires - now()) / 1000))) });
+      if (match[2] === "verification-qr" && request.method === "GET") {
+        const target = icqqVerificationUrl(state.url);
+        if (!target || !["device", "auth"].includes(state.kind ?? "")) return json({ error: "not-found" }, 404);
+        const { toString } = await import("qrcode");
+        let svg: string;
+        try { svg = await toString(target.href, { type: "svg", margin: 2, errorCorrectionLevel: "L" }); }
+        catch { return json({ error: "unavailable" }, 422); }
+        if (!liveGrant(grant, request)) return revoke(grant, { error: "expired" }, 410);
+        return new Response(svg, { headers: { ...headers(), "Content-Type": "image/svg+xml" } });
+      }
       if (match[2] === "image" && request.method === "GET") {
         const result = await controller.image(grant.instance, grant.attemptId);
         if (!liveGrant(grant, request)) { void result.body?.cancel(); return revoke(grant, { error: "expired" }, 410); }

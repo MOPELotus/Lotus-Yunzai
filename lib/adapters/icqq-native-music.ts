@@ -21,7 +21,7 @@ export type IcqqMusicRecipient = { readonly group_id: number } | { readonly user
 const applications = { "163": 100495085, qq: 100497308, kugou: 205141, kuwo: 100243533, migu: 1101053067 } as const;
 const numeric = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 function sdkRejected(error: unknown): boolean {
-  // SDK 1.13.8 ApiRejection carries a provider code; negative timeout/offline codes remain uncertain.
+  // SDK 1.14.0 ApiRejection carries a provider code; negative timeout/offline codes remain uncertain.
   return error !== null && typeof error === "object" && error.constructor?.name === "ApiRejection" &&
     "code" in error && numeric(error.code);
 }

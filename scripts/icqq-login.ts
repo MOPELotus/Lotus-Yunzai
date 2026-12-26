@@ -3,13 +3,15 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
+import { hasPublicMode, samePath } from "../lib/private-path.ts";
+import { parseSliderResult } from "../web/icqq-login/slider-result.js";
 
 const actions = new Set(["confirmQrCode", "sendSmsCode", "submitSmsCode", "submitSlider", "resumeAuth", "cancelLogin", "webLink"]);
 const instances = /^[a-z][a-z0-9-]{0,47}$/u;
 const uuid = /^[a-f0-9-]{36}$/u;
 async function privateFile(path: string) {
  const info = await lstat(path);
- if (!info.isFile() || info.isSymbolicLink() || (info.mode & 0o077) || info.size > 8192 || await realpath(path) !== path) throw new Error("icqq-login-private-file");
+ if (!info.isFile() || info.isSymbolicLink() || hasPublicMode(info) || info.size > 8192 || !samePath(await realpath(path), path)) throw new Error("icqq-login-private-file");
  return JSON.parse(await readFile(path,"utf8")) as Record<string,unknown>;
 }
 export interface LoginCliOptions {
@@ -32,12 +34,12 @@ export async function runIcqqLogin(options: LoginCliOptions) {
  if(args.has("public-url")&&action!=="webLink")throw new Error("icqq-login-arguments");
  const base=resolve(options.root,"data/icqq/login");
  const baseInfo=await lstat(base);
- if(!baseInfo.isDirectory() || baseInfo.isSymbolicLink() || (baseInfo.mode & 0o077) || await realpath(base)!==base)throw new Error("icqq-login-private-path");
+ if(!baseInfo.isDirectory() || baseInfo.isSymbolicLink() || hasPublicMode(baseInfo) || !samePath(await realpath(base),base))throw new Error("icqq-login-private-path");
  const candidates=[];
  for(const name of await readdir(base)){
   if(!uuid.test(name))continue;
   const directory=join(base,name);const info=await lstat(directory);
-  if(!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077) || await realpath(directory)!==directory)continue;
+  if(!info.isDirectory() || info.isSymbolicLink() || hasPublicMode(info) || !samePath(await realpath(directory),directory))continue;
   const value=await privateFile(join(directory,"challenge.json")).catch(()=>undefined);
   if(value?.instance===instance && value.generation===name && typeof value.token==="string" && /^[a-f0-9]{64}$/u.test(value.token)) candidates.push({value,directory,mtime:info.mtimeMs});
  }
@@ -74,7 +76,8 @@ export async function runIcqqLogin(options: LoginCliOptions) {
   else {
    if(!options.input)throw new Error("icqq-login-input-required");
    const text=await options.input();if(Buffer.byteLength(text)>8192)throw new Error("icqq-login-input-size");
-   input=JSON.parse(text) as Record<string,unknown>;
+   try { input=action==="submitSlider" ? parseSliderResult(text) : JSON.parse(text) as Record<string,unknown>; }
+   catch { throw new Error("icqq-login-input"); }
   }
   if(!input || typeof input!=="object" || Array.isArray(input) || Object.keys(input).some(key=>!["code","ticket","randstr","sid"].includes(key)))throw new Error("icqq-login-input");
  }

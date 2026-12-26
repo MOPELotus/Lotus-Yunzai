@@ -22,6 +22,8 @@
 2. 必需请求头：`X-Client-Role: universal`（不区分大小写，缺少或值不符将返回 `400`）。
 3. 可选请求头：`X-Self-ID`（正整数机器人账号）。
 
+`/OneBotv11` 反向 WebSocket 仅用于外部 OneBot 客户端接入（必须携带 `X-Client-Role: universal` 请求头，可选 `X-Self-ID`），并非用于查询本进程内 ICQQ 机器人的接口。
+
 非上述路径的 HTTP 请求将转由 HTTP 路由处理（包括状态检查接口 `GET/HEAD /status`）。
 
 ### 1.3 HTTPS 监听配置

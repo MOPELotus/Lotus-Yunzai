@@ -1,11 +1,55 @@
-(()=>{const status=document.getElementById('status');let input;try{input=JSON.parse(decodeURIComponent(location.hash.slice(1)));}catch{status.textContent='验证参数已失效。';return;}
- try{history.replaceState(null,'',location.pathname);}catch{/* Opaque sandbox origins cannot change their history URL. */}
- let url,parent;try{url=typeof input.url==='string'?new URL(input.url):null;parent=typeof input.parentOrigin==='string'?new URL(input.parentOrigin):null;}catch{status.textContent='验证参数已失效。';return;}
- if(!url||url.origin!=='https://ssl.captcha.qq.com'||url.pathname!=='/template/wireless_mqq_captcha.html'||url.username||url.password||url.hash||!parent||!['https:','http:'].includes(parent.protocol)||parent.origin!==input.parentOrigin||typeof input.nonce!=='string'||!/^[a-f0-9-]{36}$/.test(input.nonce)){status.textContent='验证参数已失效。';return;}
- const script=document.createElement('script');script.src='https://ssl.captcha.qq.com/template/TCapIframeApi.js'+url.search;
- script.onerror=()=>{status.textContent='QQ 官方验证码未能加载，请返回重试或使用手动验证。';};
- script.onload=()=>{if(typeof capInit!=='function'){script.onerror();return;}status.textContent='请亲自完成下方验证。';
- capInit(document.getElementById('captcha'),{showHeader:true,callback(result){if(!result||result.ret!==0||result.errorCode||typeof result.ticket!=='string'||!result.ticket||result.ticket.length>2048||typeof result.randstr!=='string'||result.randstr.length>2048)return;
- window.parent.postMessage({type:'lotus.icqq.captcha',nonce:input.nonce,ticket:result.ticket,randstr:result.randstr,...(typeof result.sid==='string'?{sid:result.sid}:{})},parent.origin);status.textContent='验证完成，正在提交。';}});};
- document.head.append(script);
+(() => {
+  const status = document.getElementById('status');
+  let input;
+  try { input = JSON.parse(decodeURIComponent(location.hash.slice(1))); }
+  catch { status.textContent = '验证参数已失效。'; return; }
+  try { history.replaceState(null, '', location.pathname); } catch { /* The frame keeps its opaque sandbox origin. */ }
+  let parent, parameters;
+  try {
+    parent = typeof input.parentOrigin === 'string' ? new URL(input.parentOrigin) : null;
+    parameters = typeof globalThis.lotusIcqqCaptchaParameters === 'function' ? globalThis.lotusIcqqCaptchaParameters(input.url) : undefined;
+  } catch { status.textContent = '验证参数已失效。'; return; }
+  if (!parameters || !parent || !['https:', 'http:'].includes(parent.protocol) || parent.origin !== input.parentOrigin ||
+      typeof input.nonce !== 'string' || !/^[a-f0-9-]{36}$/.test(input.nonce)) {
+    status.textContent = '验证参数已失效。'; return;
+  }
+  let submitted = false;
+  const failure = () => { status.textContent = 'QQ 官方验证码未能加载，请返回重试或使用手动验证。'; };
+  const callback = result => {
+    if (submitted || !result || result.ret !== 0 || result.errorCode || typeof result.ticket !== 'string' ||
+        !result.ticket || result.ticket.length > 2048 || /^terror_/i.test(result.ticket) || /[\s\u0000-\u001f\u007f]/u.test(result.ticket) ||
+        typeof result.randstr !== 'string' || result.randstr.length > 2048 || /[\s\u0000-\u001f\u007f]/u.test(result.randstr) ||
+        parameters.kind === 'nt' && !result.randstr) return;
+    submitted = true;
+    window.parent.postMessage({ type: 'lotus.icqq.captcha', nonce: input.nonce, ticket: result.ticket, randstr: result.randstr,
+      ...(parameters.sid && { sid: parameters.sid }) }, parent.origin);
+    status.textContent = '验证完成，正在提交。';
+  };
+  function load(urls, ready, available) {
+    const script = document.createElement('script');
+    script.src = urls[0];
+    const retry = () => { if (submitted) return; if (urls.length > 1) load(urls.slice(1), ready, available); else failure(); };
+    script.onerror = retry;
+    script.onload = () => {
+      if (submitted) return;
+      if (!available()) { retry(); return; }
+      status.textContent = '请亲自完成下方验证。';
+      try { ready(); } catch { failure(); }
+    };
+    document.head.append(script);
+  }
+  if (parameters.kind === 'nt') {
+    load(['https://captcha.gtimg.com/TCaptcha.js', 'https://ssl.captcha.qq.com/TCaptcha.js'], () => {
+      const captcha = new window.TencentCaptcha(parameters.appId, callback, {
+        type: 'full', showHeader: false, login_appid: parameters.loginAppId ?? null,
+        uin: parameters.uin, sid: parameters.sid, enableAged: true,
+      });
+      captcha.show();
+    }, () => typeof window.TencentCaptcha === 'function');
+  } else {
+    load(['https://ssl.captcha.qq.com/template/TCapIframeApi.js' + parameters.search], () => {
+      window.capInit(document.getElementById('captcha'), { showHeader: true, callback,
+        ...(parameters.capcd && { capcd: parameters.capcd }) });
+    }, () => typeof window.capInit === 'function');
+  }
 })();

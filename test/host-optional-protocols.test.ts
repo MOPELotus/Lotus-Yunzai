@@ -13,7 +13,7 @@ test("isolated full host boots optional QQBot, verifies Webhook and sends actual
   try{
     await copyHost(root);disableMemberPrewarm(root);
     await mkdir(join(root,"adapters/qqbot"),{recursive:true});
-    for(const name of ["outgoing.ts","index.ts","protocol.ts","protocol-values.ts","notices.ts","host.ts","gateway.ts","api.ts","rich-content.ts","webhook.ts","members.ts","scope-operations.ts","group-operations.ts","guild-operations.ts","guild-mute-grants.ts","guild-discovery.ts","moderation-grants.ts","package.json"])
+    for(const name of ["outgoing.ts","index.ts","protocol.ts","protocol-values.ts","notices.ts","host.ts","gateway.ts","api.ts","rich-content.ts","rendered-attachments.ts","webhook.ts","members.ts","scope-operations.ts","group-operations.ts","guild-operations.ts","guild-mute-grants.ts","guild-discovery.ts","moderation-grants.ts","package.json"])
       await cp(new URL("../adapters/qqbot/"+name,import.meta.url),join(root,"adapters/qqbot",name));
     await mkdir(join(root,"config/optional-protocols"),{recursive:true});
     await writeFile(join(root,"config/optional-protocols/qqbot.yaml"),JSON.stringify({enable:true,instances:{fixture:{appId:"123",appSecret:"fixture-only-secret",transport:"webhook"}}}));
@@ -65,7 +65,7 @@ test("isolated full host starts synthetic ICQQ login, receives native event and 
     await cp(new URL("../adapters/icqq/src",import.meta.url),join(adapter,"src"),{recursive:true});
     await writeFile(join(adapter,"package.json"),JSON.stringify({name:"@lotus-yunzai/adapter-icqq",type:"module"}));
     const fake=join(adapter,"node_modules/@icqqjs/icqq");await mkdir(fake,{recursive:true});
-    await writeFile(join(fake,"package.json"),JSON.stringify({name:"@icqqjs/icqq",version:"1.13.8",type:"module",main:"index.js"}));
+    await writeFile(join(fake,"package.json"),JSON.stringify({name:"@icqqjs/icqq",version:"1.14.0",type:"module",main:"index.js"}));
     await writeFile(join(fake,"index.js"),`
       import {EventEmitter} from 'node:events';import {appendFile} from 'node:fs/promises';
       export class Converter {text(){} image(){} face(){}}
