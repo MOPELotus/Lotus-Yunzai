@@ -4,14 +4,38 @@
   "namespace": "core",
   "description": "机器人核心、账号命令、启动初始化与日志",
   "sections": {
-    "optional-adapter": {"description":"初始化时选择可选协议适配器及依赖", "source":"lib/optional-adapter-selection.ts"},
-    "lib.qqbot-guild-schedule": {"description":"QQ 频道定时全员禁言、管理授权与执行去重", "source":"lib/adapters/qqbot-guild-schedule.ts"},
-    "lib.common-checkin-subscription": {"description":"个人签到持久任务的显式订阅与状态提示", "source":"lib/common-checkin-subscription.ts"},
-    "lib.qqbot-common-business": {"description":"QQBot 独立档案的共用业务与通知目标设置", "source":"lib/adapters/qqbot-common-business.ts"},
-    "qqbot-links": {"description":"QQBot 群身份与独立档案双向确认关联", "source":"lib/adapters/qqbot-profile-links.ts"},
-    "qqbot-profile": {"description":"QQBot 独立游戏档案、登录和角色绑定", "source":"lib/adapters/qqbot-profiles.ts"},
-    "optional-protocol": {"description": "可选 QQBot 和 ICQQ 协议接入、隔离身份与阶段诊断", "source": "lib/adapters/optional-protocol-dispatch.ts"},
-    "lib.native-build": {"description": "原生依赖自动兼容构建提示文案：仅在 CPU 不兼容时于私有目录准备工具链并执行本机构建，不修改全局环境，现代机器沿用预构建包。", "source": "lib/native-toolchain.ts"},
+    "optional-adapter": {
+      "description": "初始化时选择可选协议适配器及依赖",
+      "source": "lib/optional-adapter-selection.ts"
+    },
+    "lib.qqbot-guild-schedule": {
+      "description": "QQ 频道定时全员禁言、管理授权与执行去重",
+      "source": "lib/adapters/qqbot-guild-schedule.ts"
+    },
+    "lib.common-checkin-subscription": {
+      "description": "个人签到持久任务的显式订阅与状态提示",
+      "source": "lib/common-checkin-subscription.ts"
+    },
+    "lib.qqbot-common-business": {
+      "description": "QQBot 独立档案的共用业务与通知目标设置",
+      "source": "lib/adapters/qqbot-common-business.ts"
+    },
+    "qqbot-links": {
+      "description": "QQBot 群身份与独立档案双向确认关联",
+      "source": "lib/adapters/qqbot-profile-links.ts"
+    },
+    "qqbot-profile": {
+      "description": "QQBot 独立游戏档案、登录和角色绑定",
+      "source": "lib/adapters/qqbot-profiles.ts"
+    },
+    "optional-protocol": {
+      "description": "可选 QQBot 和 ICQQ 协议接入、隔离身份与阶段诊断",
+      "source": "lib/adapters/optional-protocol-dispatch.ts"
+    },
+    "lib.native-build": {
+      "description": "原生依赖自动兼容构建提示文案：仅在 CPU 不兼容时于私有目录准备工具链并执行本机构建，不修改全局环境，现代机器沿用预构建包。",
+      "source": "lib/native-toolchain.ts"
+    },
     "app": {
       "description": "机器人核心运行入口，负责存储与协议服务监听、账号及签到计划调度、命令分发、群管权限控制与进程生命周期管理",
       "source": "app.ts"
@@ -1171,6 +1195,22 @@
     "lib.panel-cache-notifications": {
       "description": "后台面板自动验证通知按QQ与批次汇总、各档案结果分列，拒绝将降级发送摘要，未知状态不重发。",
       "source": "lib/panel-cache-notifications.ts"
+    },
+    "lib.host-candidates": {
+      "description": "手动批量兑换码（仅限本人私聊、显式档案、每批最多20个、串行执行与进度回报）与验证码结果统计（仅限本人私聊、按Asia/Shanghai时区汇总accepted与failed事件）。",
+      "source": "lib/redeem-code-batch.ts, lib/captcha-stats-commands.ts"
+    },
+    "lib.nickname-target": {
+      "description": "面板只读查询通过文本昵称指定当前群目标成员（支持重名候选确认、取消、超时与异常提示）。",
+      "source": "lib/nickname-target-commands.ts"
+    },
+    "lib.checkin-audience-commands": {
+      "description": "主人全局签到范围管理，以及基于完整联系快照的本地档案凭据体检、可逆隔离清理与24小时内撤销恢复。",
+      "source": "lib/checkin-audience-commands.ts"
+    },
+    "lib.hoyolab-resign-card-commands": {
+      "description": "国际服原神 HoYoLAB 账户级补签卡状态查询、任务查询，以及基于5分钟一次性确认码的领取与使用补签卡操作。",
+      "source": "lib/hoyolab-resign-card-commands.ts"
     }
   },
   "messages": {
@@ -1178,7 +1218,6 @@
     "lib.game-checkin-commands.cloud-success": "成功",
     "lib.game-checkin-commands.cloud-cell": "{status} | {minutes} 分钟",
     "lib.game-checkin-commands.cloud-text-cell": "云游戏签到 {value}",
-
     "lib.game-checkin-commands.cloud-title": "云游戏时长签到汇总",
     "lib.cloud-profile-commands.starrail-label": "云星穹铁道",
     "optional-adapter.selection": "\n可选协议依赖：0 保持现状（首次仅内置 OneBot/Milky），1 QQBot/QQ频道，2 ICQQ，3 两者都装。\nICQQ 需要已配置私有包访问权限；这里只安装依赖，不登录账号。\n请选择 [0]：",
@@ -5182,40 +5221,204 @@
     "lib.qqbot-guild-schedule.confirmation": "{change}频道服务器定时{mode}{cron}。此任务作用于整个服务器；请在两分钟内发送 #确认频道定时 {token}；取消请发送 #取消频道定时 {token}。",
     "lib.qqbot-guild-schedule.status-unavailable": "当前连接无法核对频道服务器的真实任务状态，请稍后重试。",
     "lib.qqbot-guild-schedule.foreign-plan": "{mode}计划已由其他已授权会话设置，本地旧记录不作为当前计划展示。",
-    "lib.qqbot-guild-schedule.missing-local-plan": "{mode}计划已存在，但本地配置记录暂不可用；请重新确认设置或取消。"
+    "lib.qqbot-guild-schedule.missing-local-plan": "{mode}计划已存在，但本地配置记录暂不可用；请重新确认设置或取消。",
+    "lib.host-candidates.redeem-batch-usage": "用法：#批量兑换码 档案1 CODE1 CODE2（星铁用 *批量兑换码，绝区零用 %批量兑换码，替换 # 前缀）。仅限本人私聊与显式本人档案；支持空白及中英文逗号、分号分隔，每批最多 20 个输入。",
+    "lib.host-candidates.redeem-batch-limit": "单批输入兑换码不能超过 {max} 个，请拆分后再试。",
+    "lib.host-candidates.redeem-batch-busy": "当前已有批量兑换任务在执行中，请等待完成后再试。",
+    "lib.host-candidates.redeem-batch-heading": "档案{id} 批量兑换汇总（去重后输入 {total} 个，已忽略重复 {duplicates} 个）",
+    "lib.host-candidates.redeem-batch-progress": "批量兑换进度：已完成 {completed}/{total}。",
+    "lib.host-candidates.redeem-batch-row": "第 {index} 个：{result}",
+    "lib.host-candidates.redeem-batch-stopped": "任务已停止，剩余 {remaining} 个未执行，可稍后重试。",
+    "lib.host-candidates.redeem-batch-finished": "批量兑换结束：共执行 {completed}/{total}。",
+    "lib.host-candidates.captcha-stats-private": "验证码统计仅限本人私聊查询。",
+    "lib.host-candidates.captcha-stats-usage": "用法：#过码统计 今日|本月 [原神|星铁|绝区零|星布谷地|社区|未分类|全部] [档案1]",
+    "lib.host-candidates.captcha-stats-heading": "过码统计（{period} | {game} | 档案：{id}）",
+    "lib.host-candidates.captcha-stats-counts": "已通过：{accepted}，未完成：{failed}",
+    "lib.host-candidates.captcha-stats-row": "{game}：已通过 {accepted}，未完成 {failed}",
+    "lib.host-candidates.captcha-stats-note": "说明：仅统计既有的 accepted 与 failed 事件，按 Asia/Shanghai 时区自启用后累计，同一 runId 仅计一次。failed 表示流程未完成，可能包含处理器繁忙等情况，不代表官方拒绝或准确率。",
+    "lib.host-candidates.captcha-stats-error": "查询过码统计失败，请稍后重试。",
+    "lib.host-candidates.captcha-stats-today": "今日",
+    "lib.host-candidates.captcha-stats-month": "本月",
+    "lib.host-candidates.captcha-stats-all": "全部",
+    "lib.host-candidates.captcha-stats-unknown": "未分类",
+    "lib.host-candidates.captcha-stats-genshin": "原神",
+    "lib.host-candidates.captcha-stats-starrail": "星铁",
+    "lib.host-candidates.captcha-stats-zzz": "绝区零",
+    "lib.host-candidates.captcha-stats-planet": "星布谷地",
+    "lib.host-candidates.captcha-stats-bbs": "社区",
+    "lib.nickname-target.missing": "群内未找到昵称为“{name}”的成员，请核对昵称或使用真实@提及。",
+    "lib.nickname-target.unsupported": "当前会话不支持按昵称选择成员，请使用真实@提及。",
+    "lib.nickname-target.unavailable": "群成员名单读取失败或超时，请稍后重试或使用真实@提及。",
+    "lib.nickname-target.too-many": "匹配的成员过多（最多显示 {max} 个候选），请补全昵称或使用真实@提及。",
+    "lib.nickname-target.choose": "检测到重名成员，请在 {seconds} 秒内回复“#选择查询成员 序号”以确认目标，或回复“#取消查询成员”取消本次操作。",
+    "lib.nickname-target.choice-row": "{index}、{name}（{id}）",
+    "lib.nickname-target.expired": "成员选择已过期，或当前会话没有待选的成员记录，请重新发送原查询命令。",
+    "lib.nickname-target.invalid": "输入的序号无效，请回复提示列表中的有效序号。",
+    "lib.nickname-target.cancelled": "已取消本次成员选择。",
+    "lib.nickname-target.conflict": "文本昵称与真实@提及不能混用，请仅保留一种目标选择方式。",
+    "lib.nickname-target.invalid-name": "输入的昵称为空或过长，请完整输入昵称或使用真实@提及。",
+    "lib.checkin-audience-commands.denied": "仅主人可修改签到范围或检查/清理他人档案。",
+    "lib.checkin-audience-commands.private-required": "请在真实好友私聊中执行凭据体检、确认清理或撤销操作。",
+    "lib.checkin-audience-commands.usage": "用法请查阅帮助文档：[https://www.lotusshared.cn/yunzai/](https://www.lotusshared.cn/yunzai/)",
+    "lib.checkin-audience-commands.unavailable": "完整联系快照尚未就绪，本次操作已取消。",
+    "lib.checkin-audience-commands.failed": "操作失败，请重新执行体检。",
+    "lib.checkin-audience-commands.expired": "确认码或清理编号已过期，或与当前会话不匹配。",
+    "lib.checkin-audience-commands.changed": "目标档案或联系关系已变化，请重新执行体检。",
+    "lib.checkin-audience-commands.scope-profiles": "全局签到范围：所有现有显式注册档案（profiles）",
+    "lib.checkin-audience-commands.scope-friends": "好友范围",
+    "lib.checkin-audience-commands.scope-groups": "指定群成员：{groups}",
+    "lib.checkin-audience-commands.scope-either": "好友或指定群成员：{groups}",
+    "lib.checkin-audience-commands.scope": "当前签到范围：{scope}（仅过滤已注册档案，不改变显式注册状态）。",
+    "lib.checkin-audience-commands.scope-saved": "已保存签到范围：{scope}",
+    "lib.checkin-audience-commands.audit-title": "QQ {qq} 凭据体检",
+    "lib.checkin-audience-commands.audit-row": "档案 {id}：{status}",
+    "lib.checkin-audience-commands.status-linked": "仍为好友或共同群成员（受保护）",
+    "lib.checkin-audience-commands.status-departed": "完整确认已无好友或共同群关系（可隔离）",
+    "lib.checkin-audience-commands.status-unknown": "联系快照不完整，状态未知（需保留）",
+    "lib.checkin-audience-commands.status-unreadable": "档案读取失败（需保留）",
+    "lib.checkin-audience-commands.audit-confirm": "共有 {count} 个档案可隔离。请在 5 分钟内发送：#确认清理凭据 {token}",
+    "lib.checkin-audience-commands.audit-empty": "没有可隔离的选定档案。",
+    "lib.checkin-audience-commands.cleanup": "已将 {count} 个档案移入私有隔离目录。如需恢复，请在 24 小时内发送：#撤销凭据清理 {token}",
+    "lib.checkin-audience-commands.restored": "已从隔离目录恢复 {count} 个档案。",
+    "lib.checkin-audience-commands.partial": "本次有 {count} 个档案未处理，已保留现状，请重新执行体检。",
+    "lib.checkin-audience-commands.busy": "当前会话正在执行清理或恢复任务，请稍后重试。",
+    "lib.checkin-audience-commands.lock-subject": "档案清理",
+    "lib.hoyolab-resign-card-commands.privateOnly": "请在与机器人的有效私聊中使用本人账号执行该命令。",
+    "lib.hoyolab-resign-card-commands.osRequired": "当前仅支持国际服原神，请先为该档案验证本人HoYoLAB账号及CookieToken与LToken一致的国际服原神活动凭据。",
+    "lib.hoyolab-resign-card-commands.invalidProfile": "档案编号无效，请输入1至255之间的整数。",
+    "lib.hoyolab-resign-card-commands.status": "【国际服原神补签卡状态（HoYoLAB账户级）】\n当前补签卡：{cards} 张\n单次补签消耗：{cost} 张\n本月漏签天数：{missed} 天\n今日补签：{daily}/{dailyLimit} | 本月补签：{monthly}/{monthlyLimit}\n当前状态：{ready}",
+    "lib.hoyolab-resign-card-commands.readyYes": "可使用",
+    "lib.hoyolab-resign-card-commands.readyNo": "当前不可使用",
+    "lib.hoyolab-resign-card-commands.tasks": "【国际服原神补签卡任务】\n{tasks}\n说明：仅支持领取已完成（可领取）状态的任务奖励，不会自动上报或完成任务。",
+    "lib.hoyolab-resign-card-commands.taskLine": "[{id}] {name}（{status}）",
+    "lib.hoyolab-resign-card-commands.taskReady": "待完成",
+    "lib.hoyolab-resign-card-commands.taskDone": "可领取",
+    "lib.hoyolab-resign-card-commands.taskAward": "已领取",
+    "lib.hoyolab-resign-card-commands.taskUnknown": "未知状态（{status}）",
+    "lib.hoyolab-resign-card-commands.noTasks": "当前没有可用的补签卡任务。",
+    "lib.hoyolab-resign-card-commands.prepareClaim": "【待确认：领取补签卡】\n任务：[{id}] {name}\n当前补签卡：{cards} 张\n说明：仅可领取官方状态为已完成的任务补签卡，不自动完成任务。\n请在5分钟内发送以下一次性确认命令：\n#国际服原神确认补签卡 {code} 档案{profile}",
+    "lib.hoyolab-resign-card-commands.prepareResign": "【待确认：使用补签卡】\n当前补签卡：{cards} 张 | 本次消耗：{cost} 张 | 本月漏签：{missed} 天\n说明：将使用 {cost} 张补签卡进行本月一次补签；本服务为HoYoLAB账户级操作，账号下领取范围由官方活动定义。\n请在5分钟内发送以下一次性确认命令：\n#国际服原神确认补签卡 {code} 档案{profile}",
+    "lib.hoyolab-resign-card-commands.confirmInvalid": "确认码无效、已过期（超过5分钟），或与原私聊会话、本人身份及档案不匹配。",
+    "lib.hoyolab-resign-card-commands.changed": "档案版本、补签卡状态或任务状态已发生变化，当前待确认操作已取消，请重新发起。",
+    "lib.hoyolab-resign-card-commands.notReady": "当前不满足执行条件（可能为补签卡不足、每日/每月补签次数已达上限、本月无漏签或目标任务未完成），请先查询补签卡状态或任务列表核对。",
+    "lib.hoyolab-resign-card-commands.claimDone": "已领取任务 [{id}] 的补签卡，当前补签卡：{cards} 张（已通过只读回查核实）。",
+    "lib.hoyolab-resign-card-commands.resignDone": "已完成本月一次补签，当前剩余补签卡：{cards} 张，本月已补签：{monthly} 次（已通过只读回查核实）。",
+    "lib.hoyolab-resign-card-commands.acceptedPending": "已收到官方成功回执，但只读回查尚未完成。请稍后查询 #国际服原神补签卡 或 #国际服原神补签卡任务 核实结果，暂勿重复操作。",
+    "lib.hoyolab-resign-card-commands.unknownOutcome": "提交后网络结果不明，系统不会自动重试。请先使用 #国际服原神补签卡 及 #国际服原神补签卡任务 核查实际状态，切勿重复提交。",
+    "lib.hoyolab-resign-card-commands.error": "读取补签卡信息失败，请稍后再试。",
+    "lib.hoyolab-resign-card-commands.busy": "当前账号已有补签卡操作正在进行中，请稍候再试。"
   },
   "parameters": {
-    "lib.qqbot-guild-schedule.foreign-plan": {"mode":"任务类型"},
-    "lib.qqbot-guild-schedule.missing-local-plan": {"mode":"任务类型"},
-    "lib.qqbot-guild-schedule.row": {"mode":"任务类型","cron":"排期"},
-    "lib.qqbot-guild-schedule.enabled": {"mode":"任务类型","cron":"排期"},
-    "lib.qqbot-guild-schedule.confirmation": {"change":"变更类型","mode":"任务类型","cron":"排期","token":"确认令牌"},
-    "optional-protocol.identity": {"adapter":"协议","instance":"实例","account":"应用","scene":"场景","actor":"本人身份","conversation":"当前会话","parent":"所属频道"},
-    "lib.qqbot-common-business.login-required": {"id":"档案编号"},
-    "lib.qqbot-common-business.target-updated": {"target":"通知目标类型"},
-    "lib.qqbot-common-business.target-status": {"target":"通知目标类型"},
-    "lib.redeem-code-commands.cn-available-title": {"game": "游戏名称"},
-    "lib.redeem-code-commands.cn-available-empty": {"game": "游戏名称"},
-    "lib.redeem-code-commands.cn-available-error": {"game": "游戏名称"},
-    "lib.redeem-code-commands.cn-available-source": {"source": "第三方兑换码来源页面地址"},
-    "lib.update-checkout.git-failed": {"step": "执行失败的 Git 命令步骤名称", "code": "Git 命令返回的进程退出码", "details": "经脱敏处理的 Git 失败诊断信息"},
-    "lib.native-build.cpu": {"arch": "CPU架构", "features": "指令集列表"},
+    "lib.qqbot-guild-schedule.foreign-plan": {
+      "mode": "任务类型"
+    },
+    "lib.qqbot-guild-schedule.missing-local-plan": {
+      "mode": "任务类型"
+    },
+    "lib.qqbot-guild-schedule.row": {
+      "mode": "任务类型",
+      "cron": "排期"
+    },
+    "lib.qqbot-guild-schedule.enabled": {
+      "mode": "任务类型",
+      "cron": "排期"
+    },
+    "lib.qqbot-guild-schedule.confirmation": {
+      "change": "变更类型",
+      "mode": "任务类型",
+      "cron": "排期",
+      "token": "确认令牌"
+    },
+    "optional-protocol.identity": {
+      "adapter": "协议",
+      "instance": "实例",
+      "account": "应用",
+      "scene": "场景",
+      "actor": "本人身份",
+      "conversation": "当前会话",
+      "parent": "所属频道"
+    },
+    "lib.qqbot-common-business.login-required": {
+      "id": "档案编号"
+    },
+    "lib.qqbot-common-business.target-updated": {
+      "target": "通知目标类型"
+    },
+    "lib.qqbot-common-business.target-status": {
+      "target": "通知目标类型"
+    },
+    "lib.redeem-code-commands.cn-available-title": {
+      "game": "游戏名称"
+    },
+    "lib.redeem-code-commands.cn-available-empty": {
+      "game": "游戏名称"
+    },
+    "lib.redeem-code-commands.cn-available-error": {
+      "game": "游戏名称"
+    },
+    "lib.redeem-code-commands.cn-available-source": {
+      "source": "第三方兑换码来源页面地址"
+    },
+    "lib.update-checkout.git-failed": {
+      "step": "执行失败的 Git 命令步骤名称",
+      "code": "Git 命令返回的进程退出码",
+      "details": "经脱敏处理的 Git 失败诊断信息"
+    },
+    "lib.native-build.cpu": {
+      "arch": "CPU架构",
+      "features": "指令集列表"
+    },
     "lib.native-build.unknown": {},
-    "lib.native-build.prebuilt": {"name": "组件或工具名称", "version": "组件版本号"},
-    "lib.native-build.selected-source": {"name": "组件或工具名称", "version": "组件版本号"},
+    "lib.native-build.prebuilt": {
+      "name": "组件或工具名称",
+      "version": "组件版本号"
+    },
+    "lib.native-build.selected-source": {
+      "name": "组件或工具名称",
+      "version": "组件版本号"
+    },
     "lib.native-build.label": {},
-    "lib.native-build.runtime_unsupported": {"features": "指令集列表"},
-    "lib.native-build.unsupported_source": {"name": "组件或工具名称", "platform": "操作系统", "arch": "CPU架构"},
-    "lib.native-build.checking": {"name": "组件或工具名称"},
-    "lib.native-build.tools": {"name": "组件或工具名称"},
-    "lib.native-build.building": {"name": "组件或工具名称", "version": "组件版本号"},
-    "lib.native-build.cached": {"name": "组件或工具名称"},
-    "lib.native-build.failed": {"name": "组件或工具名称", "details": "失败诊断信息"},
-    "lib.native-build.unsupported": {"platform": "操作系统", "arch": "CPU架构"},
-    "lib.native-build.checksum": {"name": "组件或工具名称"},
-    "lib.native-build.source": {"name": "组件或工具名称"},
-    "lib.native-build.probe": {"name": "组件或工具名称"},
-    "lib.character-gallery-source.rate-limit": {"time": "配额重置后可重试的时间"},
+    "lib.native-build.runtime_unsupported": {
+      "features": "指令集列表"
+    },
+    "lib.native-build.unsupported_source": {
+      "name": "组件或工具名称",
+      "platform": "操作系统",
+      "arch": "CPU架构"
+    },
+    "lib.native-build.checking": {
+      "name": "组件或工具名称"
+    },
+    "lib.native-build.tools": {
+      "name": "组件或工具名称"
+    },
+    "lib.native-build.building": {
+      "name": "组件或工具名称",
+      "version": "组件版本号"
+    },
+    "lib.native-build.cached": {
+      "name": "组件或工具名称"
+    },
+    "lib.native-build.failed": {
+      "name": "组件或工具名称",
+      "details": "失败诊断信息"
+    },
+    "lib.native-build.unsupported": {
+      "platform": "操作系统",
+      "arch": "CPU架构"
+    },
+    "lib.native-build.checksum": {
+      "name": "组件或工具名称"
+    },
+    "lib.native-build.source": {
+      "name": "组件或工具名称"
+    },
+    "lib.native-build.probe": {
+      "name": "组件或工具名称"
+    },
+    "lib.character-gallery-source.rate-limit": {
+      "time": "配额重置后可重试的时间"
+    },
     "app.text_242958f459": {
       "name": "定时任务名称"
     },
@@ -7384,6 +7587,133 @@
     },
     "lib.panel-cache-notifications.game-gs": {},
     "lib.panel-cache-notifications.game-sr": {},
-    "lib.panel-cache-notifications.game-zzz": {}
+    "lib.panel-cache-notifications.game-zzz": {},
+    "lib.host-candidates.redeem-batch-limit": {
+      "max": "单批允许输入的最大兑换码数量"
+    },
+    "lib.host-candidates.redeem-batch-heading": {
+      "id": "档案编号",
+      "total": "去重后的兑换码输入总数",
+      "duplicates": "已忽略的重复兑换码数量"
+    },
+    "lib.host-candidates.redeem-batch-progress": {
+      "completed": "已完成的兑换码数量",
+      "total": "本批兑换码总数"
+    },
+    "lib.host-candidates.redeem-batch-row": {
+      "index": "当前兑换码的序号",
+      "result": "该兑换码的执行结果"
+    },
+    "lib.host-candidates.redeem-batch-stopped": {
+      "remaining": "剩余未执行的兑换码数量"
+    },
+    "lib.host-candidates.redeem-batch-finished": {
+      "completed": "实际已执行的兑换码数量",
+      "total": "本批兑换码总数"
+    },
+    "lib.host-candidates.captcha-stats-heading": {
+      "period": "统计时间范围（今日或本月）",
+      "game": "统计游戏或维度名称",
+      "id": "档案编号"
+    },
+    "lib.host-candidates.captcha-stats-counts": {
+      "accepted": "已通过事件数量",
+      "failed": "未完成事件数量"
+    },
+    "lib.host-candidates.captcha-stats-row": {
+      "game": "游戏或维度名称",
+      "accepted": "已通过事件数量",
+      "failed": "未完成事件数量"
+    },
+    "lib.nickname-target.missing": {
+      "name": "待查找的成员昵称"
+    },
+    "lib.nickname-target.too-many": {
+      "max": "最多显示的候选成员数量"
+    },
+    "lib.nickname-target.choose": {
+      "seconds": "允许确认选择成员的倒计时秒数"
+    },
+    "lib.nickname-target.choice-row": {
+      "index": "候选成员序号",
+      "name": "候选成员昵称",
+      "id": "候选成员ID"
+    },
+    "lib.checkin-audience-commands.scope-groups": {
+      "groups": "指定的群号列表"
+    },
+    "lib.checkin-audience-commands.scope-either": {
+      "groups": "指定的群号列表"
+    },
+    "lib.checkin-audience-commands.scope": {
+      "scope": "当前全局签到范围描述"
+    },
+    "lib.checkin-audience-commands.scope-saved": {
+      "scope": "已保存的全局签到范围描述"
+    },
+    "lib.checkin-audience-commands.audit-title": {
+      "qq": "待体检的目标QQ号码"
+    },
+    "lib.checkin-audience-commands.audit-row": {
+      "id": "档案编号",
+      "status": "档案关系体检状态"
+    },
+    "lib.checkin-audience-commands.audit-confirm": {
+      "count": "可隔离的档案数量",
+      "token": "5分钟有效的清理确认码"
+    },
+    "lib.checkin-audience-commands.cleanup": {
+      "count": "已移入隔离目录的档案数量",
+      "token": "24小时有效的清理撤销编号"
+    },
+    "lib.checkin-audience-commands.restored": {
+      "count": "已从隔离目录恢复的档案数量"
+    },
+    "lib.checkin-audience-commands.partial": {
+      "count": "本次未处理并保留现状的档案数量"
+    },
+    "lib.hoyolab-resign-card-commands.status": {
+      "cards": "当前补签卡数量",
+      "cost": "单次补签消耗的补签卡数量",
+      "missed": "本月漏签天数",
+      "daily": "今日已补签次数",
+      "dailyLimit": "每日补签次数上限",
+      "monthly": "本月已补签次数",
+      "monthlyLimit": "每月补签次数上限",
+      "ready": "当前补签卡是否可用状态"
+    },
+    "lib.hoyolab-resign-card-commands.tasks": {
+      "tasks": "格式化后的补签卡任务列表"
+    },
+    "lib.hoyolab-resign-card-commands.taskLine": {
+      "id": "任务ID",
+      "name": "任务名称",
+      "status": "任务状态描述"
+    },
+    "lib.hoyolab-resign-card-commands.taskUnknown": {
+      "status": "原始未知状态值"
+    },
+    "lib.hoyolab-resign-card-commands.prepareClaim": {
+      "id": "待领取任务的ID",
+      "name": "待领取任务的名称",
+      "cards": "当前补签卡数量",
+      "code": "5分钟有效的一次性确认码",
+      "profile": "档案编号"
+    },
+    "lib.hoyolab-resign-card-commands.prepareResign": {
+      "cards": "当前补签卡数量",
+      "cost": "本次补签消耗的补签卡数量",
+      "missed": "本月漏签天数",
+      "code": "5分钟有效的一次性确认码",
+      "profile": "档案编号"
+    },
+    "lib.hoyolab-resign-card-commands.claimDone": {
+      "id": "已领取补签卡的任务ID",
+      "cards": "领取后的当前补签卡数量"
+    },
+    "lib.hoyolab-resign-card-commands.resignDone": {
+      "cards": "补签后剩余的补签卡数量",
+      "monthly": "本月已补签次数"
+    }
   }
 }

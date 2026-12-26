@@ -1,0 +1,18 @@
+{
+  "repository": "https://github.com/seriaati/genshin.py",
+  "commit": "46389b60a0de479336fafe18a8a0adbd2570bd45",
+  "introducedBy": "bfae69a92e76efb8978cff41ee5837395c363bbc",
+  "license": "MIT",
+  "licenseFile": "LICENSE-genshin-py",
+  "files": [
+    "genshin/client/components/daily.py",
+    "genshin/models/genshin/daily.py",
+    "genshin/client/routes.py"
+  ],
+  "official": {
+    "page": "https://act.hoyolab.com/ys/event/signin-sea-v3/index.html",
+    "bundle": "https://act.hoyolab.com/ys/event/signin-sea-v3/index.a3193725c4.js",
+    "sha256": "2f7f34c804d5b336b21140dde31644dbce958b2898e181a561bc1d1151ec00f9"
+  },
+  "note": "本实现（packages/hoyo-client/hoyolab-resign-card.ts、lib/hoyolab-resign-card-commands.ts）基于 seriaati/genshin.py 固定提交 46389b60a0de479336fafe18a8a0adbd2570bd45（相关能力实际引入于 bfae69a92e76efb8978cff41ee5837395c363bbc，MIT 2021 sadru），继续沿用 packages/hoyo-client/LICENSE-genshin-py 许可；并参考当前官方页面 [https://act.hoyolab.com/ys/event/signin-sea-v3/index.html](https://act.hoyolab.com/ys/event/signin-sea-v3/index.html) 所引用的 JS [https://act.hoyolab.com/ys/event/signin-sea-v3/index.a3193725c4.js](https://act.hoyolab.com/ys/event/signin-sea-v3/index.a3193725c4.js)（SHA256: 2f7f34c804d5b336b21140dde31644dbce958b2898e181a561bc1d1151ec00f9）中的公开协议配置，未复制任何官方 JS 或素材。已采用国际服原神 HoYoLAB 账户级补签卡查询、已完成（TT_Done）任务补签卡显式领取及显式用卡补签一次；未采用自动完成任务、购买、付费、SR/ZZZ 入口，也未改动自动签到开关、排期或原 #补签（仅重试当日）逻辑，且不向补签 API 发送 UID 或服务器信息。实测边界方面，协议层 10 项测试（192 断言）与宿主命令层 10 项测试（243 断言）共 20 项测试（435 断言）均基于合成 fixture 与临时账号目录通过；公共未登录态下的两个 GET 接口实际返回 HTTP 200 / retcode -100，真实账号的 GET 与 POST 均未执行，因此不宣称已完成真实账号写入实测。"
+}

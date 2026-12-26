@@ -1,7 +1,7 @@
 import { samePath } from "./private-path.ts";
 import { prepareUpdateOptionalAdapters } from "./update-optional-adapters.ts";
 import { seedUpdateSubmodules } from "./update-submodules.ts";
-import type { ManagedUpdateProgress } from "./managed-update-protocol.ts";
+import { managedInstallBatchLimit, type ManagedUpdateProgress } from "./managed-update-protocol.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -11,7 +11,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { builtInDirectories } from "./builtin-modules.ts";
 import { readInstallCatalog } from "./install-catalog.ts";
-import type { ReadyInstall } from "./install-preflight.ts";
+import type { ReadyBatchInstall, ReadyInstall } from "./install-preflight.ts";
 import { createLocalGit, gitHead, isGitCheckout, type LocalGit } from "./local-git.ts";
 import { copyLocalPlugin } from "./plugins/local-plugin-copy.ts";
 import { loadedPluginPath, type PluginDirectories } from "./plugins/loaded-directories.ts";
@@ -207,7 +207,7 @@ async function probeStagedUpdate(
 }
 
 export async function stageUpdate(
-  root: URL, directories: PluginDirectories, ready: ReadyUpdate | ReadyBatchUpdate | ReadyInstall,
+  root: URL, directories: PluginDirectories, ready: ReadyUpdate | ReadyBatchUpdate | ReadyInstall | ReadyBatchInstall,
   stagingParent = tmpdir(), signal?: AbortSignal, report?: (status: ManagedUpdateProgress) => void,
 ) {
   let staging: string | undefined;
@@ -221,10 +221,14 @@ export async function stageUpdate(
     if (hostTarget && (hostTarget.directory !== host || hostTarget.current !== hostHead)) {
       throw new Error($t("lib.update-staging.text_208b691c55"));
     }
-    const installation = ready.scope === "install" ? ready : undefined;
-    if (installation && (installation.host.directory !== host || installation.host.current !== hostHead)) {
+    const installations = ready.scope === "installs" ? ready.installations : ready.scope === "install" ? [ready] : [];
+    if (ready.scope === "installs" && (!installations.length || installations.length > managedInstallBatchLimit)) {
+      throw new Error($t("lib.update-staging.text_6b2bf209a5"));
+    }
+    if (installations.some(installation => installation.host.directory !== host || installation.host.current !== hostHead)) {
       throw new Error($t("lib.update-staging.text_208b691c55"));
     }
+    const installationSources = new Set(installations.map(installation => installation.plugin.source));
     const targets = new Map<string, ReadyUpdate>(
       ready.scope === "all" ? ready.plugins : ready.scope === "plugin" ? [[ready.name, ready]] : [],
     );
@@ -294,13 +298,15 @@ export async function stageUpdate(
     if (unmanaged.some((path) => trackedCandidate.has(basename(path)))) {
       throw new Error($t("lib.update-staging.text_2d540d1a9a"));
     }
-    if (installation) {
+    const installedNames = new Set<string>();
+    for (const installation of installations) {
       const { name, source, revision } = installation.plugin;
       const destination = join(pluginRoot, name);
       if (builtIns.has(name) || directories.has(name) || trackedActive.has(name) || trackedCandidate.has(name) ||
-          unmanaged.includes(`plugins/${name}`) || relative(pluginRoot, destination) !== name) {
+          unmanaged.includes(`plugins/${name}`) || relative(pluginRoot, destination) !== name || installedNames.has(name.toLowerCase())) {
         throw new Error($t("lib.update-staging.text_6b2bf209a5"));
       }
+      installedNames.add(name.toLowerCase());
       await checkoutUpdateRevision(source, revision, destination, signal);
       copies.push({ source, head: revision, destination, stagedHead: revision });
     }
@@ -310,7 +316,7 @@ export async function stageUpdate(
     await buildUpdateCheckout(directory, cache, signal, async () => {
       await prepareUpdateOptionalAdapters(host, directory, signal);
       for (const { source, destination } of copies) {
-        await buildExternalPluginCheckout(destination, cache, source === installation?.plugin.source, signal);
+        await buildExternalPluginCheckout(destination, cache, installationSources.has(source), signal);
       }
       for (const source of localCopies) {
         await buildExternalPluginCheckout(join(pluginRoot, basename(source)), cache, false, signal);
@@ -341,7 +347,7 @@ export async function stageUpdate(
     await restoreUpdateTracking(host, directory, hostHead, stagedHead, hostTarget?.binding);
     for (const plugin of copies) {
       signal?.throwIfAborted();
-      await restoreUpdateTracking(plugin.source, plugin.destination, plugin.head, plugin.stagedHead);
+      await restoreUpdateTracking(plugin.source, plugin.destination, plugin.head, plugin.stagedHead, plugin.target?.binding);
     }
 
     signal?.throwIfAborted();
@@ -351,7 +357,7 @@ export async function stageUpdate(
     async function collectPluginState() {
       const state = await Promise.all([
         ...retainedBuiltIns.map((name) => pluginStatePaths(join(host, "plugins", name), true, builtInStateDirectories)),
-        ...copies.filter(({ source }) => source !== installation?.plugin.source).map(({ source }) => pluginStatePaths(source, true)),
+        ...copies.filter(({ source }) => !installationSources.has(source)).map(({ source }) => pluginStatePaths(source, true)),
         ...localCopies.map((source) => pluginStatePaths(source, false)),
       ]);
       return state.flat().sort();
@@ -381,9 +387,10 @@ export async function stageUpdate(
                 unmanaged.some((path) => !paths.includes(path))) {
               throw new Error($t("lib.update-staging.text_c33c479a25"));
             }
-            if (installation) {
+            const catalog = installations.length ? await readInstallCatalog(root) : undefined;
+            for (const installation of installations) {
               const saved = installation.approval;
-              const approved = (await readInstallCatalog(root)).resolve(saved.name);
+              const approved = catalog?.resolve(saved.name);
               if (!approved || approved.directory !== saved.directory || approved.url !== saved.url ||
                   approved.branch !== saved.branch || approved.revision !== saved.revision) {
                 throw new Error($t("lib.update-staging.text_9bb27c1589"));

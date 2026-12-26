@@ -34,7 +34,7 @@ export function createMilkyWebhook(settings: MilkySettings, options: MilkyTransp
       if (session) {
         account = session;
         const { botId, send, checkinNotify, ownGroupCardAccount, timedWholeMute, noticeAccount, uploadFile } = session;
-        options.onOnline?.(botId, current.signal, send, checkinNotify, ownGroupCardAccount, timedWholeMute, noticeAccount, uploadFile, session.profile);
+        options.onOnline?.(botId, current.signal, send, checkinNotify, ownGroupCardAccount, timedWholeMute, noticeAccount, uploadFile, session.profile, session.audienceAccount);
       } else reconnect();
     }).catch(reconnect).finally(() => { connecting = undefined; });
   }

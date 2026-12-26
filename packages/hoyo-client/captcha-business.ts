@@ -22,7 +22,7 @@ export interface CaptchaBusinessOptions {
   readonly signal?: AbortSignal;
   readonly verify?: () => Promise<void>;
   readonly game?: Game;
-  readonly context?: { readonly qq: string; readonly profileId: number };
+  readonly context?: { readonly qq: string; readonly profileId: number; readonly game?: string };
   readonly notify?: (event: CaptchaEvent) => unknown;
   readonly allowManual?: boolean;
   readonly verificationCookie?: () => string;
@@ -204,7 +204,8 @@ export async function withMiyousheCaptcha<T>(transport: HoyoTransport, operation
     return payload;
   }
   let firstInline = inline(target.payload);
-  const execute = () => solver.run<T>({ signal, verify: guard, context: options.context, notify: options.notify,
+  const execute = () => solver.run<T>({ signal, verify: guard,
+    context: options.context && { ...options.context, game: options.game ?? options.context.game }, notify: options.notify,
     allowManual: captchaManualAllowed(options.allowManual),
     async challenge() {
       stage = "challenge";

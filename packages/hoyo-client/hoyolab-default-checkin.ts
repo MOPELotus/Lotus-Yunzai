@@ -82,7 +82,9 @@ export async function openHoYoLabDefaultCheckin<Biz extends string, Region exten
 ) {
   type Role = HoYoLabDefaultRole<Biz, Region>;
   const { gameBiz, activity, endpoint } = game;
-  const { language, deviceId, request, roleList } = openHoYoLabCheckinTransport(source, transport, options, game.credential);
+  const { language, deviceId, request, roleList } = openHoYoLabCheckinTransport(source, transport, { ...options,
+    captchaContext: options.captchaContext && { ...options.captchaContext, game: gameBiz },
+  }, game.credential);
   const checkinHeaders = { "x-rpc-signgame": game.signgame };
   const catalogueSubject = $t("hoyolab-default-checkin.text_3661f1e5e0", { "name": game.name });
   const data = await roleList(gameBiz, catalogueSubject);

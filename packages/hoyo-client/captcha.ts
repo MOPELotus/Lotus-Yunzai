@@ -29,7 +29,7 @@ export interface CaptchaRun<T> {
   readonly notify?: (event: CaptchaEvent) => unknown;
   readonly allowManual?: boolean;
   readonly manualProof?: (challenge: CaptchaChallenge, signal: AbortSignal) => Promise<CaptchaProof | undefined>;
-  readonly context?: { readonly qq: string; readonly profileId: number };
+  readonly context?: { readonly qq: string; readonly profileId: number; readonly game?: string };
 }
 export interface CaptchaSolver {
   run<T>(options: CaptchaRun<T>): Promise<{ readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string }>;

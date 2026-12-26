@@ -31,6 +31,8 @@ export interface CaptchaServiceOptions {
   readonly manualRelay?: () => Relay | undefined;
   readonly signal?: AbortSignal;
   readonly notify?: (context: NonNullable<CaptchaRun<unknown>["context"]>, event: CaptchaEvent, signal: AbortSignal) => unknown;
+  /** Receives existing result events independently of user notification delivery. */
+  readonly observe?: (context: CaptchaRun<unknown>["context"], event: CaptchaEvent, runId: string, signal: AbortSignal) => unknown;
   readonly fetchImpl?: typeof fetch;
   readonly now?: () => number;
   readonly wait?: (ms: number, signal: AbortSignal) => Promise<unknown>;
@@ -64,6 +66,8 @@ export function createCaptchaService(options: CaptchaServiceOptions = {}): Captc
       };
       const notify = async (event: CaptchaEvent) => {
         await guard();
+        try { await options.observe?.(input.context, event, runId, signal); }
+        catch { /* Statistics must never alter business acceptance or notification delivery. */ }
         try {
           if (input.notify) return await input.notify(event);
           if (input.context && options.notify) return await options.notify(input.context, event, signal);

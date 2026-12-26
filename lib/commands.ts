@@ -181,6 +181,8 @@ interface RegisteredCommand {
 const checkinAuthorityModules = new Set([
   "@lotus-yunzai/account", "@lotus-yunzai/checkin-admin", "@lotus-yunzai/checkin-roster",
   "@lotus-yunzai/checkin-plan", "@lotus-yunzai/checkin-schedule-settings",
+  "@lotus-yunzai/checkin-audience",
+  "checkin-batch-retry",
 ]);
 
 function commandContext(context: CommandContext, module?: string): CommandContext {
@@ -412,7 +414,7 @@ export class CommandRegistry {
         ...commandContext(event),
         ...(['@lotus-yunzai/genshin', '@lotus-yunzai/starrail', '@lotus-yunzai/zzz'].includes(names[0] ?? '') && event[delegatedPanelOriginal]
           ? { [delegatedPanelOriginal]: event[delegatedPanelOriginal] } : {}),
-        ...(authorizeCheckinOwner && names[0] === "@lotus-yunzai/checkin-batch-refresh" ? { authorizeCheckinOwner } : {}),
+        ...(authorizeCheckinOwner && ["@lotus-yunzai/checkin-batch-refresh", "@lotus-yunzai/checkin-audience", "checkin-batch-retry"].includes(names[0] ?? "") ? { authorizeCheckinOwner } : {}),
         sender: event.sender, sub_type: event.sub_type, reply_id: event.reply_id, lookupReply: event.lookupReply,
         lookupMediaReply: names[0] === "@lotus-yunzai/genshin" ? event.lookupMediaReply : undefined,
         verifyOwnGroupMembership: names[0] === "@lotus-yunzai/genshin" && !event.isDelegated && !event.attachmentOnly

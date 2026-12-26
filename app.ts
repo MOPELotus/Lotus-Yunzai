@@ -156,6 +156,13 @@ import { hoyoLabProfileCommands, isHoYoLabCookieInput } from "./lib/hoyolab-prof
 import { configureOutboundProxy } from "@lotus-yunzai/http/outbound-proxy";
 import { hoyoTransportForBot } from "./lib/hoyolab-network.ts";
 import { createCaptchaService } from "./lib/captcha/service.ts";
+import { createCaptchaStatistics } from "./lib/captcha-stats.ts";
+import { captchaStatisticsCommands } from "./lib/captcha-stats-commands.ts";
+import { createCheckinAudienceService } from "./lib/checkin-audience.ts";
+import { checkinAudienceCommands } from "./lib/checkin-audience-commands.ts";
+import { isSensitiveCheckinAudienceInput } from "./lib/checkin-audience-private.ts";
+import { createCheckinAudienceContacts, type CheckinAudienceContactAccount } from "./lib/checkin-audience-contacts.ts";
+import { createNicknameTargetCommands } from "./lib/nickname-target-commands.ts";
 import { runtimeTraceId, tracePanelCacheTask, type PanelCacheSummary } from "./lib/runtime-trace.ts";
 import { collectPanelCaptcha, deliverPanelNotification, withPanelCacheNotifications } from "./lib/panel-cache-notifications.ts";
 import { runInitializationStage } from "./lib/initialization-progress.ts";
@@ -220,6 +227,12 @@ import { panelGroupNoticeSettings, panelGroupSettings } from "./lib/panel-group.
 import { panelGroupManagement } from "./lib/panel-group-management.ts";
 import { panelGroupCleanup } from "./lib/panel-group-cleanup.ts";
 import { panelGuobaRoutes } from "./lib/panel-guoba-routes.ts";
+import { panelGitRoutes } from "./lib/panel-git.ts";
+import { panelPluginInstallRoutes } from "./lib/panel-plugin-install.ts";
+import { panelFileRoutes } from "./lib/panel-file-routes.ts";
+import { createPanelMessageHistory } from "./lib/panel-message-history.ts";
+import { hoyoLabResignCardCommands } from "./lib/hoyolab-resign-card-commands.ts";
+import { customerServicePayMessage } from "./lib/customer-service-pay-private.ts";
 import { webMountPage } from "./lib/panel-web-mount.ts";
 import { createHoYoLabLoginWeb, isHoYoLabLoginCommand } from "./lib/hoyolab-login-web.ts";
 import { createHoYoLabCredentialRenewal } from "./lib/hoyolab-login-renewal.ts";
@@ -251,6 +264,7 @@ import { canRestartHost, readRestartPausedAt, restartHost } from "./lib/process-
 import { scheduleProcessRestart } from "./lib/process-restart-schedule.ts";
 import { attachRuntimeLog, createPluginLog, runtimePluginLogger } from "./lib/runtime-log-writer.ts";
 import { readRuntimeLogs, sanitizeRuntimeLog } from "./lib/runtime-logs.ts";
+import { containsHutaoDesktopCommand, hasHutaoDesktopSecret, hasOAuthCallbackInput, isHutaoDesktopCallbackInput } from "./lib/hutao-desktop-private.ts";
 import { readRuntimeVersion } from "./lib/runtime-version.ts";
 import { createRuntimeStatus, readRuntimeStatusRedisClients } from "./lib/runtime-status.ts";
 import { createServerRedirect } from "./lib/server-redirect.ts";
@@ -324,7 +338,7 @@ const chatSettingsNames = ["[group] 设置", "group", "@lotus-yunzai/group"];
 const privateCredentialField = /\b(?:authkey|s?token|ltoken|cookie_token|login_ticket|account_mid|ltmid|stmid|combo_token)(?:_v2)?(?:\s|["']|%22|%27)*(?:=|:|%3d)/iu;
 
 function isPrivateCredentialMessage(text: string): boolean {
-  return isBotVerificationInput(text) || privateCredentialField.test(text) || isCloudTokenInput(text) || isHoYoLabCookieInput(text) || isPassportLoginInput(text) ||
+  return isSensitiveCheckinAudienceInput(text) || hasHutaoDesktopSecret(text) || isBotVerificationInput(text) || privateCredentialField.test(text) || isCloudTokenInput(text) || isHoYoLabCookieInput(text) || isPassportLoginInput(text) ||
     isDeviceBindingInput(text) || isZzzGachaLinkMessage(text) || isStarRailGachaLinkMessage(text) ||
     isGenshinPayLogLinkCandidate(text) || hasPanelTransferCapability(text) || containsPanelSignatureChallenge(text);
 }
@@ -442,7 +456,7 @@ if (import.meta.main) {
   }
   const commandDelegation = createCommandDelegation({
     signal: AbortSignal.any([lifecycle.signal, handoffSession.signal]),
-    mayDelegate: event => !stopping && handoff.accepting && (event.adapter === "milky"
+    mayDelegate: event => ![event.msg, event.raw_message].some(containsHutaoDesktopCommand) && !stopping && handoff.accepting && (event.adapter === "milky"
       ? isMilkyOwnerSession(event) && onlineMilkyBotId() === event.self_id
       : event.boundAccount === true && event.self_id !== undefined && event.user_id !== undefined &&
         masterPermissions.isMaster(event.self_id, event.user_id)),
@@ -529,6 +543,9 @@ if (import.meta.main) {
     async () => { await checkinRuntime?.reconcileExistingPlans(); });
   let dailyNoteReminders: ReturnType<typeof createDailyNoteReminders> | undefined;
   let captchaService: ReturnType<typeof createCaptchaService> | undefined;
+  let captchaStatistics: ReturnType<typeof createCaptchaStatistics> | undefined;
+  let messageHistory: ReturnType<typeof createPanelMessageHistory> | undefined;
+  const nicknameTargets = createNicknameTargetCommands({ signal: lifecycle.signal });
   let manualCaptcha: ReturnType<typeof import("./lib/captcha/manual-relay.ts").createManualCaptchaRelay> | undefined;
   let miyousheWeb: ReturnType<typeof createMiyousheWeb> | undefined;
   let hoyolabLoginWeb: ReturnType<typeof createHoYoLabLoginWeb> | undefined;
@@ -536,7 +553,8 @@ if (import.meta.main) {
   let shopPlans: ReturnType<typeof createMiyousheShopPlans> | undefined;
   let milkyOnline: { profile: MilkySession["profile"]; id: number; startedAt: number; signal: AbortSignal; send: MilkySession["send"];
     checkinNotify?: CheckinNotifyTransport; ownGroupCardAccount: OwnGroupCardAccount;
-    timedWholeMute: MilkySession["timedWholeMute"]; noticeAccount: NoticeGroupAccount; uploadFile: MilkySession["uploadFile"] } | undefined;
+    timedWholeMute: MilkySession["timedWholeMute"]; noticeAccount: NoticeGroupAccount; uploadFile: MilkySession["uploadFile"];
+    audienceAccount: MilkySession["audienceAccount"] } | undefined;
   let stopping = false;
   let shutdownRequested = false;
   let legacyBot: object | undefined;
@@ -799,11 +817,11 @@ if (import.meta.main) {
     },
   });
 
-  async function submitManagedUpdate(request: ManagedUpdateRequest, report: (status: ManagedUpdateProgress) => void) {
+  async function submitManagedUpdate(request: ManagedUpdateRequest, report: (status: ManagedUpdateProgress) => void, authorize?: () => boolean) {
     pendingUpdateSubmissions++;
     try {
       await updateNotices.interrupt();
-      return !stopping && handoff.update(request, report);
+      return !stopping && authorize?.() !== false && handoff.update(request, report);
     } finally {
       pendingUpdateSubmissions--;
     }
@@ -2197,6 +2215,10 @@ if (import.meta.main) {
   }
 
   async function dispatchMessage(incoming: MessageEvent, handled?: () => void) {
+    if (![incoming.msg, incoming.raw_message].some(isPrivateCredentialMessage)) {
+      const historyConnection = incoming[delegationSession]?.signal ?? incoming.privateCredentialSignal;
+      messageHistory?.capture(historyConnection ? { ...incoming, privateCredentialSignal: historyConnection } : incoming);
+    }
     if (isGameSignatureInput(incoming)) return;
     const quotedRecall = quotedRecallSessions.get(incoming);
     incoming = quietDeliveryNotices(incoming);
@@ -2382,7 +2404,8 @@ if (import.meta.main) {
       event.message_type === "terminal" && event.isMaster ? "terminal" : milky ? "milky" : event.boundAccount ? "onebot" : undefined : undefined;
     const originalMessage = [event.msg, event.raw_message];
     const gameAccountCommand = normalizeGameCommand(event).msg;
-    const protectedModule = originalMessage.some(isCloudTokenInput) ? "@lotus-yunzai/cloud-profile"
+    const protectedModule = originalMessage.some(text => isHutaoDesktopCallbackInput(text) || hasOAuthCallbackInput(text)) ? "@lotus-yunzai/genshin"
+      : originalMessage.some(isCloudTokenInput) ? "@lotus-yunzai/cloud-profile"
       : originalMessage.some(isHoYoLabCookieInput) ? "@lotus-yunzai/hoyolab-profile" : isHoYoLabLoginCommand(event.msg) ? "@lotus-yunzai/hoyolab-login" : isPassportLoginInput(event.msg) ? "@lotus-yunzai/passport-login"
       : isDeviceBindingInput(event.msg) || isDeviceBindingInput(gameAccountCommand) || isDeviceBindingPayload(event.msg) || isDeviceBindingPayload(event.raw_message) ? "@lotus-yunzai/device" : undefined;
     if (protectedModule) {
@@ -2424,13 +2447,15 @@ if (import.meta.main) {
       }
       if (warpLink || warpLinkEntry) return;
     }
-    const paymentLink = originalMessage.find(isGenshinPayLogLinkCandidate);
+    const paymentLink = originalMessage.find(text => customerServicePayMessage(text) !== undefined || isGenshinPayLogLinkCandidate(text));
     if (paymentLink) {
+      const paymentGame = customerServicePayMessage(paymentLink)?.game ?? "gs";
+      const paymentModule = `@lotus-yunzai/${paymentGame === "gs" ? "genshin" : paymentGame === "sr" ? "starrail" : "zzz"}`;
       const connection = event.privateCredentialSignal;
       if (allowNew && event.isPrivate && !event.isDelegated && connection?.aborted === false) {
         const protectedEvent = { ...event, privateCredentialSignal: nativeOperationSignal(connection) };
-        const reply = await commands.dispatchFallback(protectedEvent, names => names[0] === "@lotus-yunzai/genshin" && allowed(names),
-          user => event.self_id !== undefined && masterPermissions.isMaster(event.self_id, user), paymentLink, undefined, "@lotus-yunzai/genshin");
+        const reply = await commands.dispatchFallback(protectedEvent, names => names[0] === paymentModule && allowed(names),
+          user => event.self_id !== undefined && masterPermissions.isMaster(event.self_id, user), paymentLink, undefined, paymentModule);
         if (reply !== undefined) await sendCommandReply(protectedEvent, reply);
       }
       return;
@@ -2768,7 +2793,15 @@ if (import.meta.main) {
     const groupRules = allowed(groupBannedWordsNames), screenedWords = allowed(groupScreenedWordsNames);
     if ((groupRules || screenedWords) && await handleGroupBannedWords(incoming, event.msg, alias, groupRules, screenedWords)) return;
 
-    const commandMessage = normalizeDeviceInfoCommand(originalPictureCommand);
+    const nickname = await nicknameTargets.prepare(event, normalizeGameCommand(event).msg, event[delegationSession]?.signal, input => {
+      const game = normalizeGameCommand({ ...event, msg: input }).game;
+      const module = game === "sr" ? "@lotus-yunzai/starrail" : game === "zzz" ? "@lotus-yunzai/zzz" : "@lotus-yunzai/genshin";
+      return !stopping && handoff.accepting && !dispatchPower.paused && groupDispatch.allowsInbound(event) && allowed([module]);
+    });
+    if (nickname.kind === "aborted") return;
+    if (nickname.kind === "reply") { await event.reply(nickname.message); return; }
+    if (nickname.kind === "resolved") event = nickname.event;
+    const commandMessage = normalizeDeviceInfoCommand(nickname.kind === "resolved" ? event.msg : originalPictureCommand);
     const command = normalizeGameCommand(commandMessage === event.msg ? event : { ...event, msg: commandMessage });
     const namedCheckin = namedCheckinCommand(command.msg);
     if (namedCheckin) {
@@ -2821,7 +2854,7 @@ if (import.meta.main) {
           (event.adapter !== "milky" || onlineMilkyBotId() === event.self_id))
       : undefined;
     const authorizeCheckinOwner = () => {
-      if (stopping || !handoff.accepting || event.isDelegated || event.attachmentOnly) return false;
+      if (stopping || !handoff.accepting || dispatchPower.paused || event.isDelegated || event.attachmentOnly) return false;
       if (event.message_type === "terminal") return event.isMaster && masterPermissions.terminal;
       const { self_id, user_id } = event;
       if (self_id === undefined || user_id === undefined || event[delegationSession]?.signal.aborted !== false) return false;
@@ -2840,6 +2873,20 @@ if (import.meta.main) {
     }
     const { self_id } = event;
     const isBotMaster = (userId: number) => self_id !== undefined && masterPermissions.isMaster(self_id, userId);
+    if (/^#(?:签到范围|设置签到范围|凭据体检|确认清理凭据|撤销凭据清理)(?:\s|$)/u.test(command.msg)) {
+      if (event.isDelegated || event.attachmentOnly) return;
+      const connection = event.message_type === "private" ? event.privateCredentialSignal : event[delegationSession]?.signal;
+      const signal = connection && nativeOperationSignal(connection);
+      if (signal?.aborted) return;
+      const scoped = { ...event,
+        privateCredentialSignal: event.message_type === "private" ? signal : undefined,
+        groupActivitySignal: event.message_type === "group" ? signal : undefined,
+      };
+      const reply = await commands.dispatchFallback(scoped, names => names[0] === "@lotus-yunzai/checkin-audience" && allowed(names),
+        isBotMaster, command.msg, { authorizeCheckinOwner }, "@lotus-yunzai/checkin-audience");
+      if (reply !== undefined && !signal?.aborted) await sendCommandReply(event, reply);
+      return;
+    }
     if (isGachaExpectationInput(command.msg)) {
       if (!allowed(gachaExpectationNames)) return;
       const scope = event.delegationSignal ?? event[delegationSession]?.signal;
@@ -3022,7 +3069,7 @@ if (import.meta.main) {
       }
     }
     const fallback = await commands.dispatchFallback(deliveryEvent,
-      (names) => names[0] !== "@lotus-yunzai/redeem-codes" && allowed(names), isBotMaster, command.msg,
+      (names) => names[0] !== "@lotus-yunzai/redeem-codes" && names[0] !== "@lotus-yunzai/checkin-audience" && allowed(names), isBotMaster, command.msg,
       { ...packageManagement, offerLegacyPanelRecovery, authorizeCheckinOwner });
     if (fallback !== undefined) {
       await sendCommandReply(event, fallback);
@@ -3203,6 +3250,32 @@ if (import.meta.main) {
       legacyLotusDirectories.map(id => fileURLToPath(new URL(`plugins/${id}/data/audit/checkin.jsonl`, root))));
     const profileDirectory = Bun.env.LOTUS_PROFILE_DIR || undefined;
     const checkinProfiles = createProfileStore(profileDirectory);
+    if (!probingUpdate) commands.registerModule(hoyoLabResignCardCommands(profileDirectory, lifecycle.signal, { profiles: checkinProfiles, transport: hoyoTransport }));
+    const audienceAccounts = (): readonly CheckinAudienceContactAccount[] => [
+      ...groups.audienceAccounts(), ...(milkyOnline && !milkyOnline.signal.aborted ? [milkyOnline.audienceAccount] : []),
+    ];
+    const readAudienceContacts = createCheckinAudienceContacts({
+      accounts: audienceAccounts,
+      expectedAccounts: () => [
+        ...groups.audienceExpectedBots().map(botId => ({ adapter: "onebot", botId })),
+        ...(milkyOnline ? [{ adapter: "milky", botId: milkyOnline.id }] : []),
+      ],
+      inventoryComplete: () => {
+        if (stopping || !handoff.accepting || lifecycle.signal.aborted || milky && (!milkyOnline || milkyOnline.signal.aborted)) return false;
+        const current = audienceAccounts();
+        // Native numeric accounts without a roster capability remain unknown.
+        if (optionalConfiguration.icqq.length && [...nativeIcqqBots.keys()].some(id => !current.some(account => account.botId === id))) return false;
+        if (optionalConfiguration.icqq.length > nativeIcqqBots.size) return false;
+        return permissions.botIds().every(id => current.some(account => account.botId === id));
+      },
+    });
+    const checkinAudience = createCheckinAudienceService({
+      directory: fileURLToPath(new URL("data/checkin-audience/", root)), profiles: checkinProfiles,
+      readContacts: readAudienceContacts, lockSubject: $t("lib.checkin-audience-commands.lock-subject"),
+    });
+    if (!probingUpdate) commands.registerModule(checkinAudienceCommands({ service: checkinAudience, signal: lifecycle.signal,
+      afterScopeChange: async () => { await checkinRuntime?.reconcileExistingPlans(); },
+    }));
     if (!probingUpdate) commands.registerModule(groupCleanupCommands({
       profiles: checkinProfiles, auditPath: fileURLToPath(new URL("data/audit/group-cleanup.jsonl", root)),
       readConfig: () => readLotusGlobalConfig(root), isMaster: permissions.isMaster, activeSignal: nativeOperationSignal,
@@ -3224,9 +3297,18 @@ if (import.meta.main) {
       whenModuleTasksActive(() => generatedDevices.start());
     }
     if (!probingUpdate) {
+      try { captchaStatistics = createCaptchaStatistics(fileURLToPath(new URL("data/captcha/statistics.sqlite", root))); }
+      catch { console.warn($t("lib.host-candidates.captcha-stats-error")); }
+      commands.registerModule(captchaStatisticsCommands({ query(input) {
+        if (!captchaStatistics) throw new Error("captcha-statistics-unavailable");
+        return captchaStatistics.query(input);
+      } }, { signal: lifecycle.signal }));
       try {
         captchaService = createCaptchaService({
           config: globalConfig.captcha, signal: lifecycle.signal, manualRelay: () => manualCaptcha,
+          observe(context, event, runId, signal) {
+            if (context && !signal.aborted && !stopping) captchaStatistics?.record(context, event, runId);
+          },
           async notify({ qq, profileId }, event, signal) {
             const userId = Number(qq);
             if (!Number.isSafeInteger(userId) || userId < 1 || signal.aborted || stopping || !handoff.accepting) return false;
@@ -3645,14 +3727,19 @@ if (import.meta.main) {
             },
           });
         }
-        const runtime = createCheckinScheduleRuntime({
+        const scheduleRuntime = createCheckinScheduleRuntime({
           store: checkinScheduleStore,
           config: (config ?? {}) as CheckinScheduleConfig,
-          listProfiles: checkinProfiles.listCheckinProfiles,
+          listProfiles: async () => checkinAudience.select(await checkinProfiles.listCheckinProfiles(), lifecycle.signal),
           signal: lifecycle.signal,
           noticeReady: signal => waitForCheckinNoticeTransport({ signal, available: () =>
             groups.checkinNotifications().length > 0 || Boolean(milkyOnline?.checkinNotify && !milkyOnline.signal.aborted) }),
-          runProfile: (entry, scope) => gameCheckin.runScheduled(entry.qq, entry.profileId, scope),
+          async runProfile(entry, scope) {
+            const signal = AbortSignal.any([scope.signal, checkinAudience.scopeSignal]);
+            if (!(await checkinAudience.select([entry], signal)).length) return { status: "busy" as const };
+            signal.throwIfAborted();
+            return gameCheckin.runScheduled(entry.qq, entry.profileId, { ...scope, signal });
+          },
           async onComplete(entry, result, attempt) {
             if (!result.reply || !result.revision || lifecycle.signal.aborted) return;
             const forumNames = (ids: readonly string[]) => ids.map(id => Object.hasOwn(bbsCheckinForums, id)
@@ -3683,14 +3770,32 @@ if (import.meta.main) {
             return deliverCheckin(entry.qq, entry.profileId, reply, current.revision, isCurrent);
           },
         });
+        const runtime: typeof scheduleRuntime = {
+          ...scheduleRuntime,
+          get enabled() { return scheduleRuntime.enabled; },
+          async addRegisteredProfile(profile) {
+            for (const selected of await checkinAudience.select([profile], lifecycle.signal)) await scheduleRuntime.addRegisteredProfile(selected);
+          },
+          async personalTomorrow(qq, profiles) {
+            return scheduleRuntime.personalTomorrow(qq, await checkinAudience.select(profiles, lifecycle.signal));
+          },
+        };
         checkinRuntime = runtime;
         commands.registerModule(checkinBatchRetryCommands({
-          profiles: checkinProfiles, signal: lifecycle.signal,
+          profiles: { ...checkinProfiles,
+            listCheckinProfiles: async () => [...await checkinAudience.select(await checkinProfiles.listCheckinProfiles(), lifecycle.signal)],
+          }, signal: lifecycle.signal,
           async completedToday(qq, profileId) {
             const plan = await checkinScheduleStore.read(checkinScheduleClock().date);
             return plan?.entries.some(entry => entry.qq === qq && entry.profileId === profileId && entry.done && entry.ok === true) ?? false;
           },
-          run: gameCheckin.runRegistered,
+          async run(qq, profileId, input) {
+            const signal = AbortSignal.any([input.signal, checkinAudience.scopeSignal]);
+            if (!(await checkinAudience.select([{ qq, profileId }], signal)).length) return { status: "busy" as const };
+            signal.throwIfAborted();
+            await input.verifySession();
+            return gameCheckin.runRegistered(qq, profileId, { ...input, signal });
+          },
           async deliver(qq, profileId, reply, revision) {
             const result = await deliverCheckin(qq, profileId, reply, revision);
             if (result.status !== "confirmed" && result.status !== "unknown") throw new Error();
@@ -3820,7 +3925,7 @@ if (import.meta.main) {
         const commandText = groupDispatch.commandText({
           msg: text, self_id: source.botId, group_id: source.groupId, message_type: "group",
         });
-        if (containsArkRankTokenInput(source.message) || containsPanelTransferCapability(source.message) ||
+        if (isSensitiveCheckinAudienceInput(text) || containsArkRankTokenInput(source.message) || containsPanelTransferCapability(source.message) ||
             containsPanelSignatureChallenge(text) || isBotVerificationInput(commandText)) return;
         const capture = rememberGroupRecall(source);
         if (capture) {
@@ -3866,9 +3971,9 @@ if (import.meta.main) {
       invitationReceipts,
       onSent: (event, message) => recordCount("send", event, message),
       masterIds: permissions.masterIds,
-      onOnline: (botId, signal, send, checkinNotify, ownGroupCardAccount, timedWholeMute, noticeAccount, uploadFile, profile) => {
+      onOnline: (botId, signal, send, checkinNotify, ownGroupCardAccount, timedWholeMute, noticeAccount, uploadFile, profile, audienceAccount) => {
         milkyOnline = { profile, id: botId, startedAt: performance.now(), signal, send, checkinNotify, ownGroupCardAccount, timedWholeMute,
-          noticeAccount, uploadFile };
+          noticeAccount, uploadFile, audienceAccount };
         queueStartupMessages(botId, "milky", signal);
       },
       isMaster: permissions.isMaster,
@@ -4631,11 +4736,26 @@ if (import.meta.main) {
           });
         }
       }
+      const pluginGit = panelGitRoutes(root, plugins.directories);
+      const fileRoutes = panelFileRoutes(root);
+      const pluginInstall = panelPluginInstallRoutes(root, plugins.directories, {
+        signal: lifecycle.signal,
+        install: !handoff.managed ? undefined : (names, verify, signal) => {
+          const current = () => verify() && !signal.aborted && !stopping && handoff.accepting && handoff.managed;
+          return current() && submitManagedUpdate({ installs: names, quiet: false, target: { type: "terminal" }, ...updatePluginSnapshot() }, () => {}, current);
+        },
+        update: !handoff.managed ? undefined : (name, expected, verify, signal) => {
+          const current = () => verify() && !signal.aborted && !stopping && handoff.accepting && handoff.managed;
+          return current() && submitManagedUpdate({ requested: name, expectedUpdate: expected, quiet: false, target: { type: "terminal" }, ...updatePluginSnapshot() }, () => {}, current);
+        },
+      });
+      if (panelEnabled && !messageHistory) messageHistory = createPanelMessageHistory({ signal: lifecycle.signal,
+        active: () => !stopping && handoff.accepting });
       const guoba = panelGuobaRoutes(plugins.directories);
       const extensions = !panelEnabled ? undefined : panelExtensionRoutes(plugins.directories,
         network.webMount && webMountPage(network.webMount, lifecycle.signal), { loadTimeout, signal: lifecycle.signal });
       const panel = !panelEnabled ? undefined : panelApi(panelToken, plugins.records,
-        (path) => settingsRoutes.get(path) ?? guoba(path) ?? extensions?.api(path), runtimeVersion, panelOwnerSession);
+        (path) => settingsRoutes.get(path) ?? pluginGit(path) ?? pluginInstall(path) ?? fileRoutes(path) ?? messageHistory?.route(path) ?? guoba(path) ?? extensions?.api(path), runtimeVersion, panelOwnerSession);
       const assets = panel && panelAssets(fileURLToPath(new URL("panel/dist", root)));
       publicRoutes = async (request, auth, server) => {
         if (new URL(request.url).pathname === panelTransferPath) {
@@ -4890,6 +5010,8 @@ if (import.meta.main) {
     stopping = true;
     await captchaService?.close();
     setDefaultCaptchaSolver(undefined);
+    captchaStatistics?.close();
+    nicknameTargets.dispose();
     manualCaptcha?.close();
     publicFiles.close();
     lifecycle.abort();

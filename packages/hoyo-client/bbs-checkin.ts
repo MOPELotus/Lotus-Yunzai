@@ -302,7 +302,7 @@ async function request(source: ProfileAccountContext, transport: HoyoTransport, 
 export async function readBbsMissionState(source: ProfileAccountContext, transport: HoyoTransport,
   options: BbsMissionReadOptions = {}, verifyProfile?: () => Promise<void>): Promise<BbsMissionState> {
   const { data } = await withMiyousheCaptcha(transport, active => request(source, active, undefined, options, verifyProfile), {
-    signal: options.signal, verify: async () => { await options.verifyBinding?.(); await verifyProfile?.(); }, context: { qq: source.qq, profileId: source.profileId },
+    signal: options.signal, verify: async () => { await options.verifyBinding?.(); await verifyProfile?.(); }, context: { qq: source.qq, profileId: source.profileId, game: "bbs" },
     notify: options.notifyCaptcha, allowManual: options.allowManualCaptcha, verificationCookie: () => credentials(source, true).cookie,
   });
   return missionState(data ?? invalidResponse(false), options.allowPointsOnly === true);
@@ -314,7 +314,7 @@ export async function submitBbsCheckin(source: ProfileAccountContext, transport:
     throw new HoyoRequestError("invalid-input", $t("bbs-checkin.text_f73b03d812"));
   }
   const result = await withMiyousheCaptcha(transport, active => request(source, active, forum, options, verifyProfile), {
-    signal: options.signal, verify: async () => { await options.verifyBinding?.(); await verifyProfile?.(); }, context: { qq: source.qq, profileId: source.profileId },
+    signal: options.signal, verify: async () => { await options.verifyBinding?.(); await verifyProfile?.(); }, context: { qq: source.qq, profileId: source.profileId, game: "bbs" },
     notify: options.notifyCaptcha, allowManual: options.allowManualCaptcha, verificationCookie: () => credentials(source, true).cookie,
   });
   return result.already ? "already" : "accepted";

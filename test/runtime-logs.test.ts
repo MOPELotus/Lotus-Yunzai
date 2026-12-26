@@ -195,3 +195,15 @@ test("旧运行日志跨日压缩并按日期保留 180 份，保留当前日志
   expect(await readFile(old, "utf8")).toBe("晚到记录");
   expect(gunzipSync(await readFile(old + ".gz"))).toEqual(body);
 }));
+
+
+test("audience cleanup capabilities stay hidden with legacy prefixes and serialized whitespace", () => {
+  const token = "a".repeat(32);
+  for (const prefix of ["#", "＃", "井", "/"]) for (const command of ["确认清理凭据", "撤销凭据清理"]) {
+    for (const separator of [" ", "\n", "\t"]) {
+      const input = prefix + separator + command + separator + token;
+      expect(sanitizeRuntimeLog(input)).not.toContain(token);
+      expect(sanitizeRuntimeLog(JSON.stringify({ message: input }))).not.toContain(token);
+    }
+  }
+});

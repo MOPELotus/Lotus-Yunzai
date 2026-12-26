@@ -3,6 +3,7 @@ import messageCatalog from "../../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import type { MessageReply } from "../messages.ts";
 import type { BotNotifications } from "../checkin-notify.ts";
+import type { CheckinAudienceContactAccount } from "../checkin-audience-contacts.ts";
 import type { ChatFile, ChatFileResult } from "../chat-files.ts";
 import { NoticeNotSentError, type NoticeGroupAccount } from "./notice-groups.ts";
 import { OneBotNotSentError, type OneBotCalls, type Send } from "./onebot-calls.ts";
@@ -38,6 +39,7 @@ interface ConnectedAccount {
 
 export class OneBotGroups implements GroupTransport {
   readonly #connected = new Map<number, ConnectedAccount>();
+  readonly #audienceExpected = new Set<number>();
   readonly #now: () => number;
   #profilesRequested = false;
 
@@ -46,6 +48,7 @@ export class OneBotGroups implements GroupTransport {
   }
 
   connect(botId: number, connection: Connection): () => void {
+    this.#audienceExpected.add(botId);
     const account = { connection, startedAt: this.#now() };
     const previous = this.#connected.get(botId);
     this.#connected.set(botId, account);
@@ -164,6 +167,33 @@ export class OneBotGroups implements GroupTransport {
         sendGroup: (groupId: number, reply: MessageReply) => deliver({ group_id: groupId }, reply),
         sendForward,
       }];
+    });
+  }
+
+  audienceExpectedBots(): readonly number[] { return [...this.#audienceExpected].sort((a, b) => a - b); }
+
+  audienceAccounts(): readonly CheckinAudienceContactAccount[] {
+    return [...this.#connected].map(([botId, account]) => {
+      const { calls, send, ownGroupCardAccount } = account.connection;
+      const current = () => this.#connected.get(botId) === account && ownGroupCardAccount?.signal.aborted !== true;
+      return {
+        adapter: "onebot", botId, session: account, signal: ownGroupCardAccount?.signal, current,
+        async friends(signal) {
+          if (!current() || signal.aborted) return;
+          const result = await calls.readCurrentFriendIds(send, signal).catch(() => undefined);
+          if (current() && !signal.aborted) return result;
+        },
+        async groups(signal) {
+          if (!current() || signal.aborted) return;
+          const result = await calls.listGroups(send, signal).catch(() => undefined);
+          if (current() && !signal.aborted) return result;
+        },
+        async members(groupId, signal) {
+          if (!current() || signal.aborted) return;
+          const result = await calls.listExportedGroupMembers(send, groupId, signal).catch(() => undefined);
+          if (current() && !signal.aborted && result?.some(member => member.id === botId)) return new Set(result.map(member => member.id));
+        },
+      } satisfies CheckinAudienceContactAccount;
     });
   }
 

@@ -3,6 +3,7 @@ import messageCatalog from "../../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import type { OwnerRequestBatchResult } from "../../plugins/group/owner-request-batch.ts";
 import type { CheckinNotifyDelivery, CheckinNotifyTransport } from "../checkin-notify.ts";
+import type { CheckinAudienceContactAccount } from "../checkin-audience-contacts.ts";
 import { chatFileRelaySource, isChatFileName, type ChatFile, type ChatFileRelaySource, type ChatFileResult } from "../chat-files.ts";
 import { delegationSession, type DelegationSession } from "../command-delegation.ts";
 import { groupExportSession, readExportedGroupMembers } from "../group-member-export.ts";
@@ -67,7 +68,7 @@ export interface MilkyTransportOptions extends GroupActionPolicy {
   readonly masterIds?: (botId: number) => readonly number[];
   readonly onOnline?: (botId: number, signal: AbortSignal, send: MilkySession["send"], checkinNotify: CheckinNotifyTransport,
     ownGroupCardAccount: OwnGroupCardAccount, timedWholeMute: MilkySession["timedWholeMute"], noticeAccount: NoticeGroupAccount,
-    uploadFile: MilkySession["uploadFile"], profile: MilkySession["profile"]) => void;
+    uploadFile: MilkySession["uploadFile"], profile: MilkySession["profile"], audienceAccount: CheckinAudienceContactAccount) => void;
   readonly isMaster?: (botId: number, userId: number) => boolean;
   readonly groupReviews?: ReturnType<typeof createMilkyGroupReviews>;
 }
@@ -78,6 +79,7 @@ export interface MilkySession {
   readonly checkinNotify: CheckinNotifyTransport;
   readonly ownGroupCardAccount: OwnGroupCardAccount;
   readonly noticeAccount: NoticeGroupAccount;
+  readonly audienceAccount: CheckinAudienceContactAccount;
   uploadFile(target: { group_id: number } | { user_id: number }, file: ChatFile, active: AbortSignal): Promise<ChatFileResult>;
   timedWholeMute(binding: TimedGroupMuteBinding, signal: AbortSignal): Promise<TimedGroupMuteResult>;
   send(target: { group_id: number } | { user_id: number }, reply: MessageReply): Promise<boolean>;
@@ -768,11 +770,32 @@ export async function openMilkySession(settings: MilkySettings, options: MilkyTr
     },
   };
 
+  const audienceAccount: CheckinAudienceContactAccount = {
+    adapter: "milky", botId: account, session: signal, signal, current: () => !signal.aborted,
+    async friends(active) { return !signal.aborted && !active.aborted ? listCurrentFriends(active) : undefined; },
+    async groups(active) { return !signal.aborted && !active.aborted ? noticeAccount.listGroups(active).catch(() => undefined) : undefined; },
+    async members(groupId, active) {
+      if (signal.aborted || active.aborted || !positiveId(groupId)) return;
+      const readCount = async () => {
+        const result = await call.confirmed("get_group_info", { group_id: groupId, no_cache: true }, active);
+        const group = result.status === "confirmed" ? result.data.group : undefined;
+        return record(group) && group.group_id === groupId && positiveId(group.member_count) && group.member_count <= maxGroupMembers
+          ? group.member_count : undefined;
+      };
+      const before = await readCount();
+      if (before === undefined || signal.aborted || active.aborted) return;
+      const members = await listGroupMemberDisplay(groupId, active);
+      if (signal.aborted || active.aborted || !members || members.length !== before || !members.some(member => member.id === account)) return;
+      const after = await readCount();
+      if (!signal.aborted && !active.aborted && after === before) return new Set(members.map(member => member.id));
+    },
+  };
+
   return { botId: account, async profile(active) {
     const result = await call.confirmed("get_impl_info", {}, active).catch(() => undefined);
     return { nickname: typeof login.nickname === "string" ? login.nickname : undefined,
       info: result?.status === "confirmed" ? result.data : undefined };
-  }, checkinNotify, ownGroupCardAccount: bindCard(), noticeAccount, uploadFile(target, file, active) {
+  }, checkinNotify, ownGroupCardAccount: bindCard(), noticeAccount, audienceAccount, uploadFile(target, file, active) {
     const operation = AbortSignal.any([signal, active]);
     if (operation.aborted || options.accepting?.() === false) return Promise.resolve("rejected");
     return uploadMilkyChatFile(target, file, (action, params) => call.confirmed(action, params, operation));

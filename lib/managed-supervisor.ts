@@ -9,7 +9,7 @@ import { lstat, readdir } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readInstallCatalog } from "./install-catalog.ts";
-import { preparePluginInstall, type ReadyInstall } from "./install-preflight.ts";
+import { preparePluginInstall, preparePluginInstalls, type ReadyBatchInstall, type ReadyInstall } from "./install-preflight.ts";
 import { createLocalGit, gitHead } from "./local-git.ts";
 import type { ManagedUpdateProgress, ManagedUpdateRequest } from "./managed-update-protocol.ts";
 import type { ManagedEndpoints } from "./managed-handoff.ts";
@@ -25,6 +25,7 @@ import { readManagedHttpsPaths } from "./update-https-paths.ts";
 import { readUpdateRuntimePaths } from "./update-runtime-paths.ts";
 import { readWebMountUpdatePaths, WebMountUpdateError } from "./update-web-mount.ts";
 import { readStorageRevision, storageRevision, type StorageSnapshot } from "./valkey-config.ts";
+import { bindManagedReviewedUpdate } from "./managed-reviewed-update.ts";
 
 type Worker = ReturnType<typeof spawnManagedWorker>;
 type StopSignal = "SIGINT" | "SIGTERM";
@@ -121,9 +122,10 @@ export function createManagedSupervisor(directory: string, options: {
   async function updateFromWorker(
     worker: Worker, request: ManagedUpdateRequest, report: (status: ManagedUpdateProgress) => void, signal: AbortSignal,
   ) {
-    let ready: ReadyUpdate | ReadyBatchUpdate | ReadyInstall | undefined;
+    let ready: ReadyUpdate | ReadyBatchUpdate | ReadyInstall | ReadyBatchInstall | undefined;
     let stage: Awaited<ReturnType<typeof stageUpdate>> | undefined;
-    const log = request.install ? $t("lib.managed-supervisor.text_13c5481870") : $t("lib.managed-supervisor.text_59e89cebf5");
+    const installing = request.install !== undefined || request.installs !== undefined;
+    const log = installing ? $t("lib.managed-supervisor.text_13c5481870") : $t("lib.managed-supervisor.text_59e89cebf5");
     const active = () => !stopped && !signal.aborted && current === worker;
     const storageMatches = async () => {
       if (worker.storage === undefined) return active();
@@ -140,13 +142,17 @@ export function createManagedSupervisor(directory: string, options: {
       if (!await storageMatches()) return;
       await pruneUpdateBackups(root, 8 * 1024 ** 3).catch(error => console.warn(error));
       const directories = new Map(request.directories.map(({ name, path, packageName }) => [name, { path, packageName }]));
-      const approved = request.install ? (await readInstallCatalog(rootUrl)).resolve(request.install) : undefined;
-      if (request.install && !approved) {
+      const catalog = installing ? await readInstallCatalog(rootUrl) : undefined;
+      const approved = request.install ? catalog?.resolve(request.install) : undefined;
+      const batchApprovals = request.installs?.map(name => catalog?.resolve(name));
+      if ((request.install && !approved) || batchApprovals?.some(entry => entry === undefined)) {
         report("unavailable");
         return;
       }
       const result = approved
         ? await preparePluginInstall(rootUrl, directories, approved, dirname(root), signal)
+        : batchApprovals
+        ? await preparePluginInstalls(rootUrl, directories, batchApprovals.filter(entry => entry !== undefined), dirname(root), signal)
         : request.all
         ? await prepareAllUpdates(rootUrl, directories, signal, request.force, report)
         : await prepareUpdate(rootUrl, directories, request.requested, signal, request.force, report);
@@ -158,6 +164,15 @@ export function createManagedSupervisor(directory: string, options: {
         return;
       }
       ready = result;
+      if (request.expectedUpdate) {
+        const reviewed = result.scope === "plugin"
+          ? await bindManagedReviewedUpdate(result, request.expectedUpdate, signal) : undefined;
+        if (!reviewed) {
+          report("rejected");
+          return;
+        }
+        ready = reviewed;
+      }
       signal.throwIfAborted();
       let applied: AppliedUpdateReport[] = [];
       const started = Date.now();
@@ -166,7 +181,7 @@ export function createManagedSupervisor(directory: string, options: {
       }, 30_000);
       try {
         stage = await stageUpdate(rootUrl, directories, ready, dirname(root), signal, report);
-        if (ready.scope !== "install") {
+        if (ready.scope !== "install" && ready.scope !== "installs") {
           try { applied = await readAppliedUpdateReports(root, stage.directory, [...directories.keys()], signal); }
           catch { signal.throwIfAborted(); console.warn($t("lib.update-report.read-failed")); }
         }
@@ -174,14 +189,15 @@ export function createManagedSupervisor(directory: string, options: {
         clearInterval(heartbeat);
       }
       if (stopped || signal.aborted || current !== worker) return;
-      const revision = ready.scope === "all" ? ready.host.candidate : ready.scope === "install" ? stage.revision : ready.candidate;
-      const repositories = ready.scope === "all"
-        ? Math.max(1, applied.length) : undefined;
+      const revision = ready.scope === "all" ? ready.host.candidate : ready.scope === "install" || ready.scope === "installs" ? stage.revision : ready.candidate;
+      const repositories = ready.scope === "all" ? Math.max(1, applied.length) :
+        ready.scope === "installs" ? ready.installations.length : undefined;
       // An update can affect the retained plugins regardless of which repository was requested.
-      const stagedPlugins = ready.scope === "install" ? undefined : new Set(await readdir(join(stage.directory, "plugins")));
+      const stagedPlugins = installing ? undefined : new Set(await readdir(join(stage.directory, "plugins")));
       const expectedPlugins = new Set([...directories.keys()].filter(name => !stagedPlugins || stagedPlugins.has(name)));
       if (ready.scope === "plugin") expectedPlugins.add(ready.name);
       if (ready.scope === "install") expectedPlugins.add(ready.plugin.name);
+      if (ready.scope === "installs") for (const installation of ready.installations) expectedPlugins.add(installation.plugin.name);
       for (const [script, hash] of request.watchedScriptHashes ?? []) {
         signal.throwIfAborted();
         const path = join(root, "plugins", script);

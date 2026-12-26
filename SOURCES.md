@@ -50,3 +50,28 @@ Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数
 * **绝区零启幕编演**（`GET /event/game_record_zzz/api/zzz/void_front_battle_period_detail_v2`）：固定参考 [ZZZure/ZZZ-Plugin@232dc93](https://github.com/ZZZure/ZZZ-Plugin/commit/232dc9373ab7ad110baee67aee35e0ebf80772bf) 中的 `dist/lib/mysapi/tool.js`（AGPL-3.0 License）。
 
 **边界与验证说明**：主仓仅提供共享只读协议访问，业务模型与图卡分别归属 `genshin` / `zzz` 子仓；保留原有临界推演等路由，不复制私有配置。当前仅以合成 fixture 与物理 A4000 完成验证，不宣称真实账号已验证。
+
+## 本次集成采用范围补充
+
+> 以下仅记录本仓已实际采用的行为参考、协议来源与验证边界；所有功能均为本仓独立实现，不代表已引入或获授权使用外部未许可源码，也不包含未经核实的全量在线能力。
+
+### 宿主能力参考
+
+- **F01 手动批量兑换**：行为参考 `kissnavel/genshin`（`5c5a0d97`），本仓独立实现并复用既有兑换会话与账本，未复制未知许可代码。
+- **F10 验证码结束事件统计**：行为参考 `kissnavel/genshin`（`a498255f`），独立实现，仅做 `accepted` / `failed` 计数，不引入解题或绕过实现。
+- **F30 签到范围与确认隔离清理**：参考 `AxiuCN/Axiu-Plugin`（`bae9d78e309334bbb475740d85e7a7f09981b001`，GPL-3.0），独立实现。基于完整联系人快照、权限与当前会话复核，未知联系人不当作离群；24h 为可撤销窗口而非自动物理删除。
+- **F33 群内只读查询昵称目标**：参考 Miao 原上游（`ffd723f1d711b60c8255884d9d8df16358ee6c35`、`aeeb694fc1d11971a51969d253c817b141aaa2c0`，MIT），原生独立实现，不冒充目标成员执行写操作。
+
+### 面板行为参考
+
+- **上游来源**：[https://gitee.com/longhengmu/guoba-plugin-next](https://gitee.com/longhengmu/guoba-plugin-next)（已从本地固定 Git 对象核验 `LICENSE`：`GPL-3.0-or-later`）。面板相关实现仅参考产品行为，未复制源代码。
+- **F02**（`3c335747f3262626aab12c707b6fad798430e8a7`）：插件 Git 远端编辑，仅允许已知/批准仓库路径及无凭据地址，支持镜像 host。
+- **F14**（`55bc11f57957e39d375e9e1a3109741e2a83aee8`）：音频播放、AMR/SILK 转码。
+- **F16/F17/F18**（`6aee0cccf65f7467a1b74b053f7020fdb6480f56`）：文件、备份、批准批量安装与差异对比；文件空间严格限定在 `internal/panel-files` 及其自身 JSON 备份（非宿主/凭据备份）；批量安装限制为 1..16 个批准项，外部插件精确候选复检，内置子仓随主仓指针。
+- **F22**（`6958c60a22fcff1ff591dffd4d7f39c1fdbad5cb`）：消息记录类型及确认复读，默认关闭，显式启用后 30 分钟 / 500 条仅存内存，私聊单独选择，不留 OAuth 回调或凭据清理 token。
+
+### 协议与数据事实来源
+
+- **F34 国际服 Traveling Mimo / Hilichurl's Workshop**（`seriaati/genshin.py`，固定提交 `3ea001fa140216c873b4b426e965705e78b62c6d`，功能引入 `cb88c3450e9f3ffb770b26c623ed11f29ce540e2`，MIT，保留 `LICENSE-genshin-py`）：涉及 `genshin/client/components/hoyolab.py`、`genshin/client/routes.py`、`genshin/models/hoyolab/mimo.py`、`genshin/models/hoyolab/record.py`。仅采用服务器列表读取、本人角色查询及显式账号绑定协议，复用已有已验证本人国际服活动 LToken Cookie，不实现新签名，不涉及任务领奖、商店兑换或购买，也不修改普通原神已选角色。公共服务器列表 GET 已实测返回 HTTP 200（retcode 0，四个服务器成功）；账号状态与选服逻辑已通过 fixture 验证，未执行真实账号绑定写入。
+- **国际服原神 HoYoLAB 补签卡**（`packages/hoyo-client/hoyolab-resign-card.ts`、`lib/hoyolab-resign-card-commands.ts`）：基于 `seriaati/genshin.py` 固定提交 `46389b60a0de479336fafe18a8a0adbd2570bd45`（引入提交 `bfae69a92e76efb8978cff41ee5837395c363bbc`，MIT 2021 sadru，沿用 `packages/hoyo-client/LICENSE-genshin-py`），并参考官方页面 [https://act.hoyolab.com/ys/event/signin-sea-v3/index.html](https://act.hoyolab.com/ys/event/signin-sea-v3/index.html) 引用 JS [https://act.hoyolab.com/ys/event/signin-sea-v3/index.a3193725c4.js](https://act.hoyolab.com/ys/event/signin-sea-v3/index.a3193725c4.js)（SHA256: `2f7f34c804d5b336b21140dde31644dbce958b2898e181a561bc1d1151ec00f9`）的公开协议配置，未复制官方 JS 或素材。仅采用账户级补签卡查询、`TT_Done` 任务补签卡显式领取及显式用卡补签一次；未采用自动任务、购买、付费或 SR/ZZZ 入口，未改动自动签到/排期及原 `#补签` 逻辑，且不向补签 API 发送 UID 或服务器信息。协议层 10 项（192 断言）与宿主命令层 10 项（243 断言）均基于合成 fixture 与临时目录通过；公共未登录 GET 实测返回 HTTP 200 / retcode -100，未执行真实账号 GET/POST。
+- **三游 CN/OS 客服充值记录共享协议**（`packages/hoyo-client/customer-service-pay-log.ts`）：`lib` 仅负责跨游戏币种偏好，游戏业务、参考价定价与展示位于各子仓（非实付金额，保留星铁旧充值资产流水入口）。经核查 `kissnavel/genshin` 固定提交 `1a9d02a188c51fa9f1a5d29c6d2da32c78894c3f` 完整 Git 树未见 `LICENSE` 文件且 `package.json` 无 `license` 字段，许可状态未明确。本仓代码均为独立编写，仅参考公开官方端点、响应字段及地区商品参考价数值事实，未复制源代码、前端或素材，不声称已获额外授权。

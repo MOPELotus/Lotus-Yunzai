@@ -57,7 +57,7 @@ test("合并转发按指定批次和署名发送，结果未知时停止后续�
     { nodes: ["三", "四"], senderName: "历史公告" },
     { nodes: ["五", "六"], senderName: "历史公告" },
   ]);
-  expect(fallback).toEqual(["三", "四", "合并转发结果未确认，请在聊天中核对。"]);
+  expect(fallback).toEqual(["三", "四"]);
 });
 
 test("需要回执的模块回复只交给当前协议确认", async () => {

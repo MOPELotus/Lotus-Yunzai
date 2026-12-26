@@ -1,3 +1,5 @@
+import { redactCheckinAudienceCapabilities } from "./checkin-audience-private.ts";
+import { redactHutaoDesktopSecrets } from "./hutao-desktop-private.ts";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
@@ -37,7 +39,7 @@ export function runtimeLogFilename(kind: LogKind, now: Date): string {
 }
 
 export function sanitizeRuntimeLog(line: string, maxLength = maxLineLength): string {
-  const clean = stripVTControlCharacters(line)
+  const clean = redactCheckinAudienceCapabilities(redactHutaoDesktopSecrets(stripVTControlCharacters(line), hidden), hidden)
     .replace(/[\r\n\t\u2028\u2029]/gu, " ")
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, "")
     .replace(inlineImage, (_match, before: string, prefix: string, body: string) =>

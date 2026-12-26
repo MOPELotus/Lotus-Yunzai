@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/seriaati/genshin.py",
+  "commit": "3ea001fa140216c873b4b426e965705e78b62c6d",
+  "introducedBy": "cb88c3450e9f3ffb770b26c623ed11f29ce540e2",
+  "license": "MIT",
+  "licenseFile": "LICENSE-genshin-py",
+  "files": [
+    "genshin/client/components/hoyolab.py",
+    "genshin/client/routes.py",
+    "genshin/models/hoyolab/mimo.py",
+    "genshin/models/hoyolab/record.py"
+  ],
+  "note": "本功能（F34）协议参考自 MIT 协议开源项目 seriaati/genshin.py，固定提交为 3ea001fa140216c873b4b426e965705e78b62c6d（实际功能提交 cb88c3450e9f3ffb770b26c623ed11f29ce540e2），涉及文件包括 hoyolab.py、routes.py、models/hoyolab/mimo.py 与 record.py，并保留原项目 LICENSE。实际仅采用原神国际服 HoYoLAB Traveling Mimo / Hilichurl's Workshop 服务器列表读取、本人角色查询及显式账号绑定协议，复用已有已验证本人国际服活动 LToken Cookie，通过正常 HTTPS 通信且不实现新签名。未采用任务领奖、商店兑换或购买相关协议，也不修改普通原神已选角色。验证方面，公共服务器列表 GET 接口已实测返回 200（retcode 0）且四个服务器获取成功；账号状态与选服逻辑已通过 fixture 验证，本轮未执行真实账号绑定写入。"
+}

@@ -2,7 +2,8 @@
 import { panelText, panelLanguage, requestPanelLanguage } from './i18n.ts';
 
 import { ElButton, ElInput } from "element-plus";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, defineAsyncComponent, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef,
+  type AsyncComponentLoader } from "vue";
 import {
   browserSession, claimPanelSession, CredentialsError, logoutPanelSession, pluginStatuses, readPanel,
   type PanelAuth, type PanelSnapshot, type PluginStatus,
@@ -24,6 +25,21 @@ import PartnerSettings from "./PartnerSettings.vue";
 import MediaEnvironmentSettings from "./MediaEnvironmentSettings.vue";
 import I18nSettings from "./I18nSettings.vue";
 
+const LoadingView = defineComponent(() => () => h("p", { class: "empty", role: "status", "aria-busy": "true" },
+  panelText("App.loadingView")));
+const FailedView = defineComponent(() => () => h("div", { class: "empty", role: "alert" }, [
+  h("p", panelText("App.viewLoadFailed")),
+  h(ElButton, { onClick: () => window.location.reload() }, () => panelText("App.retryView")),
+]));
+const lazyView = (loader: AsyncComponentLoader) => defineAsyncComponent({
+  loader,
+  loadingComponent: LoadingView, errorComponent: FailedView, delay: 0, timeout: 15_000,
+});
+const PanelGit = lazyView(() => import("./PanelGit.vue"));
+const PluginInstall = lazyView(() => import("./PluginInstall.vue"));
+const FileWorkspace = lazyView(() => import("./FileWorkspace.vue"));
+const MessageHistory = lazyView(() => import("./MessageHistory.vue"));
+
 const draft = ref("");
 const snapshot = shallowRef<PanelSnapshot>();
 const restoring = ref(true);
@@ -36,12 +52,21 @@ const query = ref("");
 const selectedStatus = ref<PluginStatus | "">("");
 type MediaView = "music" | "bilibili" | "douyin" | "partner" | "media-environment";
 type PanelView = "overview" | "likes" | "notices" | "native-settings" | "plugin-settings" | "atlas" | "web-login" | "checkin-schedule" |
-  "account-permissions" | "global-permissions" | "i18n" | MediaView | "extensions";
+  "account-permissions" | "global-permissions" | "i18n" | MediaView | "extensions" |
+  "plugin-git" | "plugin-install" | "files" | "messages";
 const view = ref<PanelView>("overview");
 const mediaSection = ref<MediaView>("bilibili");
 const viewingMedia = computed(() => isMediaView(view.value));
 const settingsDirty = ref(false);
-const discardTo = ref<PanelView>();
+const discardTo = ref<PanelView | "sign-out">();
+const sessionGeneration = ref(0);
+const viewEvents = computed(() => {
+  const generation = sessionGeneration.value;
+  return {
+    unauthorized: () => { if (generation === sessionGeneration.value) expireSession(); },
+    dirty: (dirty: boolean) => { if (generation === sessionGeneration.value) updateDirty(dirty); },
+  };
+});
 const clock = new Intl.DateTimeFormat("zh-CN", {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
 });
@@ -103,10 +128,7 @@ function isMediaView(target: PanelView): target is MediaView {
 function setView(next: PanelView, discard = false) {
   if (view.value === next) return;
   if (settingsDirty.value && !discard) {
-    discardTo.value = next;
-    void nextTick(() => {
-      if (discardTo.value === next) document.getElementById("panel-continue-editing")?.focus();
-    });
+    confirmDiscard(next);
     return;
   }
   settingsDirty.value = false;
@@ -114,6 +136,20 @@ function setView(next: PanelView, discard = false) {
   view.value = next;
   if (isMediaView(next)) mediaSection.value = next;
   focusView(next);
+}
+
+function confirmDiscard(next: PanelView | "sign-out") {
+  discardTo.value = next;
+  void nextTick(() => {
+    if (discardTo.value === next) document.getElementById("panel-continue-editing")?.focus();
+  });
+}
+
+function discardChanges() {
+  const next = discardTo.value;
+  if (!next) return;
+  if (next === "sign-out") { discardTo.value = undefined; void signOut(true); }
+  else setView(next, true);
 }
 
 function continueEditing() {
@@ -133,6 +169,10 @@ function focusView(next: PanelView) {
     "checkin-schedule": "checkin-schedule-title",
     "account-permissions": "account-permissions-title",
     "global-permissions": "global-permissions-title",
+    "plugin-git": "panel-git-title",
+    "plugin-install": "plugin-install-title",
+    files: "workspace-files-title",
+    messages: "message-history-title",
     i18n: "i18n-settings-title",
     music: "music-settings-title",
     bilibili: "bilibili-settings-title",
@@ -180,6 +220,7 @@ function checkSessionExpiry() {
 }
 
 function reset() {
+  sessionGeneration.value++;
   clearTimeout(sessionTimer);
   sessionDeadline = undefined;
   activeRequest?.abort();
@@ -249,8 +290,9 @@ function signInWithToken() {
   if (token) return synchronize({ kind: "bearer", token }, "sign-in");
 }
 
-async function signOut() {
+async function signOut(discard = false) {
   if (signingOut.value) return;
+  if (settingsDirty.value && !discard) return confirmDiscard("sign-out");
   if (auth.kind === "bearer") return reset();
 
   const request = new AbortController();
@@ -271,6 +313,12 @@ async function signOut() {
   }
 }
 
+function warnUnsaved(event: BeforeUnloadEvent) {
+  if (!settingsDirty.value) return;
+  event.preventDefault();
+  event.returnValue = "";
+}
+
 function openLinkedTicket() {
   if (signingOut.value) return false;
   const url = new URL(window.location.href);
@@ -286,6 +334,7 @@ function openLinkedTicket() {
 onMounted(() => {
   window.addEventListener("hashchange", openLinkedTicket);
   window.addEventListener("pageshow", checkSessionExpiry);
+  window.addEventListener("beforeunload", warnUnsaved);
   document.addEventListener("visibilitychange", checkSessionExpiry);
   if (!openLinkedTicket()) void synchronize(browserSession, "restore");
 });
@@ -293,6 +342,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener("hashchange", openLinkedTicket);
   window.removeEventListener("pageshow", checkSessionExpiry);
+  window.removeEventListener("beforeunload", warnUnsaved);
   document.removeEventListener("visibilitychange", checkSessionExpiry);
   clearTimeout(sessionTimer);
   activeRequest?.abort();
@@ -314,7 +364,7 @@ onBeforeUnmount(() => {
         <span v-if="snapshot.session" class="session-expiry">
           {{ panelText('App.f70036fba2', { value1: shanghaiTime.format(snapshot.session.expiresAt) }) }}
         </span>
-        <ElButton class="sign-out" :loading="signingOut" :disabled="busy" @click="signOut">{{ panelText('App.3ab8cc1593') }}</ElButton>
+        <ElButton class="sign-out" :loading="signingOut" :disabled="busy" @click="signOut()">{{ panelText('App.3ab8cc1593') }}</ElButton>
       </div>
     </div>
   </header>
@@ -345,7 +395,7 @@ onBeforeUnmount(() => {
     </section>
   </main>
 
-  <main v-else class="dashboard" :inert="signingOut">
+  <main v-else :key="`session-${sessionGeneration}`" class="dashboard" :inert="signingOut">
     <p v-if="logoutError" class="error refresh-error" role="alert">{{ logoutError }}</p>
     <nav class="panel-nav" :aria-label="panelText('App.1e0c0dd3d1')">
       <ElButton :type="view === 'overview' ? 'primary' : 'default'"
@@ -358,6 +408,14 @@ onBeforeUnmount(() => {
         :aria-current="view === 'native-settings' ? 'page' : undefined" @click="setView('native-settings')">{{ panelText('App.e10d1b5bcf') }}</ElButton>
       <ElButton :type="view === 'plugin-settings' ? 'primary' : 'default'"
         :aria-current="view === 'plugin-settings' ? 'page' : undefined" @click="setView('plugin-settings')">{{ panelText('App.f782650891') }}</ElButton>
+      <ElButton :type="view === 'plugin-git' ? 'primary' : 'default'"
+        :aria-current="view === 'plugin-git' ? 'page' : undefined" @click="setView('plugin-git')">{{ panelText('App.navPluginGit') }}</ElButton>
+      <ElButton :type="view === 'plugin-install' ? 'primary' : 'default'"
+        :aria-current="view === 'plugin-install' ? 'page' : undefined" @click="setView('plugin-install')">{{ panelText('App.navPluginInstall') }}</ElButton>
+      <ElButton :type="view === 'files' ? 'primary' : 'default'"
+        :aria-current="view === 'files' ? 'page' : undefined" @click="setView('files')">{{ panelText('App.navFiles') }}</ElButton>
+      <ElButton :type="view === 'messages' ? 'primary' : 'default'"
+        :aria-current="view === 'messages' ? 'page' : undefined" @click="setView('messages')">{{ panelText('App.navMessages') }}</ElButton>
       <ElButton :type="view === 'atlas' ? 'primary' : 'default'"
         :aria-current="view === 'atlas' ? 'page' : undefined" @click="setView('atlas')">{{ panelText('App.eda98902b2') }}</ElButton>
       <ElButton :type="view === 'web-login' ? 'primary' : 'default'"
@@ -390,39 +448,47 @@ onBeforeUnmount(() => {
     <div v-if="discardTo" class="panel-discard" role="alert">
       <span>{{ panelText('App.b512d06f0c') }}</span>
       <ElButton id="panel-continue-editing" @click="continueEditing">{{ panelText('App.fd4b9e3b6c') }}</ElButton>
-      <ElButton type="danger" @click="setView(discardTo!, true)">{{ panelText('App.9d14d6e3fd') }}</ElButton>
+      <ElButton type="danger" @click="discardChanges">{{ panelText(discardTo === 'sign-out' ? 'App.discardAndSignOut' : 'App.9d14d6e3fd') }}</ElButton>
     </div>
-    <LikeSettings v-if="view === 'likes'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <GroupNoticeSettings v-else-if="view === 'notices'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
+    <LikeSettings v-if="view === 'likes'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <GroupNoticeSettings v-else-if="view === 'notices'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
     <BusinessSettings v-else-if="view === 'native-settings'" :auth="auth" :sections="nativeSections"
-      @unauthorized="expireSession" @dirty-change="updateDirty" />
-    <PluginSettings v-else-if="view === 'plugin-settings'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <AtlasChannelSettings v-else-if="view === 'atlas'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <WebLoginSettings v-else-if="view === 'web-login'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <CheckinScheduleSettings v-else-if="view === 'checkin-schedule'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <AccountPermissionsSettings v-else-if="view === 'account-permissions'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <GlobalPermissionsSettings v-else-if="view === 'global-permissions'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <MusicSettings v-else-if="view === 'music'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <BilibiliSettings v-else-if="view === 'bilibili'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <DouyinSettings v-else-if="view === 'douyin'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <PartnerSettings v-else-if="view === 'partner'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <MediaEnvironmentSettings v-else-if="view === 'media-environment'" :auth="auth" @unauthorized="expireSession"
-      @dirty-change="updateDirty" />
-    <I18nSettings v-else-if="view === 'i18n'" :auth="auth" @unauthorized="expireSession" @dirty-change="updateDirty" />
+      @unauthorized="viewEvents.unauthorized" @dirty-change="viewEvents.dirty" />
+    <PluginSettings v-else-if="view === 'plugin-settings'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <PanelGit v-else-if="view === 'plugin-git'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" @vue:mounted="focusView('plugin-git')" />
+    <PluginInstall v-else-if="view === 'plugin-install'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" @vue:mounted="focusView('plugin-install')" />
+    <FileWorkspace v-else-if="view === 'files'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" @vue:mounted="focusView('files')" />
+    <MessageHistory v-else-if="view === 'messages'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @vue:mounted="focusView('messages')" />
+    <AtlasChannelSettings v-else-if="view === 'atlas'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <WebLoginSettings v-else-if="view === 'web-login'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <CheckinScheduleSettings v-else-if="view === 'checkin-schedule'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <AccountPermissionsSettings v-else-if="view === 'account-permissions'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <GlobalPermissionsSettings v-else-if="view === 'global-permissions'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <MusicSettings v-else-if="view === 'music'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <BilibiliSettings v-else-if="view === 'bilibili'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <DouyinSettings v-else-if="view === 'douyin'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <PartnerSettings v-else-if="view === 'partner'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <MediaEnvironmentSettings v-else-if="view === 'media-environment'" :auth="auth" @unauthorized="viewEvents.unauthorized"
+      @dirty-change="viewEvents.dirty" />
+    <I18nSettings v-else-if="view === 'i18n'" :auth="auth" @unauthorized="viewEvents.unauthorized" @dirty-change="viewEvents.dirty" />
     <ExtensionPages v-else-if="view === 'extensions'" :auth="auth" :preferences="extensionPreferences"
-      @unauthorized="expireSession" />
+      @unauthorized="viewEvents.unauthorized" />
     <template v-else>
       <section aria-labelledby="overview-title" :aria-busy="busy">
         <div class="section-heading">

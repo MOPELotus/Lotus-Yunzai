@@ -53,6 +53,7 @@ function queue(timeoutMs: number) {
 
 interface Gateways {
   readonly root: string;
+  readonly httpOrigin: URL;
   readonly ws: WebSocket;
   readonly milky: ReturnType<typeof queue>;
   readonly onebot: ReturnType<typeof queue>;
@@ -62,7 +63,7 @@ interface Gateways {
 }
 
 export async function withDualGatewayFixture(token: string, ownerConfig: string, run: (gateway: Gateways) => Promise<void>,
-  timeoutMs = 2_000, preload?: string, prepare?: (root: string) => Promise<void>,
+  timeoutMs = 2_000, preload?: string, prepare?: (root: string) => Promise<void>, environment?: Readonly<Record<string, string>>,
 ) {
   const root = await mkdtemp(join(tmpdir(), "lotus-dual-gateway-"));
   const milky = queue(timeoutMs);
@@ -94,7 +95,7 @@ export async function withDualGatewayFixture(token: string, ownerConfig: string,
     await prepare?.(root);
     const host = Bun.spawn([process.execPath, ...(preload ? ["--preload", "./offline.ts"] : []), "app.ts"], {
       cwd: root, stdin: "ignore", stdout: "pipe", stderr: "pipe",
-      env: { PATH: process.env.PATH, LOTUS_HTTP_PORT: "0", LOTUS_ONEBOT_PORT: "0", LOTUS_ONEBOT_TOKEN: token },
+      env: { PATH: process.env.PATH, LOTUS_HTTP_PORT: "0", LOTUS_ONEBOT_PORT: "0", LOTUS_ONEBOT_TOKEN: token, ...environment },
     });
     try {
       const endpoints = await startup(host.stdout);
@@ -136,7 +137,7 @@ export async function withDualGatewayFixture(token: string, ownerConfig: string,
         } });
       }
 
-      await run({ root, ws, milky, onebot, sendOneBot, sendMilky,
+      await run({ root, httpOrigin: new URL(endpoints.milky.origin), ws, milky, onebot, sendOneBot, sendMilky,
         sendMilkyEvent: (eventType, data, selfId = 100) => webhook({ event_type: eventType, self_id: selfId, time, data }) });
     } finally {
       for (const socket of sockets) socket.close();

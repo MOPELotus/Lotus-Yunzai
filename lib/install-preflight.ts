@@ -8,6 +8,7 @@ import { createLocalGit, gitHead, isGitCheckout, isGitRevision } from "./local-g
 import type { PluginDirectories } from "./plugins/loaded-directories.ts";
 import { runUpdateProcess } from "./update-build.ts";
 import { installedIdentities, pluginCandidateMetadata, readTree, trackedPluginNames } from "./update-preflight.ts";
+import { managedInstallBatchLimit } from "./managed-update-protocol.ts";
 
 export interface ReadyInstall {
   readonly status: "ready";
@@ -19,6 +20,67 @@ export interface ReadyInstall {
 }
 
 type InstallPreflight = ReadyInstall | { readonly status: "exists" | "rejected" | "unavailable" };
+
+export interface ReadyBatchInstall {
+  readonly status: "ready";
+  readonly scope: "installs";
+  readonly host: ReadyInstall["host"];
+  readonly installations: readonly ReadyInstall[];
+  readonly release: () => Promise<void>;
+}
+
+export async function preparePluginInstalls(
+  root: URL, directories: PluginDirectories, approved: readonly ApprovedInstall[], stagingParent: string, signal?: AbortSignal,
+): Promise<ReadyBatchInstall | Exclude<InstallPreflight, ReadyInstall>> {
+  const prepared: ReadyInstall[] = [];
+  let handedOff = false;
+  const rejected = { status: "rejected" } as const;
+  try {
+    signal?.throwIfAborted();
+    if (!approved.length || approved.length > managedInstallBatchLimit) return rejected;
+    const names = new Set<string>();
+    const destinations = new Set<string>();
+    const repositories = new Set<string>();
+    for (const entry of approved) {
+      const normalized = normalizeApprovedInstall(entry);
+      if (!normalized || normalized.name !== entry.name || normalized.directory !== entry.directory ||
+          normalized.url !== entry.url || normalized.branch !== entry.branch || normalized.revision !== entry.revision) return rejected;
+      const name = normalized.name.toLowerCase();
+      const directory = normalized.directory.toLowerCase();
+      const repository = normalized.url.replace(/\.git$/iu, "").toLowerCase();
+      if (names.has(name) || destinations.has(directory) || repositories.has(repository)) return rejected;
+      names.add(name);
+      destinations.add(directory);
+      repositories.add(repository);
+    }
+    const identities = new Set<string>();
+    for (const entry of approved) {
+      signal?.throwIfAborted();
+      const result = await preparePluginInstall(root, directories, entry, stagingParent, signal);
+      if (result.status !== "ready") return result;
+      prepared.push(result);
+      const first = prepared[0]!;
+      if (result.host.directory !== first.host.directory || result.host.current !== first.host.current) return rejected;
+      const git = createLocalGit();
+      const files = git && await readTree(git, result.plugin.source, result.plugin.revision);
+      const metadata = git && files && await pluginCandidateMetadata(git, result.plugin.name, result.plugin.source, files, signal);
+      if (!metadata || metadata.identities.some(identity => identities.has(identity))) return rejected;
+      for (const identity of metadata.identities) identities.add(identity);
+    }
+    handedOff = true;
+    return { status: "ready", scope: "installs", host: prepared[0]!.host,
+      installations: Object.freeze([...prepared]), release: async () => {
+        const results = await Promise.allSettled(prepared.map(item => item.release()));
+        const failure = results.find(result => result.status === "rejected");
+        if (failure?.status === "rejected") throw failure.reason;
+      } };
+  } catch {
+    signal?.throwIfAborted();
+    return { status: "unavailable" };
+  } finally {
+    if (!handedOff) await Promise.allSettled(prepared.map(item => item.release()));
+  }
+}
 
 const builtIns = new Set(builtInDirectories.values());
 const stateDirectories = new Set(["config", "data", "logs"]);

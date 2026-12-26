@@ -78,7 +78,9 @@ export async function openHoYoLabRoleCheckin<G extends Game>(
   const { gameBiz, name, signgame, activity, regions } = games[game];
   const endpoint = `https://sg-act-public-api.hoyolab.com/event/luna/${signgame}/os`;
   const readHeaders = { "x-rpc-signgame": signgame };
-  const client = openHoYoLabCheckinTransport(source, transport, options, "ltoken");
+  const client = openHoYoLabCheckinTransport(source, transport, { ...options,
+    captchaContext: options.captchaContext && { ...options.captchaContext, game: gameBiz },
+  }, "ltoken");
   const subject = $t("hoyolab-role-checkin.text_3661f1e5e0", { "name": name });
   const catalogue = await client.roleList(gameBiz, subject);
   const attempts = new Map<string, {

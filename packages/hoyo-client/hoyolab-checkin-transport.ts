@@ -44,7 +44,7 @@ export interface HoYoLabCheckinOptions {
   readonly signal?: AbortSignal;
   readonly verifyProfile: () => Promise<void>;
   readonly deviceId?: string;
-  readonly captchaContext?: { readonly qq: string; readonly profileId: number };
+  readonly captchaContext?: { readonly qq: string; readonly profileId: number; readonly game?: string };
   readonly notifyCaptcha?: (event: CaptchaEvent) => unknown;
   readonly allowManualCaptcha?: boolean;
 }
@@ -105,7 +105,9 @@ export function openHoYoLabCheckinTransport(source: HoYoLabCheckinAccount, trans
 }
 
 export function openHoYoLabZzzRecordTransport(source: HoYoLabCheckinAccount, transport: HoyoTransport, options: HoYoLabCheckinOptions) {
-  const client = openHoYoLabTransport(source, transport, options, "ltoken", true);
+  const client = openHoYoLabTransport(source, transport, { ...options,
+    captchaContext: options.captchaContext && { ...options.captchaContext, game: "nap_global" },
+  }, "ltoken", true);
   return {
     roleList: () => client.roleList("nap_global", $t("hoyolab-checkin-transport.text_98c954c02f")),
     read(part: ZzzRecordPart, uid: string, region: string) {

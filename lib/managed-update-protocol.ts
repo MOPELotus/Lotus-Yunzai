@@ -1,9 +1,12 @@
 import { basename, dirname, isAbsolute, join, normalize } from "node:path";
 import { isInstallName } from "./install-command.ts";
+import { isGitRevision } from "./local-git.ts";
 
 export interface ManagedUpdateRequest {
   readonly requested?: string;
   readonly install?: string;
+  readonly installs?: readonly string[];
+  readonly expectedUpdate?: { readonly current: string; readonly candidate: string; readonly binding: string };
   readonly all?: boolean;
   readonly force?: boolean;
   readonly quiet: boolean;
@@ -23,6 +26,10 @@ export type ManagedUpdateWireRequest = Omit<ManagedUpdateRequest, "target"> & {
 };
 
 export function encodeManagedUpdateRequest(request: ManagedUpdateRequest, scheduledAdapterReceipts = true): ManagedUpdateWireRequest {
+  // Older supervisors reject the empty install name instead of ignoring the new policy fields.
+  if (request.installs !== undefined || request.expectedUpdate !== undefined) {
+    request = { ...request, install: "" };
+  }
   const { target } = request;
   if ((target.type === "group" || target.type === "private") && target.adapter === "milky") {
     // Older supervisors must reject an adapter-qualified target rather than treat it as OneBot.
@@ -52,6 +59,7 @@ const requestId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a
 const controls = /[\u0000-\u001f\u007f-\u009f]/u;
 export const managedUpdateDirectoryLimit = 128;
 export const managedUpdateScheduledBotLimit = 128;
+export const managedInstallBatchLimit = 16;
 const managedLegacyScriptLimit = 512;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -133,7 +141,29 @@ function parseTarget(value: unknown): ManagedUpdateRequest["target"] | undefined
 
 export function parseManagedUpdateRequest(value: unknown): ManagedUpdateRequest | undefined {
   if (!record(value)) return;
-  const { requested, install, all, force, quiet, target, directories } = value;
+  const { requested, all, force, quiet, target, directories } = value;
+  const install = value.install === "" && (value.installs !== undefined || value.expectedUpdate !== undefined)
+    ? undefined : value.install;
+  let installs: string[] | undefined;
+  if (value.installs !== undefined) {
+    if (!Array.isArray(value.installs) || value.installs.length < 1 || value.installs.length > managedInstallBatchLimit) return;
+    installs = [];
+    const names = new Set<string>();
+    for (const name of value.installs) {
+      if (!isInstallName(name) || name === "插件" || names.has(name.toLowerCase())) return;
+      names.add(name.toLowerCase());
+      installs.push(name);
+    }
+  }
+  let expectedUpdate: ManagedUpdateRequest["expectedUpdate"];
+  if (value.expectedUpdate !== undefined) {
+    const expected = value.expectedUpdate;
+    if (!record(expected) || typeof expected.current !== "string" || !isGitRevision(expected.current) ||
+        typeof expected.candidate !== "string" || !isGitRevision(expected.candidate) ||
+        typeof expected.binding !== "string" || !/^[a-f0-9]{64}$/u.test(expected.binding) ||
+        requested === undefined || install !== undefined || installs !== undefined || all !== undefined || force !== undefined) return;
+    expectedUpdate = { current: expected.current, candidate: expected.candidate, binding: expected.binding };
+  }
   const scripts = value.scripts === undefined ? undefined : parseManagedLegacyScripts(value.scripts);
   const watchedScriptHashes = value.watchedScriptHashes === undefined
     ? undefined : parseWatchedScriptHashes(value.watchedScriptHashes, scripts);
@@ -146,7 +176,9 @@ export function parseManagedUpdateRequest(value: unknown): ManagedUpdateRequest 
   if (!recipient) return;
   if (recipient.type === "scheduled" && (all !== true || quiet !== true || force === true)) return;
   if (install !== undefined && (!isInstallName(install) || install === "插件" || requested !== undefined ||
-      all !== undefined || force !== undefined || quiet || recipient.type === "scheduled")) return;
+      installs !== undefined || all !== undefined || force !== undefined || quiet || recipient.type === "scheduled")) return;
+  if (installs !== undefined && (requested !== undefined || all !== undefined || force !== undefined || quiet ||
+      recipient.type === "scheduled")) return;
 
   const plugins: ManagedUpdateRequest["directories"][number][] = [];
   const names = new Set<string>();
@@ -163,6 +195,7 @@ export function parseManagedUpdateRequest(value: unknown): ManagedUpdateRequest 
 
   return {
     ...(requested === undefined ? {} : { requested }), ...(install === undefined ? {} : { install }),
+    ...(installs === undefined ? {} : { installs }), ...(expectedUpdate === undefined ? {} : { expectedUpdate }),
     ...(all === undefined ? {} : { all }),
     ...(force === undefined ? {} : { force }),
     quiet, target: recipient, directories: plugins, ...(scripts === undefined ? {} : { scripts }),
