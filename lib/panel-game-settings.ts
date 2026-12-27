@@ -73,8 +73,10 @@ export async function saveStarRailShowcaseServer(root: URL, value: string, signa
     canCommit: () => authorized() && !starRailShowcaseOverride(),
     resolveEffective: async () => ({ starrail: await readShowcaseSettings(root) }),
     prepare(content, local, effective) {
-      if (starRailShowcaseOverride() || !validPublicShowcaseSelector(value) || value.includes("5") && !effective.starrail.url) throw new InvalidGameSettings();
-      return { value, yaml: effective.starrail.selector === value ? undefined :
+      const settings = object(effective.starrail);
+      if (!settings || typeof settings.selector !== "string" || typeof settings.url !== "string" ||
+          starRailShowcaseOverride() || !validPublicShowcaseSelector(value) || value.includes("5") && !settings.url) throw new InvalidGameSettings();
+      return { value, yaml: settings.selector === value ? undefined :
         editYaml(content, local, [{ path: ["starrail", "showcase_server"], value }]) };
     },
   });

@@ -57,8 +57,8 @@ export function createPublicRoleReferenceTarget() {
   let genshin: Promise<Awaited<ReturnType<typeof bindGenshin>>> | undefined;
   let zzz: Promise<Awaited<ReturnType<typeof bindZzz>>> | undefined;
   async function bindGenshin() {
-    const { createGenshinShowcaseClient, genshinShowcaseTarget } = await import("../plugins/genshin/panel/showcase-client.ts");
-    return { read: createGenshinShowcaseClient(), target: genshinShowcaseTarget };
+    const { createGenshinShowcaseClient, genshinShowcaseTarget, genshinShowcaseAvatarCount } = await import("../plugins/genshin/panel/showcase-client.ts");
+    return { read: createGenshinShowcaseClient(), target: genshinShowcaseTarget, count: genshinShowcaseAvatarCount };
   }
   async function bindZzz() {
     const [{ createZzzShowcaseClient }, { zzzPanelRegion }] = await Promise.all([
@@ -73,7 +73,7 @@ export function createPublicRoleReferenceTarget() {
       const selection = provider.target(role, "2");
       return async (signal: AbortSignal) => {
         const { raw } = await provider.read(selection, signal);
-        return Array.isArray(raw.avatarInfoList) ? raw.avatarInfoList.length : 0;
+        return provider.count(raw);
       };
     }
     if (game === "sr") {
