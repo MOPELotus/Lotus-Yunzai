@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { runUpdateFetch } from "./update-fetch-retry.ts";
 import { sanitizeRuntimeLog } from "./runtime-logs.ts";
 import { createLocalGit, gitHead, isGitCheckout, isGitRevision, type LocalGit } from "./local-git.ts";
+import { createUpdateMetadataGit } from "./update-metadata-git.ts";
 
 export type UpdateCandidateResult =
   | { readonly status: "unavailable" | "dirty" }
@@ -189,10 +190,11 @@ export async function readUpdateAvailability(directory: string, signal: AbortSig
 
 export async function fetchUpdateCandidate(directory: string, signal?: AbortSignal, force = false): Promise<UpdateCandidateResult> {
   signal?.throwIfAborted();
+  const checkId = crypto.randomUUID();
   const unavailable = { status: "unavailable" } as const;
-  const blocked = (stage: string) => { console.warn("[update-check]", {stage}); return unavailable; };
+  const blocked = (stage: string) => { console.warn("[update-check]", { at: new Date().toISOString(), checkId, stage }); return unavailable; };
   const dirtyResult = { status: "dirty" } as const;
-  const git = createLocalGit();
+  const git = createUpdateMetadataGit({ checkId, phase: "initial", signal });
   if (!git) return blocked("local-git");
 
   try {
@@ -212,7 +214,7 @@ export async function fetchUpdateCandidate(directory: string, signal?: AbortSign
     let handoff = false;
     try {
       if (!await fetchUpstream(checkout, upstream, ref, signal)) return blocked("fetch");
-      const inspect = createLocalGit();
+      const inspect = createUpdateMetadataGit({ checkId, phase: "recheck", signal });
       const valid = inspect && await isGitCheckout(inspect, checkout);
       signal?.throwIfAborted();
       if (!inspect || !valid) return blocked("checkout-recheck");
