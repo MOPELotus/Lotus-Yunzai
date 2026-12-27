@@ -14,7 +14,7 @@ import type { ProtocolBusinessTaskHandler } from "../protocol-business-tasks.ts"
 import type { ProtocolIncomingMessage } from "./optional-protocol.ts";
 import type { QqBotCommonBusinessOptions } from "./qqbot-common-business.ts";
 
-type BusinessEvent=MessageEvent&Pick<MessageFallbackContext,"characterGallerySignal"|"readCharacterGalleryImages"|"normalizedMessage">;
+type BusinessEvent=MessageEvent&Pick<MessageFallbackContext,"characterGallerySignal"|"readCharacterGalleryImages">&Partial<Pick<MessageFallbackContext,"normalizedMessage">>;
 type RuntimeContext=MessageFallbackContext|BusinessEvent;
 type GameName="genshin"|"starrail"|"zzz"|"planet";
 interface PrivateModule extends CommandModule {

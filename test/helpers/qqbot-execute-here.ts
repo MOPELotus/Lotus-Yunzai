@@ -106,6 +106,10 @@ export async function createExecuteHereFixture(options: {
       return handled;
     };
     const sourceA = message("a"), sourceB = message("b");
+    const firstImageReceiptId = () => {
+      const receipt = sends.find(row => row.parts.some(part => part.type === "image"))?.receipt;
+      return receipt?.status === "accepted" ? receipt.messageId : undefined;
+    };
     return {
       root, signal, stop, profiles, runtime: business, execute: controller, command, sourceA, sourceB, privateA: message("a", false), privateB: message("b", false),
       roleUids, sends, recallCalls, queryEvents, businessEvents, deliver,
@@ -123,7 +127,7 @@ export async function createExecuteHereFixture(options: {
         await deliver(sourceB, `#确认代操作 ${code}`);
         return code;
       },
-      requestOriginal(base = sourceA, receipt = sends.find(row => row.parts.some(part => part.type === "image"))?.receipt.messageId) {
+      requestOriginal(base = sourceA, receipt = firstImageReceiptId()) {
         return deliver({ ...base, replyTo: receipt }, "#原图");
       },
       async close() { controller.close(); await business.close(); await profiles.close(); stop.abort(); await rm(root, { recursive: true, force: true }); },
