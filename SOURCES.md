@@ -84,3 +84,5 @@ Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数
 
 
 来源说明：参考 TRSS/TimeRainStarSky/Yunzai（GPL-3.0，固定 c2f8433c6ab287b4a99b6b555213e71385f8819b）OneBotv11.js 主动戳一戳、消息回应与回应者查询方法及返回字段契约。宿主独立适配已有 ICQQ 受信 pick 对象契约到 OneBot 并绑定当前连接，断线或替换后失效；不加产品命令/UI，不复制上游实现，不将本机合成 message_id 冒充 ICQQ seq。
+
+本仓部分实现参考自 [https://github.com/TimeRainStarSky/Yunzai](https://github.com/TimeRainStarSky/Yunzai)（GPL-3.0 协议），不宣称整仓采用。本轮范围基线固定于 238a5d05399ecf050ce52335a3726984dcb5eb47，前一固定点为 c2f8433c6ab287b4a99b6b555213e71385f8819b，其余许可与历史基线保持不变。本轮仅将现有消息词条缺省值适配为 addLimit=2（仅机器人主人）和 addPrivate=0（关闭非主人私聊编辑），完整保留显式配置、旧 default 整段替换的迁移语义及既有主人例外。现有请求日志脱敏行为保持不变。

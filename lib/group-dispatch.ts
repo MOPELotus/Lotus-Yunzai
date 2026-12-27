@@ -10,7 +10,7 @@ import type { BotEvent, MessageEvent } from "./messages.ts";
 
 const defaults = {
   groupCD: 500, singleCD: 2_000, onlyReplyAt: 0, botAlias: [$t("lib.group-dispatch.text_6aef6183d1"), $t("lib.group-dispatch.text_fdfb2e778d")],
-  addPrivate: 1, addReply: 1, addRecall: 60,
+  addLimit: 2, addPrivate: 0, addReply: 1, addRecall: 60,
 };
 
 export { defaults as groupRoutingDefaults };
@@ -379,11 +379,11 @@ export async function readGroupDispatch(root: URL, watchSignal?: AbortSignal) {
 
   function keywordSettings(event: MessageEvent, groupId?: number) {
     const { addLimit, addPrivate, addReply, addAt, addRecall } = groupConfig(event, groupId);
-    const limit = Number(addLimit);
     const legacy = groups?.legacy === true;
+    const limit = Number(addLimit === undefined && !legacy ? defaults.addLimit : addLimit);
     return {
       addLimit: limit === 1 ? 1 as const : limit === 2 ? 2 as const : 0 as const,
-      addPrivate: (addPrivate === undefined && !legacy) || addPrivate === true || addPrivate === 1 || addPrivate === "1",
+      addPrivate: addPrivate === true || addPrivate === 1 || addPrivate === "1",
       addReply: (addReply === undefined && !legacy) || addReply === true || addReply === 1 || addReply === "1",
       addAt: addAt === true || addAt === 1 || addAt === "1",
       addRecall: Math.min(cooldown(legacy ? addRecall : addRecall ?? 60), 120),

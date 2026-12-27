@@ -41,6 +41,7 @@ test("无群配置时不加冷却、去别名或启停限制，旧全角前缀�
   expect(policy.prepare(message({ msg: "/状态" })).event.msg).toBe("/状态");
   expect(policy.prepare(message({ msg: "※ 指令" })).event.msg).toBe("*指令");
   expect(policy.allows(event, ["状态"])).toBe(true);
+  expect(policy.keywordSettings(event)).toMatchObject({ addLimit: 2, addPrivate: false });
 });
 
 test("Lotus 平面点赞设置不启用旧群路由，也不遮挡旧目录的路由配置", async () => {
