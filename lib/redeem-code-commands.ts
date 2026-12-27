@@ -8,6 +8,7 @@ import { MAX_PROFILE_ID, ProfileError, profileGames, type Game, type createProfi
 import type { CommandContext, CommandModule, CommandForward, MessageFallbackContext } from "./commands.ts";
 import { isManualRedeemCommand, type createManualRedeemCommand } from "./redeem-code-manual.ts";
 import { createCnAvailableCodeService } from "@lotus-yunzai/hoyo-client/cn-available-codes";
+import { hoyolabRedeemCodeUrl, readHoYoLabRedeemCodes } from "../packages/hoyo-client/hoyolab-redeem-codes.ts";
 
 const settingPattern = /^#(注册|关闭)自动兑换前瞻(?:兑换码|码|（兑换码）|\(兑换码\))?([1-9]\d{0,2})?$/u;
 const individualSettingPattern = /^([#*%％&＆])(?:(开启|启用|关闭|禁用)(原神|星铁|崩坏：星穹铁道|绝区零|星布谷地)?|(原神|星铁|崩坏：星穹铁道|绝区零|星布谷地)(开启|启用|关闭|禁用))自动兑换(?:前瞻(?:兑换码|码)?)?(?:\s*(?:档案\s*)?([1-9]\d{0,2}))?$/u;
@@ -25,6 +26,19 @@ function parseSetting(message: string): RedeemSetting | undefined {
     : match[1] === "&" || match[1] === "＆" ? "planet" : undefined;
   if (!game) return;
   return { id: Number(match[6] ?? 1), game, enabled: action === "开启" || action === "启用" };
+}
+
+function parseAvailableCommand(message: string) {
+  const match = /^(.*?)(国服|国际服)?可用兑换码$/u.exec(message);
+  if (!match) return;
+  let name = match[1]!;
+  // A bare comma belongs to the Planet module; an explicit game name overrides it.
+  if (/^[，,]/u.test(name)) {
+    name = name.slice(1);
+    if (!name || "#*%％/,，&＆".includes(name[0]!)) return;
+  }
+  const game = parseRedeemCommand(name + "兑换码");
+  if (game) return { game, international: match[2] === "国际服" };
 }
 
 export function isPreviewRedeemSetting(message: string) {
@@ -45,7 +59,9 @@ export function redeemCodeCommands(options: RedeemPreviewOptions = {},
   service = new RedeemCodeService(options), automatic?: AutoRedeemCommands,
   manual?: ReturnType<typeof createManualRedeemCommand>,
   available = createCnAvailableCodeService({ signal: options.signal, now: options.now,
-    transport: options.fetch ? (url, init) => options.fetch!(String(url), init) : undefined })): CommandModule {
+    transport: options.fetch ? (url, init) => options.fetch!(String(url), init) : undefined }),
+  internationalAvailable: (game: Game, signal?: AbortSignal) => Promise<readonly string[]> = (game, signal) =>
+    readHoYoLabRedeemCodes(game, options.fetch ? (url, init) => options.fetch!(String(url), init) : fetch, signal)): CommandModule {
 
   const gameNames = { gs: $t("lib.redeem-code-commands.game-genshin"), sr: $t("lib.redeem-code-commands.game-starrail"),
     zzz: $t("lib.redeem-code-commands.game-zzz") };
@@ -67,6 +83,17 @@ export function redeemCodeCommands(options: RedeemPreviewOptions = {},
       return rows.join("\n");
     } catch {
       return $t("lib.redeem-code-commands.cn-available-error", { game: gameNames[game] });
+    }
+  }
+
+  async function internationalAvailableReply(game: Game, signal?: AbortSignal): Promise<string> {
+    try {
+      const codes = await internationalAvailable(game, signal);
+      return [$t("lib.redeem-code-commands.os-available-title", { game: gameNames[game] }),
+        ...(codes.length ? codes : [$t("lib.redeem-code-commands.os-available-empty", { game: gameNames[game] })]),
+        "", $t("lib.redeem-code-commands.cn-available-source", { source: hoyolabRedeemCodeUrl(game).href })].join("\n");
+    } catch {
+      return $t("lib.redeem-code-commands.os-available-error", { game: gameNames[game] });
     }
   }
 
@@ -163,13 +190,14 @@ export function redeemCodeCommands(options: RedeemPreviewOptions = {},
       const setting = automatic && parseSetting(context.normalizedMessage ?? message);
       if (automatic && setting) return configure(setting, context, automatic);
       const normalized = (context.normalizedMessage ?? message).trim();
-      if (normalized.endsWith("国服可用兑换码")) {
-        const game = parseRedeemCommand(normalized.replace(/国服可用兑换码$/u, "兑换码"));
-        if (!game) return;
+      const availableCommand = parseAvailableCommand(normalized);
+      if (availableCommand) {
+        const { game, international } = availableCommand;
         const signal = querySignal(context);
         if (signal?.aborted) return;
-        if (game.id === "bh3") return $t("lib.redeem-code-commands.cn-available-unsupported");
-        const result = await availableReply(game.id, signal);
+        if (game.id === "bh3") return $t(international ? "lib.redeem-code-commands.os-available-unsupported"
+          : "lib.redeem-code-commands.cn-available-unsupported");
+        const result = await (international ? internationalAvailableReply(game.id, signal) : availableReply(game.id, signal));
         if (!signal?.aborted) return result;
         return;
       }

@@ -63,25 +63,26 @@ function editYaml(content: string, local: Config, edits: readonly Edit[]) {
 }
 
 const starRailShowcaseOverride = () => !!Bun.env.LOTUS_STAR_RAIL_SHOWCASE_SERVER?.trim();
-const validPublicShowcaseSelector = (value: unknown): value is string => typeof value === "string" && /^[0234]{1,3}$/u.test(value);
+const validPublicShowcaseSelector = (value: unknown): value is string => typeof value === "string" && /^[02345]{1,3}$/u.test(value);
 
 export async function saveStarRailShowcaseServer(root: URL, value: string, signal: AbortSignal, authorized: () => boolean) {
-  const { readShowcaseServer } = await import("../plugins/starrail/panel-showcase-config.ts");
+  const { readShowcaseSettings } = await import("../plugins/starrail/panel-showcase-config.ts");
   return updateLotusGlobalConfig(root, {
     signal,
     canWrite: authorized,
     canCommit: () => authorized() && !starRailShowcaseOverride(),
-    resolveEffective: async () => ({ starrailSource: await readShowcaseServer(root) }),
+    resolveEffective: async () => ({ starrail: await readShowcaseSettings(root) }),
     prepare(content, local, effective) {
-      if (starRailShowcaseOverride() || !validPublicShowcaseSelector(value)) throw new InvalidGameSettings();
-      return { value, yaml: effective.starrailSource === value ? undefined :
+      if (starRailShowcaseOverride() || !validPublicShowcaseSelector(value) || value.includes("5") && !effective.starrail.url) throw new InvalidGameSettings();
+      return { value, yaml: effective.starrail.selector === value ? undefined :
         editYaml(content, local, [{ path: ["starrail", "showcase_server"], value }]) };
     },
   });
 }
 
 async function showcasePanel(root: URL) {
-  const [{ readGenshinShowcaseServer }, { readShowcaseServer }, { readGridFightRecentCount }, originals, snapshotModule] = await Promise.all([
+  const [{ readGenshinShowcaseSettings, createGenshinCustomShowcaseSettingsSchema },
+    { readShowcaseSettings, createStarRailCustomShowcaseSettingsSchema }, { readGridFightRecentCount }, originals, snapshotModule] = await Promise.all([
     import("../plugins/genshin/panel/showcase-config.ts"),
     import("../plugins/starrail/panel-showcase-config.ts"),
     import("../plugins/starrail/grid-fight-config.ts"),
@@ -89,6 +90,7 @@ async function showcasePanel(root: URL) {
     import("../plugins/genshin/panel/snapshot-settings.ts"),
   ]);
   const snapshots = snapshotModule.createGenshinSnapshotSettingsSchema(root);
+  const genshinCustom = createGenshinCustomShowcaseSettingsSchema(), starrailCustom = createStarRailCustomShowcaseSettingsSchema();
   const fields: readonly SettingField[] = [
     { key: "panelTrialDifference", label: $t("lib.panel-game-settings.text_d8ed2c7c59"), type: "boolean",
       hint: $t("lib.panel-game-settings.text_8c87777f47") },
@@ -106,6 +108,8 @@ async function showcasePanel(root: URL) {
       readonly: starRailShowcaseOverride(),
       hint: $t("lib.panel-game-settings.text_2a02d62820"),
     },
+    ...genshinCustom.fields,
+    ...starrailCustom.fields,
     {
       key: "gridFightRecentCount", label: $t("lib.panel-game-settings.text_b2b5a9c104"), type: "number", min: 1, max: 3,
       hint: $t("lib.panel-game-settings.text_d3467386c0"),
@@ -130,14 +134,16 @@ async function showcasePanel(root: URL) {
     ...snapshots.fields,
   ];
   async function read() {
-    const [genshinSource, starrailSource, gridFightRecentCount, originalSettings, legacyPanelRecovery,
+    const [genshin, starrail, gridFightRecentCount, originalSettings, legacyPanelRecovery,
       portraitGroups, starrailLegacyAliasMode, trial, snapshotSettings] = await Promise.all([
-      readGenshinShowcaseServer(root), readShowcaseServer(root), readGridFightRecentCount(root), originals.readStarRailOriginalSettings(root),
+      readGenshinShowcaseSettings(root), readShowcaseSettings(root), readGridFightRecentCount(root), originals.readStarRailOriginalSettings(root),
       readLegacyPanelRecoveryEnabled(root), originals.readStarRailBuiltInPortraitGroups(root),
       readLegacyCharacterAliasMode("sr", fileURLToPath(root)).catch(() => 2), readPanelTrialDisplay(root),
       snapshots.read(),
     ]);
-    return { genshinSource, starrailSource, gridFightRecentCount, ...originalSettings, legacyPanelRecovery, starrailLegacyAliasMode,
+    return { genshinSource: genshin.selector, starrailSource: starrail.selector,
+      ...genshinCustom.values(genshin), ...starrailCustom.values(starrail),
+      gridFightRecentCount, ...originalSettings, legacyPanelRecovery, starrailLegacyAliasMode,
       starrailBuiltInPortraitGroups: portraitGroups.join(", "),
       ...snapshotSettings,
       panelTrialDifference: trial.showDifference, panelTrialLongTitle: trial.longTitle };
@@ -175,6 +181,11 @@ async function showcasePanel(root: URL) {
             if (Bun.env[override]?.trim() || !validPublicShowcaseSelector(value) ||
                 (section === "genshin" && (value[2] ?? value[0]) === "3")) throw new InvalidGameSettings();
             edits.push({ path: [section, "showcase_server"], value });
+          }
+          for (const schema of [genshinCustom, starrailCustom]) {
+            const projected = schema.edits(current, values);
+            if (!projected) throw new InvalidGameSettings();
+            edits.push(...projected);
           }
           const recent = values.gridFightRecentCount;
           if (recent !== 1 && recent !== 2 && recent !== 3) throw new InvalidGameSettings();
@@ -268,7 +279,7 @@ export function panelGameSettings(root: URL, section: Section) {
         return active() ? Response.json({ fields, values }) : new Response(null, { status: 401 });
       }
       let body: Config | undefined;
-      try { body = object(await readPanelJson(request, 4096)); }
+      try { body = object(await readPanelJson(request, 16 * 1024)); }
       catch { throw new InvalidGameSettings(); }
       const previous = object(body?.previous), values = object(body?.values);
       if (!body || Object.keys(body).length !== 2 || !previous || !values || Object.keys(values).length !== fields.length ||

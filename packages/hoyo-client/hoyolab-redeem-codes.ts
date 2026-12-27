@@ -8,12 +8,17 @@ import { requestOfficialJson } from './redeem-preview/http.ts';
 const gameIds: Record<Game, number> = {gs:2,sr:6,zzz:8};
 const object=(value:unknown):Record<string,unknown>|undefined=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:undefined;
 
-/** Only HoYoLAB's public, currently published exchange groups; never domestic code feeds. */
-export async function readHoYoLabRedeemCodes(game:Game,transport:HoyoTransport,signal?:AbortSignal):Promise<readonly string[]>{
- signal?.throwIfAborted();
+export function hoyolabRedeemCodeUrl(game:Game):URL {
  if(!Object.hasOwn(gameIds,game))throw new HoyoRequestError('invalid-input','hoyolab-code-game');
  const url=new URL('https://bbs-api-os.hoyolab.com/community/painter/wapi/circle/channel/guide/material');
  url.searchParams.set('game_id',String(gameIds[game]));
+ return url;
+}
+
+/** Only HoYoLAB's public, currently published exchange groups; never domestic code feeds. */
+export async function readHoYoLabRedeemCodes(game:Game,transport:HoyoTransport,signal?:AbortSignal):Promise<readonly string[]>{
+ signal?.throwIfAborted();
+ const url=hoyolabRedeemCodeUrl(game);
  const deadline=AbortSignal.any([AbortSignal.timeout(20000),...(signal?[signal]:[])]);
  const headers={Accept:'application/json','x-rpc-language':'en-us','x-rpc-client_type':'4'};
  let payload:Record<string,unknown>|undefined;

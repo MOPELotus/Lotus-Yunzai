@@ -88,3 +88,9 @@ Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数
 本仓部分实现参考自 [https://github.com/TimeRainStarSky/Yunzai](https://github.com/TimeRainStarSky/Yunzai)（GPL-3.0 协议），不宣称整仓采用。本轮范围基线固定于 238a5d05399ecf050ce52335a3726984dcb5eb47，前一固定点为 c2f8433c6ab287b4a99b6b555213e71385f8819b，其余许可与历史基线保持不变。本轮仅将现有消息词条缺省值适配为 addLimit=2（仅机器人主人）和 addPrivate=0（关闭非主人私聊编辑），完整保留显式配置、旧 default 整段替换的迁移语义及既有主人例外。现有请求日志脱敏行为保持不变。
 
 本轮同步继续保留原生仓库原有许可。QQBot宿主通过通用注册表提供同会话#代面板送达后引用#原图的回执绑定、授权与撤销复核、字节限制及入站作用域刷新，各游戏插件分别负责具体原图业务校验并保留现有普通回图与战绩等功能。来源提交为[原神 8cd81ff298c1424c4bce9bf44af3cf732e34a80f](https://github.com/MOPELotus/Lotus-Yunzai-Genshin/commit/8cd81ff298c1424c4bce9bf44af3cf732e34a80f)、[星铁 423d396b9c92561ef12a900ab091c27195bbc752](https://github.com/MOPELotus/Lotus-Yunzai-StarRail/commit/423d396b9c92561ef12a900ab091c27195bbc752)、[绝区零 1d1b6f75827b9e67ca6116d65aa4132c54715a59](https://github.com/MOPELotus/Lotus-Yunzai-ZZZ/commit/1d1b6f75827b9e67ca6116d65aa4132c54715a59)，实际仅适配同会话链路，未扩展跨会话或全量范围。
+
+
+基于 [yoimiya-kokomi/miao-plugin](https://github.com/yoimiya-kokomi/miao-plugin/commit/8ba68eb2623e24d6fd782611be32211ecc6ce623)（SHA `8ba68eb2623e24d6fd782611be32211ecc6ce623`，MIT 许可，已由 GitHub license API 及本地 `plugins/genshin/panel/miao/LICENSE` 核实）的公开展柜机制，扩展原神与星铁自定义展柜 URL、显示名称及多格式兼容；既有数据源保持不变，配置由主人鉴权保存，请求仅发送公开 UID 且不附带账号凭据；仅限当前适用范围，未全量移植旧插件。
+
+
+参考 [kissnavel/genshin](https://github.com/kissnavel/genshin/commit/21a9479421712500f07c5d4b2a05c395cb4df674)（SHA `21a9479421712500f07c5d4b2a05c395cb4df674`，仓库未见 `LICENSE` 文件且 `package.json` 无 `license` 字段，许可未明确）的公开可用兑换码查询行为，经独立实现完成命令前缀解析修复及地区与游戏别名分流，未复制其代码；国际服数据读取自已采用的 HoYoLAB 匿名读取器；兑换提交、手动批量及自动兑换账本逻辑保持不变。

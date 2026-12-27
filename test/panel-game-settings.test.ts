@@ -43,7 +43,8 @@ test("游戏展柜和货币战争面板复用真实旧设置，并即刻由现�
     expect((await panel(new Request(endpoint)))?.status).toBe(401);
     const original = await panel(new Request(endpoint, { headers }));
     const result = await original!.json() as Result;
-    expect(result.values).toEqual({ genshinSource: "0", starrailSource: "442", gridFightRecentCount: 3,
+    expect(result.values).toEqual({ genshinSource: "0", starrailSource: "442",
+      genshinShowcaseUrl: "", genshinShowcaseName: "", starrailShowcaseUrl: "", starrailShowcaseName: "", gridFightRecentCount: 3,
       starrailOriginalEnabled: true, starrailOriginalRecall: true, starrailOriginalRecallSeconds: 30, legacyPanelRecovery: false, starrailBuiltInPortraitGroups: "", starrailLegacyAliasMode: 2,
       panelTrialDifference: true, panelTrialLongTitle: 1, genshinSnapshotAutoSave: true });
 
