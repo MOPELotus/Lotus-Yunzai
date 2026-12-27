@@ -1,4 +1,5 @@
 import { claimQqBotDelegatedExecution, type QqBotDelegatedLease, type QqBotExecuteSession } from "./qqbot-execute.ts";
+import { createQqBotDelegatedOriginalRegistry } from "./qqbot-delegated-original.ts";
 import { createHash } from "node:crypto";
 import type { QqBotGroupProfileProvider } from "./qqbot-group-profiles.ts";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ import type { ProtocolBusinessTaskHandler } from "../protocol-business-tasks.ts"
 import type { ProtocolIncomingMessage } from "./optional-protocol.ts";
 import type { QqBotCommonBusinessOptions } from "./qqbot-common-business.ts";
 
-type BusinessEvent=MessageEvent&Pick<MessageFallbackContext,"characterGallerySignal"|"readCharacterGalleryImages">;
+type BusinessEvent=MessageEvent&Pick<MessageFallbackContext,"characterGallerySignal"|"readCharacterGalleryImages"|"normalizedMessage">;
 type RuntimeContext=MessageFallbackContext|BusinessEvent;
 type GameName="genshin"|"starrail"|"zzz"|"planet";
 interface PrivateModule extends CommandModule {
@@ -34,6 +35,7 @@ interface CommonModule {
 }
 export interface QqBotBusinessRuntimeOptions {
   readonly signal:AbortSignal;
+  readonly originals?: ReturnType<typeof createQqBotDelegatedOriginalRegistry>;
   readonly execute?:{authorize(event:MessageEvent,scope:ScopedBusinessIdentity,bind?:(scope:ScopedBusinessIdentity)=>void):QqBotExecuteSession|undefined};
   readonly resolveScope:(message:ProtocolIncomingMessage,signal:AbortSignal)=>Promise<ScopedBusinessIdentity|undefined>;
   readonly transport:HoyoTransport;readonly lockFile:AcquireRoleArchiveLock;
@@ -60,6 +62,7 @@ async function gameModule(game:GameName,options:QqBotBusinessModuleOptions):Prom
 interface Entry {
   readonly scope:ScopedBusinessIdentity;readonly registry:CommandRegistry;
   readonly defaults:CommonModule["defaults"];readonly tasks:Map<string,ProtocolBusinessTaskHandler>;
+  readonly originalFeatures:(game:import('../../packages/account/index.ts').Game,message:string,event:BusinessEvent)=>Promise<readonly string[]|undefined>;
   current():boolean;dispose():Promise<void>;
 }
 /** A private registry per authenticated conversation capability, never a QQ identity alias. */
@@ -67,6 +70,7 @@ export function createQqBotBusinessRuntime(options:QqBotBusinessRuntimeOptions){
   const entries=new Map<ScopedBusinessIdentity,Promise<Entry>>(),hooks=new Map<ScopedBusinessIdentity,()=>void>();
   const origins=new WeakMap<ScopedBusinessIdentity,ProtocolIncomingMessage>();
   const retiring=new Set<Promise<void>>(),lifetime=new AbortController();let closed=false;
+  const originals=options.originals??createQqBotDelegatedOriginalRegistry({signal:AbortSignal.any([options.signal,lifetime.signal])});
   const retire=(pending:Promise<Entry>)=>{const closing=pending.then(entry=>entry.dispose(),()=>{});retiring.add(closing);void closing.finally(()=>retiring.delete(closing));return closing;};
   const active=(scope:ScopedBusinessIdentity)=>!closed&&!options.signal.aborted&&isScopedBusinessIdentity(scope)&&scope.current();
   function groupProvider(scope:ScopedBusinessIdentity):QqBotGroupProfileProvider|undefined{
@@ -115,7 +119,12 @@ export function createQqBotBusinessRuntime(options:QqBotBusinessRuntimeOptions){
         if(tasks.has(type))throw Error("qqbot-business-duplicate-task");tasks.set(type,worker);
       }}
       const defaults=common?.defaults??createGameProfileDefaults(join(scope.dataRoot,"game-profile-defaults"),scope.store,options.lockFile,{profileScope:scope});
-      return {scope,registry,defaults,tasks,current:()=>active(scope)&&!signal.aborted,dispose};
+      return {scope,registry,defaults,tasks,originalFeatures:async(game,message,event)=>{
+        const name=game==='gs'?'genshin':game==='sr'?'starrail':'zzz',module=modules.find(item=>item.name===`@lotus-yunzai/${name}`);
+        if(!module)return;
+        const context={...event,normalizedMessage:message,isBotMaster:()=>false} as MessageFallbackContext;
+        return [module.name,module.name,...(await module.fallbackFeatures?.(context)??[])];
+      },current:()=>active(scope)&&!signal.aborted,dispose};
     }catch(error){await dispose();throw error;}
   }
   async function entryFor(scope:ScopedBusinessIdentity){
@@ -136,12 +145,15 @@ export function createQqBotBusinessRuntime(options:QqBotBusinessRuntimeOptions){
     origins.set(scope,context.protocolMessage);
     const entry=await entryFor(scope);if(!entry)return;
     const verify=async()=>{await scope.verify();if(!entry.current())throw new DOMException("qqbot-business-stopped","AbortError");};
-    const guarded:BusinessEvent={...context,msg:message,profileOwner:scope,
+    const guarded:BusinessEvent={...context,msg:message,normalizedMessage:message,profileOwner:scope,
       user_id:undefined,self_id:undefined,group_id:undefined,message_id:undefined,isMaster:false,member:undefined,
-      canDelegate:false,isDelegated:!!lease,protocolExecute:lease?undefined:options.execute?.authorize({...context,msg:message,raw_message:context.raw_message??message,message:context.message??message,post_type:"message",isGroup:context.message_type!=="private",isPrivate:context.message_type==="private"},scope,bind),protocolDelegation:lease,privateCredentialSignal:AbortSignal.any([scope.signal,options.signal,...(context.privateCredentialSignal?[context.privateCredentialSignal]:[])]),
+      canDelegate:false,isDelegated:!!lease,protocolExecute:lease?undefined:options.execute?.authorize({...context,msg:message,raw_message:context.raw_message??message,message:context.message??message,post_type:"message",isGroup:context.message_type!=="private",isPrivate:context.message_type==="private"},scope,bind),protocolDelegation:lease,protocolOriginals:originals.registrar,protocolOriginalPurpose:undefined,privateCredentialSignal:AbortSignal.any([scope.signal,options.signal,...(context.privateCredentialSignal?[context.privateCredentialSignal]:[])]),
       post_type:"message",message_type:context.protocolMessage.conversation.kind==="private"?"private":"group",isGroup:context.protocolMessage.conversation.kind!=="private",isPrivate:context.protocolMessage.conversation.kind==="private",
       raw_message:context.raw_message??message,message:context.message??message,
-      reply:async(...args)=>{await verify();const sent=context.reply?await context.reply(...args):false;if(lease&&!sent)throw new DOMException("qqbot-delegated-delivery-unconfirmed","AbortError");await verify();return sent;},
+      reply:async(body,quote,replyOptions)=>{await verify();const callback=replyOptions?.onProtocolDelivered;
+        const parts=Array.isArray(body)?body:[body],image=parts.some(part=>typeof part==='object'&&part!==null&&'type'in part&&part.type==='image'&&'file'in part&&part.file instanceof Uint8Array);
+        const wrapped=lease&&callback?{...replyOptions,onProtocolDelivered:async(receipt:import('../messages.ts').ProtocolDeliveredReceipt)=>{await verify();if(image)originals.delivered(guarded,receipt);await callback(receipt);await verify();}}:replyOptions;
+        const sent=context.reply?await context.reply(body,quote,wrapped):false;if(lease&&!sent)throw new DOMException("qqbot-delegated-delivery-unconfirmed","AbortError");await verify();return sent;},
       forward:context.forward?async(...args)=>{await verify();const sent=await context.forward!(...args);if(lease&&!sent)throw new DOMException("qqbot-delegated-delivery-unconfirmed","AbortError");await verify();return sent;}:undefined,
     };
     const profiles=await entry.defaults.read(scope.owner);await verify();
@@ -152,6 +164,7 @@ export function createQqBotBusinessRuntime(options:QqBotBusinessRuntimeOptions){
     const prepared=await prepare(message,context,bind,lease);if(!prepared)return;
     const {entry,scope,event,verify,profiles}=prepared;
     const allowed=(names:readonly string[])=>entry.current()&&(options.allowed?.(names,event)??true);
+    if(!lease&&mode==='handle'&&await originals.handle(event,scope,async game=>{const names=await entry.originalFeatures(game,message,event);return !!names&&allowed(names);},bind))return true;
     return withGameCommandProfiles({user:scope.owner,profiles,isCurrent:entry.current},async()=>{
       const direct=mode!=="fallback"?await entry.registry.dispatch(message,event,allowed):undefined;
       const reply=direct??(mode!=="dispatch"?await entry.registry.dispatchFallback(event,allowed,()=>false,message,{characterGallerySignal:event.characterGallerySignal,readCharacterGalleryImages:event.readCharacterGalleryImages}):undefined);
@@ -160,7 +173,7 @@ export function createQqBotBusinessRuntime(options:QqBotBusinessRuntimeOptions){
       await sendCommandReply(event,reply);await verify();return true;
     });
   }
-  const close=async()=>{if(closed){await Promise.allSettled([...retiring]);return;}closed=true;lifetime.abort();options.signal.removeEventListener("abort",onAbort);
+  const close=async()=>{if(closed){await Promise.allSettled([...retiring]);return;}closed=true;lifetime.abort();originals.close();options.signal.removeEventListener("abort",onAbort);
     for(const [scope,hook]of hooks)scope.signal.removeEventListener("abort",hook);hooks.clear();
     const pending=[...entries.values()];entries.clear();await Promise.allSettled([...pending.map(retire),...retiring]);
   };

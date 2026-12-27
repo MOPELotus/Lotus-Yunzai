@@ -17,7 +17,7 @@ import { groupExportSession } from "./group-member-export.ts";
 import type { PanelTransferAccess } from "./panel-transfer-command.ts";
 
 export type CommandContext = Readonly<Pick<
-  MessageEvent, "profileOwner" | "protocolMessage" | "protocolExecute" | "protocolDelegation" | "protocolDelivery" | "protocolAvatar" | "protocolQuote" | "message_type" | "message_id" | "self_id" | "user_id" | "group_id" | "isMaster" | "member" | "likeSelf" | "mentionLike" | "isFriend" |
+  MessageEvent, "profileOwner" | "protocolMessage" | "protocolExecute" | "protocolDelegation" | "protocolOriginals" | "protocolOriginalPurpose" | "protocolDelivery" | "protocolAvatar" | "protocolQuote" | "message_type" | "message_id" | "self_id" | "user_id" | "group_id" | "isMaster" | "member" | "likeSelf" | "mentionLike" | "isFriend" |
     "reviewGroupRequest" | "groupRequestScope" | "canReviewGroupRequests" | "uploadFile" | "deliverMedia" | "sendMusicCard" |
     "attachment" | "canReadAttachments" | "adapter" | "inlineImageByteLimit" | "isNapCat" |
     "listCurrentGroupMembers" | "listCheckinGroupMembers" | "privateCredentialSignal" | "canDelegate" | "delegationSignal" | "isDelegated" |
@@ -187,7 +187,7 @@ const checkinAuthorityModules = new Set([
 ]);
 
 function commandContext(context: CommandContext, module?: string): CommandContext {
-  const { profileOwner, protocolMessage, protocolExecute, protocolDelegation, protocolDelivery, protocolAvatar, protocolQuote, message_type, message_id, self_id, user_id, group_id, isMaster, member, likeSelf, mentionLike, groupMute, groupMuteSelf, groupWholeMute, groupKick,
+  const { profileOwner, protocolMessage, protocolExecute, protocolDelegation, protocolOriginals, protocolOriginalPurpose, protocolDelivery, protocolAvatar, protocolQuote, message_type, message_id, self_id, user_id, group_id, isMaster, member, likeSelf, mentionLike, groupMute, groupMuteSelf, groupWholeMute, groupKick,
     groupKickInactive, groupManageBlacklist, groupManageWhitelistAutoUnmute, groupSetSpecialTitle, groupSetAdmin, setGroupName, groupMuteRoster,
     groupActivityRoster, groupActivitySignal, groupSetQuotedEssence, groupNotifyAll, groupReviewQuotedRequest, groupReviewPendingJoin, groupReviewAllPendingJoins,
     groupListPendingJoinRequests, listPendingGroupInvitations, reviewPendingGroupInvitation, reviewQuotedGroupInvitation,
@@ -202,7 +202,7 @@ function commandContext(context: CommandContext, module?: string): CommandContex
     reply } = context;
   const checkinOwner = module && checkinAuthorityModules.has(module) ? authorizeCheckinOwner : undefined;
   return {
-    profileOwner, protocolMessage, protocolExecute, protocolDelegation, protocolDelivery, protocolAvatar: !isDelegated ? protocolAvatar : undefined, protocolQuote: !isDelegated ? protocolQuote : undefined, message_type, message_id, self_id, user_id, group_id, isMaster, likeSelf, isFriend, message, raw_message,
+    profileOwner, protocolMessage, protocolExecute, protocolDelegation, protocolOriginals, protocolOriginalPurpose, protocolDelivery, protocolAvatar: !isDelegated ? protocolAvatar : undefined, protocolQuote: !isDelegated ? protocolQuote : undefined, message_type, message_id, self_id, user_id, group_id, isMaster, likeSelf, isFriend, message, raw_message,
     reviewGroupRequest, groupRequestScope, canReviewGroupRequests, uploadFile, attachment, canReadAttachments, adapter, inlineImageByteLimit, listCheckinGroupMembers,
     ...(!isDelegated && deliverMedia ? { deliverMedia } : {}),
     ...(!isDelegated && sendMusicCard ? { sendMusicCard } : {}),

@@ -162,7 +162,7 @@ export function createOptionalProtocolDispatcher(commands: CommandRegistry, acce
       throw handled;
     }
     const reply: MessageEvent["reply"] = async (body, _quote, options) => {
-      if (signal.aborted || !accepting()) return false;
+      if (!current()) return false;
       if (options?.onDelivered || ((options?.onOwnReply || options?.recallMsg) && !send.recall)) return false;
       const parts = optionalProtocolReplyParts(body);
       if (!parts) {

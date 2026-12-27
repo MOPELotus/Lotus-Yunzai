@@ -52,6 +52,8 @@ export interface ProtocolQuotedMessage {
 export interface MessageEvent extends DelegatedPanelOriginalContext {
   readonly protocolExecute?: import("./adapters/qqbot-execute.ts").QqBotExecuteSession;
   readonly protocolDelegation?: import("./adapters/qqbot-execute.ts").QqBotDelegatedLease;
+  readonly protocolOriginals?: object;
+  readonly protocolOriginalPurpose?: object;
   readonly protocolAvatar?: (actorId?:string,signal?:AbortSignal)=>Promise<Uint8Array|undefined>;
   readonly protocolQuote?: (signal:AbortSignal)=>Promise<ProtocolQuotedMessage|undefined>;
   readonly profileOwner?: ScopedBusinessIdentity;

@@ -15,7 +15,7 @@ interface Context{readonly protocolMessage?:ProtocolIncomingMessage;readonly pro
 export interface QqBotExecuteSession{readonly actor:string;readonly key:string;readonly signal:AbortSignal}
 export interface QqBotDelegatedLease{readonly identity:ScopedBusinessIdentity;readonly command:string;readonly signal:AbortSignal;current():boolean;verify():Promise<void>}
 interface Session extends QqBotExecuteSession{event:MessageEvent;cap:ScopedBusinessIdentity;command:string;kind:'execute'|'control';bind?: (scope:ScopedBusinessIdentity)=>void}
-interface LeaseState{session:Session;target:ScopedBusinessIdentity;plan:QqBotExecuteQuery;claim:boolean}
+interface LeaseState{session:Session;target:ScopedBusinessIdentity;plan:QqBotExecuteQuery;binding:Binding;claim:boolean}
 const sessions=new WeakMap<object,Session>(),leases=new WeakMap<object,LeaseState>();
 const text=(context:Context)=>context.normalizedMessage??context.msg??'';
 export function matchesQqBotExecuteSession(value:unknown,context:Context):value is QqBotExecuteSession{
@@ -27,6 +27,27 @@ export function matchesQqBotDelegatedExecution(context:Context):boolean{
 }
 export function claimQqBotDelegatedExecution(lease:QqBotDelegatedLease,message:string,event:MessageEvent):boolean{
  const state=leases.get(lease);if(!state||state.claim||message!==lease.command||!matchesQqBotDelegatedExecution({...event,msg:message,protocolDelegation:lease,profileOwner:lease.identity,isDelegated:true}))return false;state.claim=true;return true;
+}
+export interface QqBotDelegatedOriginalSource {
+ readonly actor:string;readonly actorIdentity:ScopedBusinessIdentity;readonly identity:ScopedBusinessIdentity;
+ readonly game:Game|'planet';readonly profileId:number;readonly uid:string;readonly region:string;readonly gameBiz:string;
+ readonly lease:QqBotDelegatedLease;readonly signal:AbortSignal;current():boolean;verify():Promise<void>;
+}
+/** A continuation uses the already approved local binding; it never grants a new query or role. */
+export function getQqBotDelegatedOriginalSource(context:Context,selection:{readonly game:Game|'planet';readonly profileId:number;readonly uid:string;readonly region?:string;readonly gameBiz?:string}):QqBotDelegatedOriginalSource|undefined {
+ const lease=context.protocolDelegation,state=lease&&leases.get(lease),message=context.protocolMessage;
+ if(!lease||!state?.claim||!message||!matchesQqBotDelegatedExecution(context)||!state.plan.games.includes(selection.game)||
+   !Number.isSafeInteger(selection.profileId)||selection.profileId<1||selection.profileId>255||typeof selection.uid!=='string')return;
+ const roles=[...state.binding.roleKeys].map(key=>JSON.parse(key) as [number,string,string,string,string]);
+ const role=roles.find(row=>row[0]===selection.profileId&&row[1]===selection.game&&row[2]===selection.uid&&
+   (selection.region===undefined||row[3]===selection.region)&&(selection.gameBiz===undefined||row[4]===selection.gameBiz));
+ if(!role||state.session.cap.conversationKey!==lease.identity.conversationKey||!state.session.cap.current())return;
+ return Object.freeze({actor:state.session.actor,actorIdentity:state.session.cap,identity:lease.identity,
+  game:selection.game,profileId:selection.profileId,uid:role[2],region:role[3],gameBiz:role[4],lease,signal:lease.signal,
+  current:()=>state.session.cap.current()&&lease.current(),verify:async()=>{await state.session.cap.verify();await lease.verify();}});
+}
+export function matchesQqBotDelegatedOriginalBinding(context:Context,selection:{readonly game:Game|'planet';readonly owner:string;readonly profileId:number;readonly uid:string;readonly region?:string;readonly gameBiz?:string}):boolean {
+ const source=getQqBotDelegatedOriginalSource(context,selection);return !!source&&source.identity.owner===selection.owner;
 }
 export interface QqBotExecuteOptions{
  readonly signal:AbortSignal;readonly lockFile:AcquireRoleArchiveLock;
@@ -79,7 +100,7 @@ export function createQqBotExecute(options:QqBotExecuteOptions){
    return result;
   }])) as ReturnType<typeof createProfileStore>;
   const identity=issueScopedBusinessIdentity({realmKey:g.target.realmKey,principal:g.target.principal,conversationKey:g.session.cap.conversationKey,protocolActor:g.session.actor,authRevision:g.target.authRevision,dataRoot:g.target.dataRoot,storageOwnerKey:g.target.owner,store,current:canCommit,signal,verify:()=>verify(g)});
-  const result:QqBotDelegatedLease=Object.freeze({identity,command:g.plan.command,signal,current:canCommit,verify:()=>verify(g)});leases.set(result,{session:g.session,target:g.target,plan:g.plan,claim:false});return result;
+  const result:QqBotDelegatedLease=Object.freeze({identity,command:g.plan.command,signal,current:canCommit,verify:()=>verify(g)});leases.set(result,{session:g.session,target:g.target,plan:g.plan,binding:g.binding,claim:false});return result;
  }
  const service:OpaqueExecuteService={session(context){const value=(context as Context).protocolExecute;return matchesQqBotExecuteSession(value,context)?value:undefined;},
   async control(value,action,code){const s=sessions.get(value);if(!s||!current(s))return'permission';prune();if(action==='stop'){for(const g of grants.values())if(g.session.actor===s.actor&&g.session.cap.conversationKey===s.cap.conversationKey)g.controller.abort();return'stopped';}
