@@ -45349,5 +45349,53 @@
         "sha256": "7c572f732949c4297b8489f1c306daeff31874996380fa5c1dad9655c398c056"
       }
     ]
+  },
+  {
+    "repository": "https://github.com/yoimiya-kokomi/miao-plugin.git",
+    "revision": "c968dd77514eb8dfcfb50835cda3fdceba22c934",
+    "destination": "miao",
+    "sourcePrefix": "resources",
+    "files": [
+      {
+        "path": "meta-gs/artifact/artis-mark.js",
+        "bytes": 14450,
+        "sha256": "9c9fb525fa15ba5a85567ef5760fa93e979016b935b30c89af9005f23d2ed967",
+        "upstreamSha256": "a097ed8ddd3d1ed42b1feac08fc06156d470eeeab7057abded4f2d147b2afae5",
+        "retainedForkDifferences": true,
+        "upstreamBlob": "0bfc20e654ec3a7e549a8c69d3d39e2e3137c520",
+        "retainedForkOverrides": {
+          "安娜丝塔夏": {
+            "atk": 85,
+            "mastery": 60
+          }
+        }
+      },
+      {
+        "path": "meta-gs/character/alias.js",
+        "bytes": 11354,
+        "sha256": "376aedb0be5b6f0a6ca377036d73f8833426920060c583942e83cdf842c04f39",
+        "upstreamSha256": "376aedb0be5b6f0a6ca377036d73f8833426920060c583942e83cdf842c04f39",
+        "retainedForkDifferences": false,
+        "upstreamBlob": "4420b46f2703af2f6cbf062bd52cb59ea8068f8c"
+      },
+      {
+        "path": "meta-gs/character/安娜丝塔夏/artis.js",
+        "bytes": 390,
+        "sha256": "d9bfe5ceb2373aebbb14d5776c163cdf90f2d50433bc216cb34575f17e7f62ea",
+        "upstreamSha256": "d9bfe5ceb2373aebbb14d5776c163cdf90f2d50433bc216cb34575f17e7f62ea",
+        "retainedForkDifferences": false,
+        "upstreamBlob": "892695359eb30e0b6ea17cc45f65770ac2fb9630"
+      },
+      {
+        "path": "meta-gs/character/达妮卡/calc.js",
+        "bytes": 4590,
+        "sha256": "f7760610e37db3c34e65d9099947a960bbaa233cf4a4dc2ba537ee37c3721b3c",
+        "upstreamSha256": "f7760610e37db3c34e65d9099947a960bbaa233cf4a4dc2ba537ee37c3721b3c",
+        "retainedForkDifferences": false,
+        "upstreamBlob": "12dea626fb8d7095b4dcb68a7816d7d457704c34"
+      }
+    ],
+    "wholeUpstreamAdopted": false,
+    "note": "主仓安娜丝塔夏既有原始资源保留了历史 fork 权重（atk 85、mastery 60），本轮仅将 recharge 推进至 50 并补充银昼专武 recharge 40；原生 TypeScript 实际评分维持 atk 100、mastery 100，仅同步 recharge 由 45 改为 50 及专武 40。raw 元数据与 TS 实现的差异属于保留既有范围所致，并非整文件逐字节等同于 Miao c968dd77514eb8dfcfb50835cda3fdceba22c934。"
   }
 ]

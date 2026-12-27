@@ -2772,6 +2772,11 @@
       "sha256": "0df021d18d6cd02d5d5f0bb5b61f57551f178cff6e2ccd09892399b1f7b2bf3e"
     },
     {
+      "path": "plugins/meme/resources/builtin/0d/f2867776763dfc43cff1b5709198af569e607eb9f1a3ad4614940d54c3222a",
+      "bytes": 1013180,
+      "sha256": "0df2867776763dfc43cff1b5709198af569e607eb9f1a3ad4614940d54c3222a"
+    },
+    {
       "path": "plugins/meme/resources/builtin/0d/f5ec22d75aac6d60384751c0d799c39603ec4cf63a16f08149e354bab83838",
       "bytes": 42988,
       "sha256": "0df5ec22d75aac6d60384751c0d799c39603ec4cf63a16f08149e354bab83838"
@@ -40833,13 +40838,13 @@
     },
     {
       "path": "plugins/meme/resources/builtin/manifest.json",
-      "bytes": 1034914,
-      "sha256": "4d08cc325eda6305c43ce72cd54442440538bcd4ab7acdfea9b5fdfe56496091"
+      "bytes": 1035033,
+      "sha256": "4ac3282a17a9d8851c545eff5cd44c36df06b696cefa17753085d49a6e895a88"
     },
     {
       "path": "plugins/meme/resources/builtin/sources.json",
-      "bytes": 2768920,
-      "sha256": "25978f3e2043aa30e99b151a53738d108fb016de68867359da8f7eba6df8717b"
+      "bytes": 2769378,
+      "sha256": "8cb6f0adfd54479431db28483f814b59743c3f8d717e08fe99258c60d8270792"
     },
     {
       "path": "plugins/meme/resources/code/imgs/bg.webp",
@@ -40930,6 +40935,11 @@
       "path": "plugins/meme/resources/list/index.html",
       "bytes": 1512,
       "sha256": "bd9c72e5e30d280e19cbb2ad031fe474702c00cbd3d85034b832f96e62fb2f3f"
+    },
+    {
+      "path": "plugins/meme/resources/original-animations.json",
+      "bytes": 2121,
+      "sha256": "e6b8bd79556659de09e52d29c13e0631341a7787c81d21883c825d6a5ff1a20e"
     },
     {
       "path": "plugins/meme/resources/stat/imgs/bg.webp",
@@ -53273,8 +53283,8 @@
     },
     {
       "path": "resources/builtin/games/SOURCES.json",
-      "bytes": 1702106,
-      "sha256": "ea4d9f4300156cc185680f86e6333ccb830c99e6756764d07cf78f20e9eb57c1"
+      "bytes": 1704471,
+      "sha256": "d5492250b2bcf57ed66bcc09385ad261fe5ab237de6797b26a0dd807356568dd"
     },
     {
       "path": "resources/builtin/games/flower-fonts/font/HYWH-65W.ttf",
@@ -58249,7 +58259,7 @@
     {
       "path": "resources/builtin/games/miao/meta-gs/artifact/artis-mark.js",
       "bytes": 14450,
-      "sha256": "cccb0c2da43820e9f615f79c061f00cc5024a86a4350dece6e369b84b75fdfb7"
+      "sha256": "9c9fb525fa15ba5a85567ef5760fa93e979016b935b30c89af9005f23d2ed967"
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/artifact/calc.js",
@@ -59818,8 +59828,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/character/alias.js",
-      "bytes": 11347,
-      "sha256": "bb780e272eb19afadecf9da1d64243bc5b68577ebcb336d052c28b0b5ea3f163"
+      "bytes": 11354,
+      "sha256": "376aedb0be5b6f0a6ca377036d73f8833426920060c583942e83cdf842c04f39"
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/character/common/imgs/banner.webp",
@@ -63540,6 +63550,11 @@
       "path": "resources/builtin/games/miao/meta-gs/character/娜维娅/imgs/splash.webp",
       "bytes": 401620,
       "sha256": "1f51ab923591dd6fd8509510a5de830193c1201bb50c762ded8ada5f69e5691b"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-gs/character/安娜丝塔夏/artis.js",
+      "bytes": 390,
+      "sha256": "d9bfe5ceb2373aebbb14d5776c163cdf90f2d50433bc216cb34575f17e7f62ea"
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/character/安娜丝塔夏/data.json",
@@ -71053,8 +71068,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/character/达妮卡/calc.js",
-      "bytes": 4547,
-      "sha256": "eb657d66f4da06f7800a55dd8a3f0621e167de6f9cde1715a2d57f3c7efe4240"
+      "bytes": 4590,
+      "sha256": "f7760610e37db3c34e65d9099947a960bbaa233cf4a4dc2ba537ee37c3721b3c"
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/character/达妮卡/data.json",
