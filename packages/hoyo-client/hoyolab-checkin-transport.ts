@@ -188,6 +188,20 @@ function openHoYoLabTransport(source: HoYoLabCheckinAccount, transport: HoyoTran
     const data = object(payload?.data);
     const message = typeof payload?.message === "string" ? payload.message : "";
     const nestedRisk = object(data?.gt_result);
+    const signRoute = url.origin === activityOrigin && !zzzRecord;
+    if (retcode === 0 && signRoute && data) {
+      if (data.gt_result != null && !nestedRisk) invalidResponse(subject);
+      if (nestedRisk && nestedRisk.success === undefined &&
+          ![true, false, 0, 1].includes(nestedRisk.is_risk as boolean | number)) invalidResponse(subject);
+      for (const row of [data, nestedRisk]) {
+        const success = row?.success;
+        if (success !== undefined && typeof success !== "boolean" &&
+            !(typeof success === "number" && Number.isSafeInteger(success))) invalidResponse(subject);
+        if (success !== undefined && success !== false && success !== 0) {
+          throw new GameRecordRequestError(subject, "risk", code, status, retcode);
+        }
+      }
+    }
     if (data && (retcode === 0 || retcode === 1034 || retcode === 10035)) checkAccount(data, auth, subject);
     if ((typeof retcode === "number" && riskCodes.includes(retcode)) ||
         (retcode === 0 && [data?.is_risk, nestedRisk?.is_risk, data?.success, nestedRisk?.success].some(flag => flag === true || flag === 1)) ||

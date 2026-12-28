@@ -100,9 +100,12 @@ function getPlanetInlineChallenge(data: Json | undefined): Extract<CaptchaChalle
     ...(proofField(details.risk_type, 8192) && { riskType: details.risk_type }) };
 }
 
-function riskFlag(data: Json | undefined) {
+function riskFlag(data: Json | undefined, route: SignRoute) {
+  const success = data?.success;
+  if (success !== undefined && typeof success !== "boolean" &&
+      !(typeof success === "number" && Number.isSafeInteger(success))) invalidResponse(route);
   return data?.is_risk === true || (whole(data?.is_risk) ?? 0) > 0 ||
-    whole(data?.risk_code) === 375 || whole(data?.success) === 1;
+    whole(data?.risk_code) === 375 || (success !== undefined && success !== false && success !== 0);
 }
 
 function requestRole(source: CnGameCheckinSource) {
@@ -180,7 +183,7 @@ function invalidResponse(route: SignRoute, cause?: unknown): never {
 async function requestCheckin(source: CnGameCheckinSource, transport: HoyoTransport, action: "info" | "sign",
   { signal, proof }: GameCheckinSubmitOptions, verifyProfile?: () => Promise<void>) {
   const { route, uid, region } = requestRole(source);
-  const url = new URL(`${route.endpoint}/${action}`);
+  const url = new URL(`${route.endpoint}/${source.game === "gs" && action === "info" ? "hk4e/info" : action}`);
   const writing = action === "sign";
   const legacyLuna = source.game === "nxx" || source.game === "bh3" || source.game === "bh2";
   const headers = headersFor(source, route);
@@ -254,10 +257,11 @@ async function requestCheckin(source: CnGameCheckinSource, transport: HoyoTransp
   const retcode = whole(payload?.retcode);
   const data = object(payload?.data);
   const message = typeof payload?.message === "string" ? payload.message : "";
-  const nestedRisk = legacyLuna || source.game === "hyg" ? object(data?.gt_result) : undefined;
-  const inlineRisk = retcode === 0 && (riskFlag(data) || riskFlag(nestedRisk));
+  const nestedRisk = data?.gt_result == null ? undefined : object(data.gt_result);
+  if (retcode === 0 && data?.gt_result != null && !nestedRisk) invalidResponse(route);
+  const inlineRisk = retcode === 0 && (riskFlag(data, route) || riskFlag(nestedRisk, route));
   if (writing && !legacyLuna && !proof && response.ok && (inlineRisk || retcode === 1034 || retcode === 10035)) {
-    const inline = source.game === "hyg" ? getPlanetInlineChallenge(nestedRisk ?? data) : getInlineChallenge(data);
+    const inline = source.game === "hyg" ? getPlanetInlineChallenge(nestedRisk ?? data) : getInlineChallenge(nestedRisk ?? data);
     if (inline && data) {
       checkDataRole(data, uid, region, route);
       throw new GameCheckinChallengeError(subject, status, inline);
@@ -279,7 +283,7 @@ async function requestCheckin(source: CnGameCheckinSource, transport: HoyoTransp
     return { route, already: true as const };
   }
   if (retcode !== 0) throw new HoyoRequestError("api", $t("game-checkin.text_e9d7dda1a2", { "subject": subject }), status, retcode);
-  if (legacyLuna && payload?.data != null && !data) invalidResponse(route);
+  if (!data) invalidResponse(route);
   if (data) {
     // BH3 Luna info can return the account-level bb01 marker even after a
     // successful android01 sign. Treat this unscoped marker as metadata.
@@ -297,10 +301,12 @@ async function requestCheckin(source: CnGameCheckinSource, transport: HoyoTransp
 export async function readCnGameCheckinInfo(source: CnGameCheckinSource, transport: HoyoTransport,
   options: GameCheckinOptions = {}, verifyProfile?: () => Promise<void>): Promise<CnGameCheckinInfo> {
   const { route, data } = await requestCheckin(source, transport, "info", options, verifyProfile);
-  if (!data || typeof data.is_sign !== "boolean" || (data.first_bind !== undefined && typeof data.first_bind !== "boolean")) invalidResponse(route);
+  if (!data || ![true, false, 0, 1].includes(data.is_sign as boolean | number) ||
+      (data.first_bind !== undefined && typeof data.first_bind !== "boolean")) invalidResponse(route);
   const totalSignDays = whole(data.total_sign_day);
   if (data.total_sign_day !== undefined && (totalSignDays === undefined || totalSignDays < 0 || totalSignDays > 31)) invalidResponse(route);
-  return { signed: data.is_sign, firstBind: data.first_bind === true, ...(totalSignDays !== undefined && { totalSignDays }) };
+  return { signed: data.is_sign === true || data.is_sign === 1, firstBind: data.first_bind === true,
+    ...(totalSignDays !== undefined && { totalSignDays }) };
 }
 
 /** A POST acknowledgment is only evidence to proceed to the independent status check. */

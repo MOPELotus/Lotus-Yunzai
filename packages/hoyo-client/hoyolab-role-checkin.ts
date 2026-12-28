@@ -119,9 +119,10 @@ export async function openHoYoLabRoleCheckin<G extends Game>(
           const data = await client.request(url, readHeaders, subject);
           verifyRole(data, role, subject, true);
           verifyRiskFields(data, subject);
-          const { is_sign: signed, first_bind: firstBind, total_sign_day: days } = data;
+          const { is_sign: signStatus, first_bind: firstBind, total_sign_day: days } = data;
+          const signed = signStatus === true || signStatus === 1;
           const totalSignDays = typeof days === "string" && /^\d{1,2}$/u.test(days) ? Number(days) : days;
-          if (typeof signed !== "boolean" || (firstBind !== undefined && typeof firstBind !== "boolean") ||
+          if (![true, false, 0, 1].includes(signStatus as boolean | number) || (firstBind !== undefined && typeof firstBind !== "boolean") ||
               (totalSignDays !== undefined && (typeof totalSignDays !== "number" ||
                 !Number.isInteger(totalSignDays) || totalSignDays < 0 || totalSignDays > 31))) invalidResponse(subject);
           if (read === attempt.read) attempt.canSubmit = !signed && firstBind !== true;

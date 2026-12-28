@@ -113,7 +113,8 @@ export async function openHoYoLabDefaultCheckin<Biz extends string, Region exten
       const infoUrl = new URL(`${endpoint}/info`);
       infoUrl.search = new URLSearchParams({ lang: language, act_id: activity }).toString();
       const state = await request(infoUrl, checkinHeaders, subject);
-      if (typeof state.is_sign !== "boolean" || (state.first_bind !== undefined && typeof state.first_bind !== "boolean")) {
+      if (![true, false, 0, 1].includes(state.is_sign as boolean | number) ||
+          (state.first_bind !== undefined && typeof state.first_bind !== "boolean")) {
         invalidResponse(subject);
       }
       const days = state.total_sign_day;
@@ -121,8 +122,9 @@ export async function openHoYoLabDefaultCheckin<Biz extends string, Region exten
       if (totalSignDays !== undefined && (typeof totalSignDays !== "number" ||
           !Number.isInteger(totalSignDays) || totalSignDays < 0 || totalSignDays > 31)) invalidResponse(subject);
       const role = checkinRole(state, roles, game, subject, true);
-      if (read === infoRead) canSubmit = !state.is_sign && state.first_bind !== true;
-      return { signed: state.is_sign, firstBind: state.first_bind === true,
+      const signed = state.is_sign === true || state.is_sign === 1;
+      if (read === infoRead) canSubmit = !signed && state.first_bind !== true;
+      return { signed, firstBind: state.first_bind === true,
         ...(totalSignDays !== undefined && { totalSignDays }), ...(role && { role }) };
     },
     async submit({ blockedUids }: { readonly blockedUids: readonly string[] }): Promise<"accepted"> {

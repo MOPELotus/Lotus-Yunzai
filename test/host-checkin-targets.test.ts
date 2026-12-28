@@ -48,7 +48,7 @@ test("单游戏和单分区在实际两协议共享同档回执，保留其它�
         if (++queriedRoles === 1) return new Response(null, { status: 410 });
         return ok({ list: [{ game_biz: "hk4e_cn", game_uid: uid, region: "cn_gf01" }] });
       }
-      if (path === "/event/luna/info") {
+      if (path === "/event/luna/hk4e/info") {
         requests.push("status:genshin");
         expect(url.searchParams.get("uid")).toBe(uid);
         return ok({ is_sign: signed, first_bind: false });

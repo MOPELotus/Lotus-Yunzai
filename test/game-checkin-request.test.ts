@@ -27,7 +27,7 @@ test("三款游戏签到的活动、方法、身份和 Web DS 取固定官方路
     const trace: string[] = [];
     const client = createHoyoClient(async (url, init) => {
       trace.push(`${init.method} ${url.pathname}`);
-      expect(url.href.split("?")[0]).toBe(`${endpoint}/${init.method === "GET" ? "info" : "sign"}`);
+      expect(url.href.split("?")[0]).toBe(`${endpoint}/${init.method === "GET" ? source.game === "gs" ? "hk4e/info" : "info" : "sign"}`);
       expect(init.redirect).toBe("error");
       expect(init.credentials).toBe("omit");
       const params = { act_id, uid, region, lang: "zh-cn" };

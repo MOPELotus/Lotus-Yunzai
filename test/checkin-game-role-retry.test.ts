@@ -189,7 +189,7 @@ test("签到提交状态未知不会入队，日末补跑拒绝换绑后的档�
       nextAt: new Date(Date.parse(date + "T23:59:00+08:00")).toISOString(),
     } });
     expect(traces.filter(operation => operation === "/event/luna/sign")).toHaveLength(1);
-    expect(traces.filter(operation => operation === "/event/luna/info")).toHaveLength(2);
+    expect(traces.filter(operation => operation === "/event/luna/hk4e/info")).toHaveLength(2);
     traces.length = 0;
     await writeFile(path, profile("67891"));
     at += 60_000;
