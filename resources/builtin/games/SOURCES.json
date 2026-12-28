@@ -45397,5 +45397,65 @@
     ],
     "wholeUpstreamAdopted": false,
     "note": "主仓安娜丝塔夏既有原始资源保留了历史 fork 权重（atk 85、mastery 60），本轮仅将 recharge 推进至 50 并补充银昼专武 recharge 40；原生 TypeScript 实际评分维持 atk 100、mastery 100，仅同步 recharge 由 45 改为 50 及专武 40。raw 元数据与 TS 实现的差异属于保留既有范围所致，并非整文件逐字节等同于 Miao c968dd77514eb8dfcfb50835cda3fdceba22c934。"
+  },
+  {
+    "repository": "https://github.com/luleill/lolomi-calc.git",
+    "revision": "af5f560edb543de37668693728ebf09a1fd6ed35",
+    "destination": "miao",
+    "sourcePrefix": "llm-data",
+    "files": [
+      {
+        "path": "meta-gs/weapon/polearm/吹葭/icon.webp",
+        "url": "https://raw.githubusercontent.com/luleill/lolomi-calc/af5f560edb543de37668693728ebf09a1fd6ed35/llm-data/meta-gs/weapon/polearm/%E5%90%B9%E8%91%AD/icon.webp",
+        "bytes": 17186,
+        "sha256": "0022fe8d39e4bd6f40acfde0a2f8f9e25000c2d7043fda690d69531499608cb4",
+        "upstreamBlob": "6425470be1e43549a9fd4725fbc2a1a66e8c9e5d",
+        "sourcePath": "llm-data/meta-gs/weapon/polearm/吹葭/icon.webp"
+      },
+      {
+        "path": "meta-gs/weapon/polearm/吹葭/data.json",
+        "url": "https://raw.githubusercontent.com/luleill/lolomi-calc/af5f560edb543de37668693728ebf09a1fd6ed35/llm-data/meta-gs/weapon/polearm/%E5%90%B9%E8%91%AD/data.json",
+        "bytes": 1544,
+        "sha256": "fd16092169bef3eb7b1bcfc09a2280ddb6cc3925998c1e03b5ea02df5414023d",
+        "upstreamBlob": "de75df6045f4f2cd25beedc4a57a77cee4400ab6",
+        "sourcePath": "llm-data/meta-gs/weapon/polearm/吹葭/data.json"
+      },
+      {
+        "path": "meta-gs/weapon/polearm/金滕之镗/icon.webp",
+        "url": "https://raw.githubusercontent.com/luleill/lolomi-calc/af5f560edb543de37668693728ebf09a1fd6ed35/llm-data/meta-gs/weapon/polearm/%E9%87%91%E6%BB%95%E4%B9%8B%E9%95%97/icon.webp",
+        "bytes": 14902,
+        "sha256": "3e2402b79882f5eb6e61762401cc73b17ebe4ff53b70a6a206c20f130f668981",
+        "upstreamBlob": "ba73c64969aceb18e63f4c8bc62e1b16767cf228",
+        "sourcePath": "llm-data/meta-gs/weapon/polearm/金滕之镗/icon.webp"
+      },
+      {
+        "path": "meta-gs/weapon/polearm/金滕之镗/data.json",
+        "url": "https://raw.githubusercontent.com/luleill/lolomi-calc/af5f560edb543de37668693728ebf09a1fd6ed35/llm-data/meta-gs/weapon/polearm/%E9%87%91%E6%BB%95%E4%B9%8B%E9%95%97/data.json",
+        "bytes": 1782,
+        "sha256": "05993e1a4173d125c12117af1765bf055df127f3cfff558167ff72e2bb20b48b",
+        "upstreamBlob": "d0b8c337f4022d6fa1fe1ff1f39079f7af516f08",
+        "sourcePath": "llm-data/meta-gs/weapon/polearm/金滕之镗/data.json"
+      },
+      {
+        "path": "meta-gs/weapon/polearm/data.json",
+        "url": "https://raw.githubusercontent.com/luleill/lolomi-calc/af5f560edb543de37668693728ebf09a1fd6ed35/llm-data/meta-gs/weapon/polearm/data.json",
+        "bytes": 3458,
+        "sha256": "8d010e3d49603f654e52ec6b68def3c0c2d1e089bb60e7f0db4bfa6337705228",
+        "upstreamBlob": "05500f0c2b81a08e1f1270c83e29ded54eba86e7",
+        "sourcePath": "llm-data/meta-gs/weapon/polearm/data.json",
+        "scopedMergePreservingExistingEntries": true
+      },
+      {
+        "path": "meta-gs/weapon/alias.js",
+        "url": "https://raw.githubusercontent.com/luleill/lolomi-calc/af5f560edb543de37668693728ebf09a1fd6ed35/llm-data/meta-gs/weapon/alias.js",
+        "bytes": 12501,
+        "sha256": "8ece2a03900e9d9bc0b21ad9bb261e0b0bfe10b8c3ce39cf9f4bc3bc2f3c5beb",
+        "upstreamBlob": "acabc158fe65604f6c3a1631e463360e2714dded",
+        "sourcePath": "llm-data/meta-gs/weapon/alias.js",
+        "scopedMergePreservingExistingEntries": true
+      }
+    ],
+    "wholeUpstreamAdopted": false,
+    "note": "此来源仅局部补齐吹葭与金滕之镗的 icon、展示 data 及武器索引/alias；索引与 alias 仅合并相关条目并保留其余 Miao 与历史 fork 差异，本地完整文件不等同于上游文件。逐文件来源 URL、源 blob 与 localsha 另由机器记录；软件部分保留原 Mulan/MIT 许可，游戏文案与图像版权归原权利方所有，不据此推定素材许可。"
   }
 ]

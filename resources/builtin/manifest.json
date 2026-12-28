@@ -53293,8 +53293,8 @@
     },
     {
       "path": "resources/builtin/games/SOURCES.json",
-      "bytes": 1704471,
-      "sha256": "d5492250b2bcf57ed66bcc09385ad261fe5ab237de6797b26a0dd807356568dd"
+      "bytes": 1708218,
+      "sha256": "4cecc2b1f992c8cb773601497f3d52c2204191efbfa1ec54e68b20244846b119"
     },
     {
       "path": "resources/builtin/games/flower-fonts/font/HYWH-65W.ttf",
@@ -75573,8 +75573,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/weapon/alias.js",
-      "bytes": 12413,
-      "sha256": "2197e8f80d0b59118001be881dff41a2853068763eb0b2cf1f6fa2fbc91250ec"
+      "bytes": 12501,
+      "sha256": "8ece2a03900e9d9bc0b21ad9bb261e0b0bfe10b8c3ce39cf9f4bc3bc2f3c5beb"
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/weapon/bow/calc.js",
@@ -78763,8 +78763,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/weapon/polearm/data.json",
-      "bytes": 3309,
-      "sha256": "66349e391fb86f87ee4530b75a89f00fc91ab563ffb9b22ee1a33d1a41743932"
+      "bytes": 3458,
+      "sha256": "8d010e3d49603f654e52ec6b68def3c0c2d1e089bb60e7f0db4bfa6337705228"
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/weapon/polearm/「渔获」/awaken.webp",
@@ -78905,6 +78905,16 @@
       "path": "resources/builtin/games/miao/meta-gs/weapon/polearm/千岩长枪/icon.webp",
       "bytes": 14556,
       "sha256": "fc4627dd6d887a708d78e07b79aadd98bacd86a49fc236b84b3d0f777f61db04"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-gs/weapon/polearm/吹葭/data.json",
+      "bytes": 1544,
+      "sha256": "fd16092169bef3eb7b1bcfc09a2280ddb6cc3925998c1e03b5ea02df5414023d"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-gs/weapon/polearm/吹葭/icon.webp",
+      "bytes": 17186,
+      "sha256": "0022fe8d39e4bd6f40acfde0a2f8f9e25000c2d7043fda690d69531499608cb4"
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/weapon/polearm/和璞鸢/awaken.webp",
@@ -79485,6 +79495,16 @@
       "path": "resources/builtin/games/miao/meta-gs/weapon/polearm/赤沙之杖/icon.webp",
       "bytes": 14172,
       "sha256": "ddfccf4d2835f90b2b03628200514fff556655bf68edd7d94d9a6deaa95eeab8"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-gs/weapon/polearm/金滕之镗/data.json",
+      "bytes": 1782,
+      "sha256": "05993e1a4173d125c12117af1765bf055df127f3cfff558167ff72e2bb20b48b"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-gs/weapon/polearm/金滕之镗/icon.webp",
+      "bytes": 14902,
+      "sha256": "3e2402b79882f5eb6e61762401cc73b17ebe4ff53b70a6a206c20f130f668981"
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/weapon/polearm/钺矛/awaken.webp",
