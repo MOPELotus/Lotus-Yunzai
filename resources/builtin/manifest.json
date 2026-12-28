@@ -3932,6 +3932,11 @@
       "sha256": "151b17a66190f8e28c001955aadead586e1605eb915b3b5aca65d36479217c8c"
     },
     {
+      "path": "plugins/meme/resources/builtin/15/297081a7837f455e952e9ccc696f524b4f5b60e871d92bdc834f119c075803",
+      "bytes": 13957892,
+      "sha256": "15297081a7837f455e952e9ccc696f524b4f5b60e871d92bdc834f119c075803"
+    },
+    {
       "path": "plugins/meme/resources/builtin/15/2df3848c1fffe0d8e15555429470eb0cba96b3974128f5971575b1a71da5a4",
       "bytes": 56155,
       "sha256": "152df3848c1fffe0d8e15555429470eb0cba96b3974128f5971575b1a71da5a4"
@@ -3985,6 +3990,11 @@
       "path": "plugins/meme/resources/builtin/15/62d18b819d80e712b28c28515c75a8a96d625fb10bcd2d2f9cf9ffd25a6ad3",
       "bytes": 29659,
       "sha256": "1562d18b819d80e712b28c28515c75a8a96d625fb10bcd2d2f9cf9ffd25a6ad3"
+    },
+    {
+      "path": "plugins/meme/resources/builtin/15/671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44",
+      "bytes": 10730124,
+      "sha256": "15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44"
     },
     {
       "path": "plugins/meme/resources/builtin/15/7f0d894640d0932266d50d44d1ce5feb5c9d1930d6d8f6fde85d3659ebe97e",
@@ -40788,8 +40798,8 @@
     },
     {
       "path": "plugins/meme/resources/builtin/licenses/NOTICE.md",
-      "bytes": 3022,
-      "sha256": "db983a3a0aa06a9c6e00ea912b283a6c913ec23696cca8886e80dad9125ea69d"
+      "bytes": 3736,
+      "sha256": "3dfbddfafe324ff0c7c3bf498e1911952026d6a2836ff7552c6c047e5b212293"
     },
     {
       "path": "plugins/meme/resources/builtin/licenses/OFL-1.1.txt",
@@ -40839,12 +40849,12 @@
     {
       "path": "plugins/meme/resources/builtin/manifest.json",
       "bytes": 1035033,
-      "sha256": "4ac3282a17a9d8851c545eff5cd44c36df06b696cefa17753085d49a6e895a88"
+      "sha256": "9aa7bc76313e64048440b04585018122bf1741d7510dac96c88271c097850b10"
     },
     {
       "path": "plugins/meme/resources/builtin/sources.json",
-      "bytes": 2769378,
-      "sha256": "8cb6f0adfd54479431db28483f814b59743c3f8d717e08fe99258c60d8270792"
+      "bytes": 2769362,
+      "sha256": "99e09fd2077208ebf1bc1e65a49f28b5b2a7c9eeea991aa9df91e6f63c6b658b"
     },
     {
       "path": "plugins/meme/resources/code/imgs/bg.webp",
