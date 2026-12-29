@@ -1211,6 +1211,10 @@
     "lib.hoyolab-resign-card-commands": {
       "description": "国际服原神 HoYoLAB 账户级补签卡状态查询、任务查询，以及基于5分钟一次性确认码的领取与使用补签卡操作。",
       "source": "lib/hoyolab-resign-card-commands.ts"
+    },
+    "lib.game-profile-list": {
+      "description": "本地只读读取本人角色目录，按档案编号与原神、星铁、绝区零输出 UID 表格（多 UID 逐行展示），标注各档案各游戏当前角色、每游戏默认档案编号与可用区服；支持“第N页”显式分页（每页 8 条 UID 行），好友私聊展示完整 UID，群聊等非好友私聊场景脱敏并沿用群 120 秒撤回，图片渲染失败时回退为同字段同脱敏文本。",
+      "source": "lib/game-profile-list-model.ts"
     }
   },
   "messages": {
@@ -5310,7 +5314,18 @@
     "lib.redeem-code-commands.os-available-title": "{game} 国际服可用兑换码",
     "lib.redeem-code-commands.os-available-empty": "暂未获取到 {game} 国际服可用兑换码",
     "lib.redeem-code-commands.os-available-error": "{game} 国际服公开兑换码查询暂时失败，请稍后重试",
-    "lib.redeem-code-commands.os-available-unsupported": "国际服可用兑换码公开查询目前仅支持原神、崩坏：星穹铁道、绝区零"
+    "lib.redeem-code-commands.os-available-unsupported": "国际服可用兑换码公开查询目前仅支持原神、崩坏：星穹铁道、绝区零",
+    "lib.game-profile-list.title": "本人游戏档案表",
+    "lib.game-profile-list.profile": "档案",
+    "lib.game-profile-list.profile-label": "档案 {id}",
+    "lib.game-profile-list.unbound": "未绑定角色",
+    "lib.game-profile-list.current-role": "当前角色",
+    "lib.game-profile-list.default-profile": "游戏默认档案",
+    "lib.game-profile-list.page": "第 {page} / {pages} 页",
+    "lib.game-profile-list.private-hint": "群或其他未明确好友私聊已脱敏，完整UID请好友私聊查看",
+    "lib.game-profile-list.next-page": "{command}",
+    "lib.game-profile-list.invalid-page": "页码无效，请输入 1 到 {pages} 之间的页码",
+    "lib.game-profile-list.changed": "档案或会话已变化，请重新查询"
   },
   "parameters": {
     "lib.qqbot-guild-schedule.foreign-plan": {
@@ -7718,6 +7733,19 @@
     "lib.hoyolab-resign-card-commands.resignDone": {
       "cards": "补签后剩余的补签卡数量",
       "monthly": "本月已补签次数"
+    },
+    "lib.game-profile-list.profile-label": {
+      "id": "档案编号"
+    },
+    "lib.game-profile-list.page": {
+      "page": "当前页码",
+      "pages": "总页数"
+    },
+    "lib.game-profile-list.next-page": {
+      "command": "下一页完整查询指令"
+    },
+    "lib.game-profile-list.invalid-page": {
+      "pages": "总页数"
     }
   }
 }

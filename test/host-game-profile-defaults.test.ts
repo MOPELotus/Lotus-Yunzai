@@ -1,4 +1,4 @@
-import { linkHostPackages } from "./host-fixture.ts";
+import { linkHostBuiltinResources, linkHostPackages } from "./host-fixture.ts";
 import { expect, test } from "bun:test";
 import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -107,6 +107,14 @@ globalThis.fetch = Object.assign(async (input, options) => {
   const persisted = await mkdtemp(join(tmpdir(), "lotus-game-default-restart-"));
   const prepare = async (root: string) => {
     await linkHostPackages(root);
+    await linkHostBuiltinResources(root);
+    const app = join(root, "app.ts"), source = await readFile(app, "utf8");
+    // This command-routing fixture excludes unrelated automatic cache/reminder workers.
+    const cacheRuntime = "panelCacheRuntime: probingUpdate ? undefined : {";
+    const reminderRuntime = "zzzReminderRuntime: probingUpdate ? undefined : {";
+    expect(source.split(cacheRuntime)).toHaveLength(2); expect(source.split(reminderRuntime)).toHaveLength(2);
+    await writeFile(app, source.replace(cacheRuntime, "panelCacheRuntime: true ? undefined : {")
+      .replace(reminderRuntime, "zzzReminderRuntime: true ? undefined : {"));
     for (const name of ["genshin", "starrail", "zzz"]) {
       const source = join(import.meta.dir, "../plugins", name), target = join(root, "plugins", name);
       await cp(source, target, { recursive: true, filter: file => ![".git", "node_modules"].includes(basename(file)) });

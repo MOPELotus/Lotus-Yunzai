@@ -11,19 +11,23 @@ const prefixes = { gs: "#", sr: "*", zzz: "%" } as const;
 const gameCodes = { 原神: "gs", 星铁: "sr", 绝区零: "zzz" } as const;
 const entry = /^(?:#(原神|星铁|绝区零)?|([*＊%％]))(当前档案|档案列表|切换档案)(.*)$/u;
 
-type Command = { readonly kind: "current" | "list"; readonly game?: Game }
+export type GameProfileCommand = { readonly kind: "current"; readonly game?: Game }
+  | { readonly kind: "list"; readonly game?: Game; readonly page?: number }
   | { readonly kind: "switch"; readonly game: Game; readonly profileId: number }
   | { readonly kind: "invalid"; readonly game: Game };
 type Scope = { readonly user: number | string; readonly signal: AbortSignal; readonly isCurrent: () => boolean; readonly isDelegated?: boolean };
 type Profiles = Pick<ReturnType<typeof createProfileStore>, "listIds" | "describe" | "requestSelectedContext">;
 type Defaults = Pick<ReturnType<typeof createGameProfileDefaults>, "read" | "select">;
 
-export function matchGameProfileCommand(message: string): Command | undefined {
+export function matchGameProfileCommand(message: string): GameProfileCommand | undefined {
   const match = entry.exec(message.trim());
   if (!match) return;
   const game = match[1] ? gameCodes[match[1] as keyof typeof gameCodes]
     : match[2] ? /[*＊]/u.test(match[2]) ? "sr" : "zzz" : undefined;
   const value = match[4]!.trim();
+  if (match[3] === "档案列表" && /^第[1-9]\d{0,4}页$/u.test(value)) {
+    return { kind: "list", game, page: Number(value.slice(1, -1)) };
+  }
   if (match[3] !== "切换档案") return value ? { kind: "invalid", game: game ?? "gs" }
     : { kind: match[3] === "当前档案" ? "current" : "list", game };
   const profileId = Number(value);
@@ -35,7 +39,7 @@ export function matchGameProfileCommand(message: string): Command | undefined {
 export function createGameProfileCommands(profiles: Profiles, defaults: Defaults,
   { profileScope }: { readonly profileScope?: GameCommandIdentity } = {}) {
   if (profileScope && !isScopedBusinessIdentity(profileScope)) throw new DOMException("profile-scope-invalid", "AbortError");
-  return async (command: Command, scope: Scope): Promise<string | undefined> => {
+  return async (command: GameProfileCommand, scope: Scope): Promise<string | undefined> => {
     const active = () => !scope.isDelegated && (profileScope ? String(scope.user) === profileScope.owner && profileScope.current()
       : typeof scope.user === "number" && Number.isSafeInteger(scope.user) && scope.user > 0) &&
       !scope.signal.aborted && scope.isCurrent();

@@ -22,6 +22,7 @@ import { hoyoLabProfileCommands } from '../hoyolab-profile-commands.ts';
 import { cloudProfileCommands, cloudWalletProfile, createCloudGenshinWalletQuery } from '../cloud-profile-commands.ts';
 import { createGameProfileDefaults } from '../game-profile-defaults.ts';
 import { createGameProfileCommands, matchGameProfileCommand } from '../game-profile-commands.ts';
+import { createGameProfileListReply } from '../game-profile-list-reply.ts';
 import { gameCheckinCommands, namedCheckinCommand } from '../game-checkin-commands.ts';
 import { createCheckinScheduleStore } from '../checkin-schedule-store.ts';
 import { createCheckinScheduleRuntime } from '../checkin-schedule-runtime.ts';
@@ -52,6 +53,7 @@ export interface QqBotCommonBusinessOptions {
   readonly dailyNote?: Pick<NonNullable<Parameters<typeof dailyNoteCommands>[3]>, 'makeClient' | 'renderPage'>;
   readonly makeAccountClient?: Parameters<typeof accountCommands>[2];
   readonly renderAccountCard?: Parameters<typeof accountCommands>[3];
+  readonly renderProfileList?: NonNullable<Parameters<typeof createGameProfileListReply>[2]>['render'];
 }
 
 /** Private registry member; constructing it never starts a timer or an authenticated request. */
@@ -84,6 +86,7 @@ export function createQqBotCommonBusiness(options: QqBotCommonBusinessOptions) {
     accounts.commands[`#配置${id === 1 ? '' : id}`]!('', context);
   const defaults = createGameProfileDefaults(join(root, 'game-profile-defaults'), profiles, options.lockFile, { profileScope: scope });
   const profileCommands = createGameProfileCommands(profiles, defaults, { profileScope: scope });
+  const profileList = createGameProfileListReply(profiles, defaults, { profileScope: scope, render: options.renderProfileList });
   const ownerPolicy = { owner: scope.owner, current, signal };
   const schedules = createCheckinScheduleStore(join(root, 'checkin', 'schedule.json'), [], { scopedOwner: ownerPolicy });
   const audit = createCheckinAudit(join(root, 'audit', 'checkin.jsonl'), undefined, [], { scopedOwner: ownerPolicy });
@@ -176,7 +179,12 @@ export function createQqBotCommonBusiness(options: QqBotCommonBusinessOptions) {
     const removeGame = matchGameLoginRemoval(context.normalizedMessage);
     if (removeGame) return removeSelectedGameLogin(profiles, removeGame, { user: scope.owner, signal, isCurrent: scope.current, profileScope: scope });
     const command = matchGameProfileCommand(context.normalizedMessage);
-    if (command) return profileCommands(command, { user: scope.owner, signal, isCurrent: scope.current });
+    if (command) return command.kind === 'list'
+      ? profileList(command, { user: scope.owner, signal, isCurrent: () => current() && accepts(context),
+        verifySession: async () => { await verify(); if (!accepts(context)) throw new DOMException('profile-list-context-revoked', 'AbortError'); },
+        privateFriend: context.message_type === 'private' && context.protocolMessage?.scope.adapter === 'qqbot' &&
+          context.protocolMessage.conversation.kind === 'private' && context.protocolMessage.conversation.transportKind === 'c2c' })
+      : profileCommands(command, { user: scope.owner, signal, isCurrent: scope.current });
     const named = namedCheckinCommand(context.normalizedMessage);
     if (named) return checkin.runNamed(scope.owner, named, { signal, verifySession: verify, notify: message => context.reply?.(message) });
     const id = cloudWalletProfile(context.normalizedMessage);

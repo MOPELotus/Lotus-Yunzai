@@ -1121,7 +1121,9 @@ export function createProfileStore(directory: string | URL = new URL("../../data
         zzz: ownedOnly ? ownedProfileRoles(document, state, "zzz") : availableProfileRoles(document, state, "zzz"),
       };
       const active = { gs: accountId(state.selected.gs), sr: accountId(state.selected.sr), zzz: accountId(state.selected.zzz) };
-      return { revision, catalog, active };
+      const hasSelection = (game: Game) => state.selected[game] !== undefined && state.selected[game] !== null && state.selected[game] !== "";
+      const selectionPresent = { gs: hasSelection("gs"), sr: hasSelection("sr"), zzz: hasSelection("zzz") };
+      return { revision, catalog, active, selectionPresent, loggedIn: state.summary.loggedIn };
     },
     async selectCatalogRole(qq: string, id: number, game: Game, uid: string, expected: string,
       signal: AbortSignal, canCommit: () => boolean) {

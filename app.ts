@@ -56,6 +56,7 @@ import { matchOwnRoleSelection, ownRoleSelectionFeatures, selectOwnRole } from "
 import { withGroupPersonalReplies } from "./lib/group-personal-replies.ts";
 import { matchRetiredUidCommand, matchPublicUidQuery, createPublicUidQuery } from "./lib/uid-commands.ts";
 import { createGameProfileCommands, matchGameProfileCommand } from "./lib/game-profile-commands.ts";
+import { createGameProfileListReply } from "./lib/game-profile-list-reply.ts";
 import { ownedPanelAuthorization } from "./lib/owned-panel-authorization.ts";
 import { donationCommands } from "./lib/donation-command.ts";
 import { characterGalleryCron, createCharacterGallerySchedule } from "./lib/character-gallery-schedule.ts";
@@ -472,6 +473,7 @@ if (import.meta.main) {
   const gameProfileDefaults = createGameProfileDefaults(fileURLToPath(new URL(gameProfileDefaultsPath + "/", import.meta.url)), roleProfiles, lockFile);
   const publicUidQuery = createPublicUidQuery();
   const gameProfileCommands = createGameProfileCommands(roleProfiles, gameProfileDefaults);
+  const gameProfileListReply = createGameProfileListReply(roleProfiles, gameProfileDefaults);
   const gachaBatch = createGachaBatch({
     listIds: roleProfiles.listIds,
     signal: lifecycle.signal,
@@ -2496,7 +2498,7 @@ if (import.meta.main) {
       if (!allowNew || event.isDelegated || event.attachmentOnly || !allowed(ownRoleSelectionFeatures)) return;
       const scope = ownCheckinSession(event, ownRoleSelectionFeatures);
       if (!scope) return;
-      const reply = await gameProfileCommands(profileCommand, scope);
+      const reply = await (profileCommand.kind === "list" ? gameProfileListReply(profileCommand, scope) : gameProfileCommands(profileCommand, scope));
       if (reply !== undefined && scope.isCurrent()) await sendCommandReply(event, reply);
       return;
     }
