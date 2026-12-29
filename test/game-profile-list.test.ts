@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createProfileStore } from "@lotus-yunzai/account";
 import { createGameProfileDefaults } from "../lib/game-profile-defaults.ts";
 import { matchGameProfileCommand } from "../lib/game-profile-commands.ts";
@@ -13,6 +14,7 @@ import { issueScopedBusinessIdentity } from "../lib/scoped-business-identity.ts"
 import { createQqBotCommonBusiness } from "../lib/adapters/qqbot-common-business.ts";
 import { protocolConversationKey, type ProtocolIncomingMessage } from "../lib/adapters/optional-protocol.ts";
 import type { MessageFallbackContext } from "../lib/commands.ts";
+import { ImageSizeLimitError } from "@lotus-yunzai/skia";
 
 const session = () => ({ user: 42, signal: new AbortController().signal, isCurrent: () => true });
 const resultText = (reply: Awaited<ReturnType<ReturnType<typeof createGameProfileListReply>>>) => typeof reply === "string" ? reply
@@ -172,6 +174,75 @@ test("renderer rejection produces the exact same privacy-filtered fields and pre
   expect(typeof privateReply).toBe("string");
   expect(privateReply).toContain("100000001");
 }));
+
+test("render failure diagnostics contain only the fixed command and stable category, never raw errors or profile fields", () => fixture(async (_root, profiles, defaults) => {
+  const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+  const secret = "100000001 account_id=4201;cookie_token=fixture-secret /private/profile.yaml";
+  try {
+    for (const [category, error] of [["drawing", new Error(secret)], ["size-limit", new ImageSizeLimitError(secret)]] as const) {
+      warn.mockClear(); let captured: GameProfileListModel | undefined;
+      const command = createGameProfileListReply(profiles, defaults, { render: async model => { captured = model; throw error; } });
+      const reply = await command({ kind: "list", page: 2 }, session());
+      expect(resultText(reply)).toBe(gameProfileListText(captured!)); expect(reply).toHaveProperty("seconds", 120);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]).toHaveLength(1); expect(typeof warn.mock.calls[0]![0]).toBe("string");
+      const diagnostic = JSON.stringify(warn.mock.calls[0]);
+      expect(diagnostic).toContain("#档案列表"); expect(diagnostic).toContain(category);
+      for (const value of ["100000001", "4201", "cookie_token", "fixture-secret", "/private/profile.yaml"]) expect(diagnostic).not.toContain(value);
+    }
+    warn.mockClear();
+    const aborted = createGameProfileListReply(profiles, defaults, { render: async () => { throw new DOMException(secret, "AbortError"); } });
+    await aborted({ kind: "list" }, session()); expect(warn).not.toHaveBeenCalled();
+    const plainAbort = Object.assign(new Error(secret), { name: "AbortError" });
+    await createGameProfileListReply(profiles, defaults, { render: async () => { throw plainAbort; } })({ kind: "list" }, session());
+    expect(warn).not.toHaveBeenCalled();
+    let current = true;
+    const stale = createGameProfileListReply(profiles, defaults, { render: async () => { current = false; throw new Error(secret); } });
+    expect(await stale({ kind: "list" }, { ...session(), isCurrent: () => current })).toBeUndefined(); expect(warn).not.toHaveBeenCalled();
+    let completed = false;
+    const lostSession = createGameProfileListReply(profiles, defaults, { render: async model => { completed = true; return renderedFixture(model); } });
+    const lost = await lostSession({ kind: "list" }, { ...session(), verifySession: async () => { if (completed) throw new Error(secret); } });
+    expect(resultText(lost)).not.toContain("100000001"); expect(warn).not.toHaveBeenCalled();
+  } finally { warn.mockRestore(); }
+}));
+
+test("default card backend is auto and an automatic fallback image reaches the normal reply dispatcher without rendering text", async () => {
+  // The isolated child mocks the InfoCard backend; it does not initialize or accept a CPU renderer.
+  const source = `
+    import assert from 'node:assert/strict';
+    import {mock} from 'bun:test';
+    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/R5sAAAAASUVORK5CYII=','base64');
+    const options=[];let warnings=0;
+    console.warn=()=>{warnings++};
+    mock.module(${JSON.stringify(fileURLToPath(new URL("../packages/skia/info-card.ts", import.meta.url)))},()=>({
+      drawInfoText(){throw Error('backend mock must not draw')},measureInfoText(){throw Error('backend mock must not measure')},infoCardColors:{},
+      renderInfoCard(_header,_body,settings){options.push(settings);return Promise.resolve({png,
+        engine:{renderer:'CPU',error:'100000001 cookie_token=fixture-secret /private/native-path'},
+        fallbackReason:'100000001 cookie_token=fixture-secret /private/native-path'});}
+    }));
+    const {setImageRenderPreset}=await import(${JSON.stringify(new URL("../packages/skia/index.ts", import.meta.url).href)});
+    const {createGameProfileListReply}=await import(${JSON.stringify(new URL("../lib/game-profile-list-reply.ts", import.meta.url).href)});
+    const {sendCommandReply}=await import(${JSON.stringify(new URL("../lib/commands.ts", import.meta.url).href)});
+    setImageRenderPreset('low');
+    const roles={revision:'fixture-revision',loggedIn:true,active:{gs:'100000001',sr:'',zzz:''},selectionPresent:{gs:true,sr:false,zzz:false},
+      catalog:{gs:[{uid:'100000001',gameBiz:'hk4e_cn',region:'cn_gf01',chosen:true,nickname:'fixture'}],sr:[],zzz:[]}};
+    const profiles={listIds:async()=>[1],roleCatalog:async()=>roles};
+    const command=createGameProfileListReply(profiles,{read:async()=>({})});
+    for(const privateFriend of [false,true]){
+      const result=await command({kind:'list'},{user:42,signal:new AbortController().signal,isCurrent:()=>true,privateFriend});
+      let sent=0;
+      await sendCommandReply({reply(message,quote,settings){sent++;assert.equal(message.type,'image');assert.deepEqual(message.file,png);
+        if(!privateFriend)assert.deepEqual(settings,{recallMsg:120,recallOriginal:false});return true;}},result);
+      assert.equal(sent,1);
+    }
+    assert.equal(options.length,2);assert.ok(options.every(settings=>settings.mode==='auto'&&settings.scale===1));
+    assert.equal(warnings,0);console.log('profile-list-auto-image-dispatch-ok');
+  `;
+  const child = Bun.spawn([process.execPath, "--no-env-file", "--eval", source], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe" });
+  const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({ code: 0, stderr: "" });
+  expect(stdout).toContain("profile-list-auto-image-dispatch-ok");
+}, 15_000);
 
 test("real mixed domestic and verified overseas archives retain every owned local UID without writing the source", () => fixture(async (root, profiles, defaults) => {
   const file = join(root, "profiles", "42.yaml"), source = Bun.YAML.parse(await readFile(file, "utf8")) as Record<string, unknown>;

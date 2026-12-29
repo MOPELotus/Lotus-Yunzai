@@ -56,3 +56,74 @@ globalThis.fetch=async(input,options)=>{
     await writeFile(join(root, "profiles/43.yaml"), archive("43", ["999999999"]));
   });
 }, 12_000);
+
+// Encoded by physical Skia GPU once; this stable fixture tests delivery, not renderer availability.
+const deliveryPng = "iVBORw0KGgoAAAANSUhEUgAAABgAAAASCAYAAABB7B6eAAAACXBIWXMAAAsSAAALEgHS3X78AAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAAwSURBVDiNY5C1SPpPS8wwvCy4/vI/VfAIsUCnPYckPGrBqAXDMR/QxIKhX5rSAgMA7aolHbiSEwUAAAAASUVORK5CYII=";
+
+test("successful profile rendering reaches OneBot and Milky as PNG image segments with the projected privacy and page model", async () => {
+  const preload = `
+import {appendFileSync} from 'node:fs';
+Bun.env.LOTUS_PROFILE_DIR='./profiles';
+const localFetch=globalThis.fetch;
+globalThis.fetch=async(input,options)=>{
+ const url=new URL(input instanceof Request?input.url:input);
+ if(url.hostname==='127.0.0.1')return localFetch(input,options);
+ appendFileSync('./unexpected-network.txt',url.origin+url.pathname+'\\n');throw Error('fixture blocks external HTTP');
+};`;
+  await withDualGatewayFixture("profile-list-image-contract", "disablePrivate: false\n", async ({ root, sendOneBot, sendMilky, onebot, milky }) => {
+    let sequence = 700;
+    const assertImage = async (params: Record<string, unknown>) => {
+      expect(params.message).toMatchObject([{ type: "image" }]);
+      const encoded = /base64:\/\/([A-Za-z0-9+/]+={0,2})/u.exec(JSON.stringify(params))?.[1];
+      expect(encoded).toBeDefined();
+      const bytes = Buffer.from(encoded!, "base64");
+      expect(bytes).toEqual(Buffer.from(deliveryPng, "base64"));
+      expect(await new Bun.Image(bytes).metadata()).toMatchObject({ width: 24, height: 18, format: "png" });
+      expect(JSON.stringify(params)).not.toContain("fixture-private");
+    };
+    const one = async (text: string, fields?: object) => {
+      sendOneBot(text, fields);
+      const reply = await onebot.next("send_msg");
+      await assertImage(reply.params);
+      reply.respond({ message_id: sequence++ });
+    };
+    await one("#档案列表");
+    await one("#档案列表", { message_type: "group", sub_type: "normal", group_id: 701 });
+    await one("#原神档案列表 第2页", { message_type: "group", sub_type: "normal", group_id: 701 });
+    expect((await sendMilky("#原神档案列表 第2页", { sender_id: 42, peer_id: 42 })).status).toBe(200);
+    const last = await milky.next("send_private_message");
+    expect(last.params).toMatchObject({ user_id: 42 });
+    await assertImage(last.params);
+    last.respond({ message_seq: sequence++ });
+
+    const models = (await readFile(join(root, "image-models.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    expect(models).toHaveLength(4);
+    expect(models[0]).toMatchObject({ page: 1, pages: 2 });
+    expect(models[0].rows[0].cells[0]).toMatchObject({ uid: "100000001" });
+    expect(models[0].rows).toHaveLength(8);
+    expect(models[1]).toMatchObject({ page: 1, privacyHint: expect.any(String) });
+    expect(models[1].rows[0].cells[0]).toMatchObject({ uid: "10*****01" });
+    expect(JSON.stringify(models[1])).not.toContain("100000001");
+    expect(models[2]).toMatchObject({ page: 2, rows: [{ cells: [{ uid: "10*****09" }] }, { cells: [{ uid: "10*****10" }] }] });
+    expect(models[3]).toMatchObject({ page: 2, rows: [{ cells: [{ uid: "100000009" }] }, { cells: [{ uid: "100000010" }] }] });
+    expect(models[3].columns).toHaveLength(1);
+    expect(JSON.stringify(models)).not.toContain("fixture-private");
+    expect(JSON.stringify(models)).not.toContain("999999999");
+    expect(await Bun.file(join(root, "unexpected-network.txt")).exists() ? await Bun.file(join(root, "unexpected-network.txt")).text() : "").toBe("");
+  }, 3000, preload, async root => {
+    await writeFile(join(root, "lib/game-profile-list-card.ts"), `
+import {appendFile} from 'node:fs/promises';
+export async function renderGameProfileListCard(model){
+ await appendFile('./image-models.jsonl',JSON.stringify(model)+'\\n');
+ return {png:Buffer.from(${JSON.stringify(deliveryPng)},'base64')};
+}\n`);
+    await mkdir(join(root, "profiles"));
+    const archive = (owner: string, uids: string[]) => Bun.YAML.stringify({ user: { qq: owner }, profile: { id: 1 },
+      device: { id: `fixture-${owner}`, fp: "0123456789abc", bound: true }, account: {
+      stuid: owner + "01", cookie: `account_id=${owner}01;ltoken=fixture-private-cookie`, stoken: "fixture-private-stoken",
+      current_uid: { gs: uids[0] }, game_roles: { gs: uids.map(uid => ({ uid, region: "cn_gf01", game_biz: "hk4e_cn" })), sr: [], zzz: [] },
+    } });
+    await writeFile(join(root, "profiles/42.yaml"), archive("42", Array.from({ length: 10 }, (_, index) => String(100000001 + index))));
+    await writeFile(join(root, "profiles/43.yaml"), archive("43", ["999999999"]));
+  });
+}, 12_000);

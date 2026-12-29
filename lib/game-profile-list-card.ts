@@ -40,5 +40,5 @@ export function renderGameProfileListCard(model: GameProfileListModel, options: 
       }
       drawInfoText(ctx, notes, x + 16, y + tableHeight + 22, { size: 17, leading: 26, color: infoCardColors.muted });
     } };
-  }, { mode: "gpu", scale: nativeImageRasterScale(), ...options });
+  }, { mode: "auto", scale: nativeImageRasterScale(), ...options });
 }

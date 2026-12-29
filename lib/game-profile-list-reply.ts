@@ -1,6 +1,7 @@
 import { MAX_PROFILE_ID, ProfileError, type createProfileStore, type GameCommandProfiles } from "@lotus-yunzai/account";
 import { createTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
+import { imageRenderFailureCategory } from "@lotus-yunzai/skia";
 import type { CommandReply } from "./commands.ts";
 import type { createGameProfileDefaults } from "./game-profile-defaults.ts";
 import type { GameProfileCommand } from "./game-profile-commands.ts";
@@ -58,8 +59,16 @@ export function createGameProfileListReply(profiles: Profiles, defaults: Pick<Re
         return wrap($t("lib.game-profile-list.invalid-page", { pages: first.pages }));
       }
       let reply: MessageReply;
-      try { const image = await read(() => render(model)); reply = segment.image(image.png); }
-      catch (error) { if (!active() || error instanceof DOMException && error.name === "AbortError") throw error; reply = gameProfileListText(model); }
+      await check();
+      try { const image = await render(model); reply = segment.image(image.png); }
+      catch (error) {
+        if (!active()) throw error;
+        const category = imageRenderFailureCategory(error);
+        if (category === "aborted") throw error;
+        console.warn($t("lib.game-profile-list.render-fallback-log", { command: "#档案列表", category }));
+        reply = gameProfileListText(model);
+      }
+      await check();
       await verifySnapshot();
       return wrap(reply);
     } catch (error) {
