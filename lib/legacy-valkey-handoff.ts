@@ -142,6 +142,7 @@ export async function prepareLegacyValkeyHandoff({ source, target, oldPid, planD
   const defaults = await readOptionalConfigFile(root, "config/default_config/redis.yaml");
   const config = await readOptionalLocalConfig(root, "redis", defaults) ?? defaults;
   if (!config || config.enable === false) return { status: "none" };
+  if (String(config.driver ?? "").toLowerCase() === "sqlite") fail("unsupported_mode");
   const connection = parseStorageSettings(config);
   if (connection.socketPath || !(connection.host === "localhost" || isIP(connection.host) === 4 && connection.host.startsWith("127."))) return { status: "external" };
   const owner = await identity(oldPid); if (!owner || owner.cwd !== source) fail("old_owner");

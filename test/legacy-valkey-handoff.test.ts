@@ -9,6 +9,24 @@ import { ensureLegacyValkey, prepareLegacyValkeyHandoff, publishLegacyValkeyHand
 import { ensureManagedValkey, stopManagedValkey } from "../lib/managed-valkey.ts";
 
 const available = process.platform === "linux" && !!Bun.which("valkey-server");
+
+test.skipIf(process.platform !== "linux")("SQLite source handoff rejects before inspecting the dormant Redis endpoint or owner", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lotus-handoff-sqlite-source-"));
+  const source = join(root, "old"), target = join(root, "new"), planDirectory = join(root, "plan");
+  try {
+    await mkdir(join(source, "config/default_config"), { recursive: true });
+    await mkdir(join(source, "config/config"), { recursive: true });
+    await mkdir(target);
+    await writeFile(join(source, "config/default_config/redis.yaml"), Bun.YAML.stringify({
+      driver: "sqlite", sqlitePath: "data/redis.sqlite", host: "unusable dormant endpoint", port: "not-a-port",
+    }), { mode: 0o600 });
+    await writeFile(join(source, "config/config/redis.yaml"), "db: 5\n", { mode: 0o600 });
+    await expect(prepareLegacyValkeyHandoff({ source, target, oldPid: -1, planDirectory }))
+      .rejects.toThrow("legacy_valkey_unsupported_mode");
+    expect(await Bun.file(join(planDirectory, "legacy-valkey-plan.json")).exists()).toBe(false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 async function using<T>(connection: StorageConnectionOptions, read: (client: ReturnType<typeof createStorageClient>) => Promise<T>) {
   const client = createStorageClient(connection); client.on("error", () => {});
   try { await client.connect(); return await read(client); }

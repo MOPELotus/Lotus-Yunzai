@@ -30,6 +30,26 @@ async function put(root: string, path: string, data: string | Record<string, unk
   await writeFile(destination, typeof data === "string" ? data : Bun.YAML.stringify(data), { mode: 0o600 });
 }
 
+test("merged SQLite storage defaults remain deferred without staging a Redis connection", async () => {
+  const { source, stage } = await setup();
+  await put(source, "config/default_config/redis.yaml", {
+    driver: "sqlite", sqlitePath: "data/redis.sqlite", host: "127.0.0.1", port: 6379, db: 0,
+  });
+  await put(source, "config/config/redis.yaml", { db: 5 });
+  const report = await stageLegacyNetworkConfig(source, stage);
+  expect(report).toEqual({ groups: [], deferred: ["redis.sqlite-source"] });
+  await expect(lstat(join(stage, "config/redis.yaml"))).rejects.toMatchObject({ code: "ENOENT" });
+  expect((Bun.YAML.parse(await readFile(join(source, "config/config/redis.yaml"), "utf8")) as { db: number }).db).toBe(5);
+});
+
+test("an explicit Redis driver overrides legacy SQLite defaults during staging", async () => {
+  const { source, stage } = await setup();
+  await put(source, "config/default_config/redis.yaml", { driver: "sqlite", host: "127.0.0.1", port: 6379, db: 0 });
+  await put(source, "config/config/redis.yaml", { driver: "redis", port: 32002, db: 6 });
+  expect(await stageLegacyNetworkConfig(source, stage)).toEqual({ groups: ["redis"], deferred: [] });
+  expect(await readStorageConnection(pathToFileURL(stage + "/"))).toMatchObject({ host: "127.0.0.1", port: 32002, database: 6 });
+});
+
 function certificate(root: string, label: string) {
   const key = join(root, label + "-key.pem");
   const cert = join(root, label + "-cert.pem");

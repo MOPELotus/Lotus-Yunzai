@@ -98,3 +98,16 @@ test("retains Redis endpoint, ACL and database selection while omitting the old 
   expect(projectLegacyNetworkConfig({ redis: { ...redis, host: "[::1]" } }).config.redis).toBeDefined();
   expect(projectLegacyNetworkConfig({}).config).toEqual({});
 });
+
+test("defers a legacy SQLite Redis source without projecting its dormant Redis endpoint", () => {
+  for (const driver of ["sqlite", "SQLITE"]) {
+    const redis = { driver, sqlitePath: "data/redis.sqlite", autoMigrate: true, listen: false,
+      host: "unusable dormant endpoint", port: "not-a-port", password: "private-fixture", db: 4 };
+    const result = projectLegacyNetworkConfig({ redis }, { remoteRedis: true });
+    expect(result).toEqual({ config: {}, deferred: ["redis.sqlite-source"], notes: [] });
+    expect(JSON.stringify(result)).not.toContain("private-fixture");
+  }
+  expect(projectLegacyNetworkConfig({ redis: { driver: "redis", host: "127.0.0.1", db: 4 } })).toEqual({
+    config: { redis: { host: "127.0.0.1", db: 4 } }, deferred: [], notes: [],
+  });
+});

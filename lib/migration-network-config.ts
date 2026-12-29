@@ -16,7 +16,7 @@ type Fields = Readonly<Record<string, unknown>>;
 type NetworkConfig = Partial<Record<"server" | "milky" | "redis", Fields>>;
 type Deferred = "server.https.files" | "server.https.port-collision" | "server.https.invalid" |
   "server.https.unsafe-files" | "server.https.invalid-key-pair" |
-  "server.onebot.authorization" | "milky.remote" | "milky.webhook.authorization" | "redis.remote";
+  "server.onebot.authorization" | "milky.remote" | "milky.webhook.authorization" | "redis.remote" | "redis.sqlite-source";
 type Note = "server.listeners.shared" | "server.listeners.separate" | "server.listeners.all-interfaces-default" |
   "server.authorization.headers-only" | "milky.ws.authorization-header" |
   "redis.existing-service";
@@ -116,11 +116,14 @@ export function projectLegacyNetworkConfig(source: NetworkConfig, policy: Networ
   }
 
   if (source.redis) {
-    const projected = pick(source.redis, ["host", "port", "username", "password", "db"]);
-    const storage = parseStorageSettings(projected);
-    if (source.redis.path) notes.push("redis.existing-service");
-    if (!loopback(storage.host) && !policy.remoteRedis) deferred.push("redis.remote");
-    else config.redis = projected;
+    if (String(source.redis.driver ?? "").toLowerCase() === "sqlite") deferred.push("redis.sqlite-source");
+    else {
+      const projected = pick(source.redis, ["host", "port", "username", "password", "db"]);
+      const storage = parseStorageSettings(projected);
+      if (source.redis.path) notes.push("redis.existing-service");
+      if (!loopback(storage.host) && !policy.remoteRedis) deferred.push("redis.remote");
+      else config.redis = projected;
+    }
   }
 
   return { config, deferred, notes };
