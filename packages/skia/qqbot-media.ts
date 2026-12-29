@@ -1,17 +1,10 @@
-import { Canvas, loadImage } from "skia-canvas";
+import { loadImage } from "skia-canvas";
 import QRCode from "qrcode";
+import { renderExactJpeg, renderExactPng } from "./index.ts";
 const limit = 24 * 1024 * 1024;
 function checked(bytes: Uint8Array, signal: AbortSignal) {
   signal.throwIfAborted();
   if (!bytes.length || bytes.length > limit) throw new Error("qqbot-media-size");
-}
-function canvas(width: number, height: number) {
-  const result = new Canvas(width, height);
-  result.gpu = true;
-  const engine = result.engine;
-  if (engine.renderer !== "GPU" || !engine.device || /llvmpipe|lavapipe|swiftshader|software/iu.test(engine.device))
-    throw new Error("qqbot-media-gpu");
-  return result;
 }
 /** Preserve an already-small image; otherwise bound both the raster and uploaded payload. */
 export async function qqBotCompressImage(bytes: Uint8Array, maxBytes: number, signal: AbortSignal): Promise<Uint8Array> {
@@ -24,11 +17,11 @@ export async function qqBotCompressImage(bytes: Uint8Array, maxBytes: number, si
   let scale = Math.min(1, 4096 / Math.max(image.width, image.height));
   for (let attempt = 0; attempt < 6; attempt++, scale *= .7) {
     signal.throwIfAborted();
-    const output = canvas(Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale)));
-    const ctx = output.getContext("2d");
-    ctx.fillStyle = "white"; ctx.fillRect(0, 0, output.width, output.height);
-    ctx.drawImage(image, 0, 0, output.width, output.height);
-    const jpeg = await output.toBuffer("jpg", { quality: .8 });
+    const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale));
+    const { jpeg } = await renderExactJpeg(width, height, ctx => {
+      ctx.fillStyle = "white"; ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(image, 0, 0, width, height);
+    });
     signal.throwIfAborted();
     if (jpeg.length <= maxBytes) return jpeg;
   }
@@ -40,11 +33,11 @@ export async function qqBotUrlQr(url: string, signal: AbortSignal): Promise<Uint
   if (url.length > 2048 || !/^https?:\/\//iu.test(url) || !URL.canParse(url)) throw new Error("qqbot-qr-url");
   const { modules } = QRCode.create(url, { errorCorrectionLevel: "M" });
   const cell = 6, margin = 4, size = (modules.size + margin * 2) * cell;
-  const output = canvas(size, size), ctx = output.getContext("2d");
-  ctx.fillStyle = "white"; ctx.fillRect(0, 0, size, size); ctx.fillStyle = "black";
-  for (let y = 0; y < modules.size; y++) for (let x = 0; x < modules.size; x++)
-    if (modules.get(y, x)) ctx.fillRect((x + margin) * cell, (y + margin) * cell, cell, cell);
-  const png = await output.toBuffer("png");
+  const { png } = await renderExactPng(size, size, ctx => {
+    ctx.fillStyle = "white"; ctx.fillRect(0, 0, size, size); ctx.fillStyle = "black";
+    for (let y = 0; y < modules.size; y++) for (let x = 0; x < modules.size; x++)
+      if (modules.get(y, x)) ctx.fillRect((x + margin) * cell, (y + margin) * cell, cell, cell);
+  });
   signal.throwIfAborted();
   return png;
 }

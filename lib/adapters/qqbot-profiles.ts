@@ -84,7 +84,7 @@ export async function renderQqBotLoginQr(url:string,profileId:number,generatedAt
   const QRCode=await import("qrcode");
   const qrPng=await QRCode.default.toBuffer(url,{margin:1,scale:10,errorCorrectionLevel:"M"});
   const { renderPassportQrCard }=await import("@lotus-yunzai/skia/passport-qr");
-  return renderPassportQrCard({profileId,qrPng,generatedAt},{mode:"gpu"});
+  return renderPassportQrCard({profileId,qrPng,generatedAt},{mode:"auto"});
 }
 const privateConversation=(m:ProtocolIncomingMessage)=>m.conversation.kind==="private" && ["c2c","dm"].includes(m.conversation.transportKind??"");
 const gameLabels={gs:()=>text("qqbot-profile.game-gs"),sr:()=>text("qqbot-profile.game-sr"),zzz:()=>text("qqbot-profile.game-zzz"),planet:()=>text("qqbot-profile.game-planet")} as const;

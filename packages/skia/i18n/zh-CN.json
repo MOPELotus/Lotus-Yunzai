@@ -57,7 +57,7 @@
       "source": "packages/skia/genshin-world-boss-ranking-card.ts"
     },
     "index": {
-      "description": "Skia 画布底层渲染、GPU/CPU 引擎校验与 PNG/RGBA 导出",
+      "description": "Skia 画布底层渲染、GPU/CPU 引擎校验与 PNG/JPEG/RGBA 导出",
       "source": "packages/skia/index.ts"
     },
     "info-card": {
@@ -272,6 +272,8 @@
     "genshin-world-boss-ranking-card.text_486a874965": "击杀次数",
     "genshin-world-boss-ranking-card.text_c864250a93": "原神 BOSS 击杀排行",
     "genshin-world-boss-ranking-card.text_d2db835805": "暂无排行记录",
+    "index.render-jpeg-failed": "使用 {backend} 后端渲染 JPEG 失败。",
+    "index.render-jpeg-size-limit": "JPEG 画布尺寸超过上限（单边不超过 32768 像素，总像素不超过 256000000）。",
     "index.text_03494cc773": "[渲染] {message} 改用 Skia CPU 后端。",
     "index.text_121da2c6b1": "Skia {value1} 分带导出失败。",
     "index.text_2f7faeefc0": "Skia 未启用 CPU 后端。",
@@ -503,6 +505,9 @@
       "value3": "跨池前缀标识",
       "from": "起始记录序号",
       "to": "结束记录序号"
+    },
+    "index.render-jpeg-failed": {
+      "backend": "实际执行渲染的图形后端名称（如 gpu 或 cpu）"
     },
     "index.text_121da2c6b1": {
       "value1": "渲染后端类型（GPU/CPU）"

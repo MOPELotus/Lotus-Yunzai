@@ -210,6 +210,24 @@ export function renderExactPng(width: number, height: number, draw: Draw, mode: 
   return renderByMode(width, height, draw, mode);
 }
 
+export function renderExactJpeg(width: number, height: number, draw: Draw, mode: RenderMode = "auto") {
+  requirePositivePixels(width, height);
+  if (width > singleSurfaceDimension || height > singleSurfaceDimension || width > Math.floor(maxImagePixels / height)) {
+    throw new ImageSizeLimitError($t("index.render-jpeg-size-limit"));
+  }
+  return withBackend(mode, async (backend) => {
+    const { canvas, context } = createSurface(width, height, backend);
+    await draw(context);
+    let jpeg: Buffer;
+    try {
+      jpeg = await canvas.toBuffer("jpg", { quality: .8 });
+    } catch (error) {
+      throw new BackendError($t("index.render-jpeg-failed", { backend: backend.toUpperCase() }), { cause: error });
+    }
+    return { jpeg, engine: checkEngine(canvas, backend) };
+  });
+}
+
 /** renderScale 声明画布尺寸与绘制回调已应用的倍率，默认按 4× 请求处理。 */
 export async function renderPng(width: number, height: number, draw: Draw, mode: RenderMode = "auto",
   { allowHalfScale = false, renderScale = 4, footer = true, brandGame }: { readonly allowHalfScale?: boolean; readonly renderScale?: number; readonly footer?: boolean; readonly brandGame?: BrandGame } = {}): Promise<PngRender> {
