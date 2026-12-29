@@ -249,8 +249,8 @@ async function main() {
 
   const directory = await realpath(pluginArg);
   const pkg = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
-  if (pkg?.name !== "web-mount" || pkg.version !== "1.5.18" || pkg.type !== "module") {
-    throw new StartupError("仅支持显式指定的原版 web-mount 1.5.18 目录。");
+  if (pkg?.name !== "web-mount" || !["1.5.18", "1.5.21"].includes(pkg.version) || pkg.type !== "module") {
+    throw new StartupError("仅支持原版 web-mount 1.5.18 或 1.5.21 外部目录，当前目录版本或结构不匹配，已拒绝加载。");
   }
   const parentDir = dirname(socketFile);
   const expectedParent = await socketDirectory(parentDir);

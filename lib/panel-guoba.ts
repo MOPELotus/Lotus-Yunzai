@@ -138,6 +138,29 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function expandCollapseSchemas(schemas: readonly unknown[], ancestors: readonly unknown[] = []): unknown[] {
+  let remaining = 4096;
+  function expand(items: readonly unknown[], parents: readonly unknown[], depth: number): unknown[] {
+    const result: unknown[] = [];
+    for (const schema of items) {
+      if (--remaining < 0) throw new Error();
+      if (!record(schema) || schema.component !== "GCollapse") {
+        result.push(schema);
+        continue;
+      }
+      if ((schema.ifShow !== undefined && schema.ifShow !== true) || !record(schema.componentProps) ||
+          !Array.isArray(schema.componentProps.schemas)) continue;
+      if (depth >= 32 || parents.includes(schema)) throw new Error();
+      if (typeof schema.label === "string" && schema.label) {
+        result.push({ component: "Divider", label: schema.label });
+      }
+      result.push(...expand(schema.componentProps.schemas, [...parents, schema], depth + 1));
+    }
+    return result;
+  }
+  return expand(schemas, ancestors, 0);
+}
+
 function scalar(value: unknown): value is Scalar {
   return value === null || typeof value === "string" || typeof value === "boolean" ||
     (typeof value === "number" && Number.isFinite(value));
@@ -221,7 +244,8 @@ function normaliseField(schema: unknown, ancestors: readonly unknown[] = []): Gu
     if (ancestors.includes(schema) || !record(raw) || !Array.isArray(raw.schemas) ||
         (raw.multiple !== undefined && typeof raw.multiple !== "boolean")) return undefined;
     props.multiple = raw.multiple === true;
-    props.schemas = raw.schemas.map(item => normaliseField(item, [...ancestors, schema])).filter(item => item !== undefined);
+    props.schemas = expandCollapseSchemas(raw.schemas, [...ancestors, schema])
+      .map(item => normaliseField(item, [...ancestors, schema])).filter(item => item !== undefined);
     if (!props.schemas.some(item => item.field !== undefined)) return undefined;
     compile(props.schemas);
     if (record(raw.modalProps) && typeof raw.modalProps.title === "string") props.title = raw.modalProps.title;
@@ -634,8 +658,9 @@ export async function loadGuobaForm(pluginDirectory: string): Promise<GuobaForm 
     const { configInfo } = support;
     if (configInfo === undefined || configInfo === null) return;
     if (!record(configInfo)) throw new Error();
-    const { schemas: raw, getConfigData, setConfigData } = configInfo;
-    if (!Array.isArray(raw) || typeof getConfigData !== "function") throw new Error();
+    const { schemas: sourceSchemas, getConfigData, setConfigData } = configInfo;
+    if (!Array.isArray(sourceSchemas) || typeof getConfigData !== "function") throw new Error();
+    const raw = expandCollapseSchemas(sourceSchemas);
     const configSchemas = raw.map(item => normaliseField(item));
     const compiled = compile(configSchemas.filter(item => item !== undefined));
     const allowed = guobaActions(raw, providerVersions.get(file) === version ? configInfo.actions : undefined, field => {

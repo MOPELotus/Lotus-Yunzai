@@ -159,6 +159,152 @@ test("锅巴 Next 分组标题沿用原顺序且不加入可写字段", async ()
   }
 });
 
+test("GCollapse fields keep the same value paths and password preservation", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lotus-guoba-collapse-"));
+  try {
+    await writeFile(join(directory, "guoba.support.js"), `
+      let config = { settings: { note: "before", enabled: true, password: "fixture-private-password" }, outside: "sibling" };
+      export const supportGuoba = () => ({ configInfo: {
+        schemas: [{ component: "GCollapse", label: "Outer", field: "not-a-value", componentProps: { schemas: [
+          { component: "Input", field: "settings.note", label: "Note" },
+          { component: "GCollapse", label: "Inner", componentProps: { schemas: [
+            { component: "InputPassword", field: "settings.password", label: "Password" },
+            { component: "Switch", field: "settings.enabled", label: "Enabled" }
+          ] } },
+          { component: "GCollapse", ifShow: false, componentProps: { schemas: [
+            { component: "Input", field: "hidden", label: "Hidden" }
+          ] } }
+        ] } }, { component: "Input", field: "outside", label: "Outside" }],
+        getConfigData() { return config; },
+        setConfigData(data, { Result }) { config = data; return Result.ok(); }
+      } });
+    `);
+    const form = await loadGuobaForm(directory);
+    if (!form) throw new Error("Missing collapse form");
+    expect(form.schemas.map(({ component, field, label }) => ({ component, field, label }))).toEqual([
+      { component: "Divider", field: undefined, label: "Outer" },
+      { component: "Input", field: "settings.note", label: "Note" },
+      { component: "Divider", field: undefined, label: "Inner" },
+      { component: "InputPassword", field: "settings.password", label: "Password" },
+      { component: "Switch", field: "settings.enabled", label: "Enabled" },
+      { component: "Input", field: "outside", label: "Outside" },
+    ]);
+    expect(await form.read()).toEqual({
+      values: { "settings.note": "before", "settings.enabled": true, outside: "sibling" },
+      configuredPasswords: ["settings.password"],
+    });
+    expect(JSON.stringify([form.schemas, await form.read()])).not.toContain("fixture-private");
+    for (const data of [{ "not-a-value": "forged" }, { hidden: "forged" }, { "settings.enabled": {} }]) {
+      expect(await form.save(data)).toMatchObject({ status: 400 });
+    }
+    expect(await form.save({ settings: { note: "after", enabled: false, password: "" } })).toMatchObject({ status: 200 });
+    expect(await form.read()).toEqual({
+      values: { "settings.note": "after", "settings.enabled": false, outside: "sibling" },
+      configuredPasswords: ["settings.password"],
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("GCollapse inside subforms and action groups preserves validation and authorization", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lotus-guoba-collapse-actions-"));
+  try {
+    await writeFile(join(directory, "guoba.support.js"), `
+      let config = { count: 2, key: "fixture-private-key", bots: [{ id: "42", token: "fixture-private-token" }] };
+      export const supportGuoba = () => ({ configInfo: {
+        schemas: [{ component: "GCollapse", label: "Actions", componentProps: { schemas: [
+          { component: "InputNumber", field: "count", label: "Count", componentProps: { min: 0, max: 3 } },
+          { component: "InputPassword", field: "key", label: "Key" },
+          { component: "GButtons", label: "Operations", componentProps: { buttons: [
+            { label: "Inspect", action: "inspect", args: ["#{count}"] },
+            { label: "Private", action: "inspect", args: ["#{key}"] }
+          ] } },
+          { component: "GSubForm", field: "bots", label: "Accounts", componentProps: { multiple: true, schemas: [
+            { component: "GCollapse", label: "Account", componentProps: { schemas: [
+              { component: "Input", field: "id", label: "ID", required: true },
+              { component: "InputPassword", field: "token", label: "Token" },
+              { component: "Input", field: "disallowed.path", label: "Not a row field" }
+            ] } }
+          ] } }
+        ] } }],
+        getConfigData() { return config; },
+        setConfigData(data, { Result }) { config = data; return Result.ok(); },
+        actions: { async inspect(args, { Result }) {
+          await Bun.write(new URL("action.json", import.meta.url), JSON.stringify(args));
+          return Result.ok();
+        } }
+      } });
+    `);
+    const form = await loadGuobaForm(directory);
+    if (!form) throw new Error("Missing collapse action form");
+    const first = await form.read();
+    const buttons = form.schemas.find(schema => schema.component === "GButtons")?.componentProps?.buttons;
+    expect(buttons).toHaveLength(1);
+    const button = buttons![0]!;
+    expect(button.fields).toEqual(["count"]);
+    const request = { button: button.id, revision: first.actionRevision, fields: { count: 3 } };
+    const signal = new AbortController().signal;
+    expect(await form.action(request, () => false, () => true, signal)).toMatchObject({ status: 401 });
+    expect(await form.action(request, () => true, () => false, signal)).toMatchObject({ status: 409 });
+    const aborted = new AbortController(); aborted.abort();
+    expect(await form.action(request, () => true, () => true, aborted.signal)).toMatchObject({ status: 401 });
+    for (const fields of [{ key: "forged" }, { count: 4 }, { count: "invalid" }]) {
+      expect(await form.action({ ...request, fields }, () => true, () => true, signal)).toMatchObject({ status: 400 });
+    }
+    expect(await Bun.file(join(directory, "action.json")).exists()).toBe(false);
+    expect(await form.action(request, () => true, () => true, signal)).toMatchObject({ status: 200 });
+    expect(await Bun.file(join(directory, "action.json")).json()).toEqual(["3"]);
+
+    const snapshot = first.subforms?.bots;
+    expect(snapshot?.rows).toEqual([{ values: { id: "42" }, configuredPasswords: ["token"] }]);
+    expect(JSON.stringify([form.schemas, first])).not.toContain("fixture-private");
+    if (!snapshot) throw new Error("Missing wrapped row snapshot");
+    const change = (values: unknown) => ({ bots: { revision: snapshot.revision, rows: [{ index: 0, values }] } });
+    expect(await form.save(change({ "disallowed.path": "forged" }))).toMatchObject({ status: 400 });
+    expect(await form.save(change({ id: "43", token: "" }))).toMatchObject({ status: 200 });
+    expect((await form.read()).subforms?.bots?.rows).toEqual([{ values: { id: "43" }, configuredPasswords: ["token"] }]);
+    expect(await form.save({ count: 1 })).toMatchObject({ status: 200 });
+    expect(await form.action(request, () => true, () => true, signal)).toMatchObject({ status: 409 });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("GCollapse rejects cycles, excessive nesting and conflicting paths without invoking props", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lotus-guoba-collapse-invalid-"));
+  try {
+    const invalidSchemas = [
+      `(() => { const group = { component: "GCollapse", componentProps: { schemas: [] } }; group.componentProps.schemas.push(group); return [group]; })()`,
+      `(() => { let child = { component: "Input", field: "note", label: "Note" }; for (let i = 0; i < 34; i++) child = { component: "GCollapse", componentProps: { schemas: [child] } }; return [child]; })()`,
+      `[{ component: "GCollapse", componentProps: { schemas: [null] } }]`,
+      `[{ component: "Input", field: "note", label: "Note" }, { component: "GCollapse", componentProps: { schemas: [{ component: "Input", field: "note", label: "Duplicate" }] } }]`,
+      `[{ component: "Input", field: "settings", label: "Settings" }, { component: "GCollapse", componentProps: { schemas: [{ component: "Input", field: "settings.note", label: "Note" }] } }]`,
+    ];
+    for (const [index, schemas] of invalidSchemas.entries()) {
+      const provider = join(directory, String(index));
+      await mkdir(provider);
+      await writeFile(join(provider, "guoba.support.js"), `export const supportGuoba = () => ({ configInfo: {
+        schemas: ${schemas}, getConfigData() { return { note: "before" }; }
+      } });`);
+      await expect(loadGuobaForm(provider)).rejects.toThrow("无法加载插件表单。");
+    }
+    const provider = join(directory, "unsupported");
+    await mkdir(provider);
+    await writeFile(join(provider, "guoba.support.js"), `export const supportGuoba = () => ({ configInfo: {
+      schemas: [
+        { component: "GCollapse", componentProps() { throw new Error("must not execute"); } },
+        { component: "GCollapse", componentProps: { schemas: "invalid" } },
+        { component: "Input", field: "note", label: "Note" }
+      ], getConfigData() { return { note: "before" }; }
+    } });`);
+    const form = await loadGuobaForm(provider);
+    expect(await form?.read()).toEqual({ values: { note: "before" }, configuredPasswords: [] });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("锅巴适配拒绝目录外文件并屏蔽导入和读取异常", async () => {
   const directory = await mkdtemp(join(tmpdir(), "lotus-guoba-boundary-"));
   try {

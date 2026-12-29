@@ -98,3 +98,7 @@ Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数
 参考 [kissnavel/genshin](https://github.com/kissnavel/genshin/commit/21a9479421712500f07c5d4b2a05c395cb4df674)（SHA `21a9479421712500f07c5d4b2a05c395cb4df674`，仓库未见 `LICENSE` 文件且 `package.json` 无 `license` 字段，许可未明确）的公开可用兑换码查询行为，经独立实现完成命令前缀解析修复及地区与游戏别名分流，未复制其代码；国际服数据读取自已采用的 HoYoLAB 匿名读取器；兑换提交、手动批量及自动兑换账本逻辑保持不变。
 
 参考 https://github.com/kissnavel/genshin（固定 767c64f3eb9cef345e154b91fa827c9a24cd9a38，既有 SOURCES 许可状态未明确，未见 LICENSE 或 package license），仅作公开行为与 HTTP 契约参考，采用独立 Bun/TS 实现且不复制源码。参考其将积分作为展示信息的做法，仅对前置积分查询 GET 的明确网络错误、404/408/410/5xx（无非零业务 retcode）或通过身份验证后的积分 shape 缺失标记专门可降级类型，仍按现有板块 POST 业务回执与每日共享账本执行防重并做末尾 best-effort 积分读取；账号过期、身份冲突、401/403、风控及 429 限流按既有规则终止，未采用其未消费经验/米币模式开关与源码。
+
+沿用既有 Guoba 来源与许可范围（https://github.com/guoba-yunzai/guoba-plugin，固定 39e610431316327af1e290641008fa888dd5ac28），本次仅针对 GCollapse 的 componentProps.schemas 作为同一 model 分组容器的行为作兼容参考。独立原生表单兼容层展开该容器后仍走已有字段归一化、验证与 actions，保留顺序与同层字段绑定并对畸形/循环/深度作有界处理，修复折叠内字段丢失及仅含折叠容器时详情 404；未引入整个上游 UI，批量安装已有同等能力不重复新增。
+
+参考 https://github.com/wangdefa1001/web-mount（固定 f0fd37db2297a4aede542345558b146c13288a5c，版本 1.5.21，MIT 许可，无 runtime dependencies）。主仓 Node bridge 显式外部目录仅支持原版 1.5.18 与已验证 1.5.21 两个固定 release，保留原 5 项 RPC 隔离/权限及 /__web-mount__ 管理路径隐藏；正常 HTTP/WS/SSE 业务由原版 proxy 处理并采用其逐跳头与连接清理修复，不复制 proxy 源码，也不支持自动下载、安装或未来版本通配。

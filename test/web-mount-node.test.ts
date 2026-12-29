@@ -14,7 +14,7 @@ const supported = process.platform !== "win32" && binary !== null && Bun.spawnSy
   stdout: "ignore", stderr: "ignore",
 }).exitCode === 0;
 
-async function fixture(body: (plugin: string, root: string, socket: string) => Promise<void>) {
+async function fixture(body: (plugin: string, root: string, socket: string) => Promise<void>, version = "1.5.18") {
   const root = await mkdtemp(join(tmpdir(), "wm-node-"));
   const plugin = join(root, "plugin");
   const privateDir = join(root, "private");
@@ -22,7 +22,7 @@ async function fixture(body: (plugin: string, root: string, socket: string) => P
     await mkdir(join(plugin, "guoba"), { recursive: true });
     await mkdir(join(plugin, "lib"));
     await mkdir(privateDir, { mode: 0o700 });
-    await writeFile(join(plugin, "package.json"), JSON.stringify({ name: "web-mount", version: "1.5.18", type: "module" }));
+    await writeFile(join(plugin, "package.json"), JSON.stringify({ name: "web-mount", version, type: "module" }));
     await writeFile(join(plugin, "lib", "status.js"), `
       export const state = { timer: setInterval(() => {}, 30000) };
       export let port = 1000;
@@ -92,7 +92,7 @@ async function readPort(stdout: ReadableStream<Uint8Array>) {
   }
 }
 
-test.skipIf(!supported)("原插件基类替换、Unix RPC、业务监听与关机隔离", () => fixture(async (plugin, root, socket) => {
+test.skipIf(!supported).each(["1.5.18", "1.5.21"])("original %s bridge preserves Unix RPC, business listeners and shutdown", version => fixture(async (plugin, root, socket) => {
   const child = start(root, plugin, socket);
   const errors = new Response(child.stderr).text();
   const timer = setTimeout(() => child.kill("SIGKILL"), 6_000);
@@ -146,7 +146,14 @@ test.skipIf(!supported)("原插件基类替换、Unix RPC、业务监听与关�
     if (child.exitCode === null) child.kill("SIGKILL");
     await child.exited;
   }
-}), 8_000);
+}, version), 8_000);
+
+test.skipIf(!supported).each(["1.5.19", "1.5.20", "1.5.22", "1.5.21-beta", "2.0.0"])("unreviewed web-mount version %s cannot initialize", version => fixture(async (plugin, root, socket) => {
+  const child = start(root, plugin, socket);
+  expect(await child.exited).toBe(1);
+  expect(await new Response(child.stderr).text()).toContain("web-mount");
+  await expect(lstat(socket)).rejects.toMatchObject({ code: "ENOENT" });
+}, version));
 
 test.skipIf(!supported)("拒绝可共享或链接的 socket 父目录以及已存在的文件", () => fixture(async (plugin, root, socket) => {
   const linked = join(root, "linked");
