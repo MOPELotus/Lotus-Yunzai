@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { ProfileAccountContext } from "../packages/account/index.ts";
 import {
-  readBbsMissionState, submitBbsCheckin, type BbsCheckinForum,
+  BbsMissionUnavailableError, readBbsMissionState, submitBbsCheckin, type BbsCheckinForum,
 } from "../packages/hoyo-client/bbs-checkin.ts";
 
 const fixture: ProfileAccountContext = {
@@ -159,4 +159,32 @@ test("中途档案变化屏蔽任何结果，取消、失败、畸形或超大�
   await expect(submitBbsCheckin(fixture, async () => { calls++; return new Response("x".repeat(131_073)); }, "6"))
     .rejects.toMatchObject({ code: "response", message: "社区签到提交结果未确认。" });
   expect(calls).toBe(3);
+});
+
+test("optional points projection failures remain distinct from identity and authentication errors", async () => {
+  for (const data of [{}, { states: "invalid", total_points: 12 }, { states: [], total_points: -1 }]) {
+    await expect(readBbsMissionState(fixture, async () => Response.json({ retcode: 0, data })))
+      .rejects.toBeInstanceOf(BbsMissionUnavailableError);
+  }
+  for (const data of [{ uid: "99999", total_points: 12 }, { mid: "other-mid", states: [] }]) {
+    const read = readBbsMissionState(fixture, async () => Response.json({ retcode: 0, data }), { allowPointsOnly: true });
+    await expect(read).rejects.toMatchObject({ code: "response" });
+    await expect(read).rejects.not.toBeInstanceOf(BbsMissionUnavailableError);
+  }
+  for (const status of [404, 408, 410, 503]) {
+    await expect(readBbsMissionState(fixture, async () => new Response(null, { status })))
+      .rejects.toBeInstanceOf(BbsMissionUnavailableError);
+  }
+  for (const [status, retcode] of [[401, -100], [403, undefined], [429, undefined], [503, -100], [503, 1034], [503, -900]] as const) {
+    await expect(readBbsMissionState(fixture, async () => Response.json({ retcode }, { status })))
+      .rejects.not.toBeInstanceOf(BbsMissionUnavailableError);
+  }
+  for (const data of [{ uid: "99999" }, { is_risk: true }, { risk_code: 375 }]) {
+    await expect(readBbsMissionState(fixture, async () => Response.json({ data }, { status: 503 })))
+      .rejects.not.toBeInstanceOf(BbsMissionUnavailableError);
+  }
+  for (const retcode of [null, "invalid", true]) {
+    await expect(readBbsMissionState(fixture, async () => Response.json({ retcode }, { status: 503 })))
+      .rejects.not.toBeInstanceOf(BbsMissionUnavailableError);
+  }
 });

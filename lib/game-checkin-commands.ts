@@ -6,7 +6,7 @@ import { CaptchaBusinessRejectedError, getDefaultCaptchaSolver, withoutReadRetri
 import { createHash } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import { createProfileStore, MAX_PROFILE_ID, ProfileError, profileCookieAccountId, type ProfileAccountContext } from "@lotus-yunzai/account";
-import { CloudAuthError, BbsCheckinRequestError, CloudGenshinWalletError, CloudZzzWalletError, createProfileHoyoClient, GameCheckinChallengeError, GameRecordRequestError,
+import { CloudAuthError, BbsCheckinRequestError, BbsMissionUnavailableError, CloudGenshinWalletError, CloudZzzWalletError, createProfileHoyoClient, GameCheckinChallengeError, GameRecordRequestError,
   HoyoRequestError, type BbsCheckinForum, type BbsMissionState, type CnGameCheckinSource } from "@lotus-yunzai/hoyo-client";
 import { renderCheckinReceiptCard, type CheckinReceiptCardModel } from "@lotus-yunzai/skia/checkin-receipt";
 import type { CheckinAuditEntry, createCheckinAudit } from "./checkin-audit.ts";
@@ -553,6 +553,7 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
           }
         }
         let state: BbsMissionState | undefined;
+        let missionRead = false;
         let accepted = false;
         let recoverCommunityCookie = gameRows.length === 0;
         for (const row of selected) {
@@ -580,12 +581,13 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
             if (previous !== "rejected") break;
             continue;
           }
-          if (!state) {
+          if (!missionRead) {
+            missionRead = true;
             try {
               const readState = async () => {
                 await verifyCurrent();
                 return client.fetchBbsMissionState(account, {
-                  signal, ...captchaOptions, recoverCookie: recoverCommunityCookie,
+                  signal, ...captchaOptions, allowPointsOnly: true, recoverCookie: recoverCommunityCookie,
                   onCredentialRefresh(current) {
                     recoverCommunityCookie = false;
                     account = current;
@@ -599,16 +601,18 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
               await verifyCurrent();
             } catch (error) {
               await verifyCurrent();
-              if (journal && bbsReadMayRetry(error)) {
-                deferRemaining();
-              } else {
-                for (const waiting of selected.filter(item => item.communityPending)) {
-                  waiting.community = $t("lib.game-checkin-commands.text_28384d7afd");
-                  count("failed");
+              if (!(error instanceof BbsMissionUnavailableError)) {
+                if (journal && bbsReadMayRetry(error)) {
+                  deferRemaining();
+                } else {
+                  for (const waiting of selected.filter(item => item.communityPending)) {
+                    waiting.community = $t("lib.game-checkin-commands.text_28384d7afd");
+                    count("failed");
+                  }
                 }
+                notes.push(bbsIssue(error));
+                return;
               }
-              notes.push(bbsIssue(error));
-              return;
             }
           }
           await journal?.start(row.forum, communityAccountKey);
@@ -651,7 +655,7 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
         if (accepted) {
           try {
             receivedBefore = state?.receivedPoints;
-            state = await client.fetchBbsMissionState(account, { signal, ...captchaOptions, recoverCookie: false });
+            state = await client.fetchBbsMissionState(account, { signal, ...captchaOptions, allowPointsOnly: true, recoverCookie: false });
           } catch {
             await verifyCurrent();
             return;

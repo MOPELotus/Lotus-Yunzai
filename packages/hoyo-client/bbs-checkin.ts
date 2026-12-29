@@ -57,6 +57,13 @@ export class BbsCheckinRequestError extends HoyoRequestError {
   }
 }
 
+export class BbsMissionUnavailableError extends HoyoRequestError {
+  constructor(cause: HoyoRequestError) {
+    super(cause.code, cause.message, cause.status, cause.retcode, { cause });
+    this.name = "BbsMissionUnavailableError";
+  }
+}
+
 const bbsOrigin = "https://bbs-api.miyoushe.com";
 const webOrigin = "https://webstatic.mihoyo.com";
 const appVersion = "2.121.0";
@@ -250,9 +257,11 @@ async function request(source: ProfileAccountContext, transport: HoyoTransport, 
       method: writing ? "POST" : "GET", headers, body,
       credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal: deadline,
     });
-  } catch {
+  } catch (cause) {
     await guard();
-    throw new HoyoRequestError("transport", writing ? $t("bbs-checkin.text_a361440f2b") : $t("bbs-checkin.text_976c972591"));
+    if (cause instanceof HoyoRequestError) throw cause;
+    const error = new HoyoRequestError("transport", writing ? $t("bbs-checkin.text_a361440f2b") : $t("bbs-checkin.text_976c972591"));
+    throw writing ? error : new BbsMissionUnavailableError(error);
   }
 
   const status = response.status;
@@ -271,11 +280,11 @@ async function request(source: ProfileAccountContext, transport: HoyoTransport, 
   const messages = [payload?.message, payload?.msg].filter((value): value is string => typeof value === "string");
   const risk = data?.is_risk === true || (integer(data?.is_risk) ?? 0) > 0 ||
     integer(data?.risk_code) === 375 || (writing && integer(data?.success) === 1);
-  if (data && (retcode === 0 || retcode === 1034 || retcode === 10035)) {
+  if (data) {
     verifyResponseIdentity(data, login, writing);
     if (writing && data.gids != null && data.gids !== forum && data.gids !== Number(forum)) invalidResponse(true);
   }
-  if ((retcode !== undefined && riskCodes.includes(retcode)) || (retcode === 0 && risk) ||
+  if ((retcode !== undefined && riskCodes.includes(retcode)) || ((retcode === 0 || retcode === undefined) && risk) ||
       messages.some(message => /验证码|captcha|geetest|风控/iu.test(message))) {
     throw new BbsCheckinRequestError("risk", status, retcode);
   }
@@ -286,14 +295,13 @@ async function request(source: ProfileAccountContext, transport: HoyoTransport, 
     throw new BbsCheckinRequestError(writing ? "login-expired" : "cookie-expired", status, retcode);
   }
   if (!response.ok) {
-    throw new HoyoRequestError("http", writing ? $t("bbs-checkin.text_a361440f2b") : $t("bbs-checkin.text_14e683c3f2"), status, retcode);
+    const error = new HoyoRequestError("http", writing ? $t("bbs-checkin.text_a361440f2b") : $t("bbs-checkin.text_14e683c3f2"), status, retcode);
+    if (!writing && (payload?.retcode === undefined || retcode === 0) &&
+        ([404, 408, 410].includes(status) || status >= 500)) throw new BbsMissionUnavailableError(error);
+    throw error;
   }
   if (retcode === undefined) invalidResponse(writing);
   if ((retcode === 0 || retcode === 1008) && payload?.data != null && !data) invalidResponse(writing);
-  if (data) {
-    verifyResponseIdentity(data, login, writing);
-    if (writing && data.gids != null && data.gids !== forum && data.gids !== Number(forum)) invalidResponse(true);
-  }
   if (writing && retcode === 1008) return { already: true };
   if (retcode !== 0) throw new HoyoRequestError("api", $t("bbs-checkin.text_c8412f7c1d"), status, retcode);
   return { data };
@@ -305,7 +313,13 @@ export async function readBbsMissionState(source: ProfileAccountContext, transpo
     signal: options.signal, verify: async () => { await options.verifyBinding?.(); await verifyProfile?.(); }, context: { qq: source.qq, profileId: source.profileId, game: "bbs" },
     notify: options.notifyCaptcha, allowManual: options.allowManualCaptcha, verificationCookie: () => credentials(source, true).cookie,
   });
-  return missionState(data ?? invalidResponse(false), options.allowPointsOnly === true);
+  const verifiedData = data ?? invalidResponse(false);
+  try {
+    return missionState(verifiedData, options.allowPointsOnly === true);
+  } catch (cause) {
+    if (!(cause instanceof HoyoRequestError) || cause.code !== "response") throw cause;
+    throw new BbsMissionUnavailableError(cause);
+  }
 }
 
 export async function submitBbsCheckin(source: ProfileAccountContext, transport: HoyoTransport, forum: BbsCheckinForum,

@@ -80,7 +80,7 @@ test.each(["zh-CN", "en-x-checkin"])("实际定时运行可同档持久保存待
           }
           if (url.pathname.endsWith("/getUserMissionsState")) {
             trace.push("community:read");
-            return round === 1 ? new Response(null, { status: 503 }) : ok({ states: [] });
+            return round === 1 ? new Response(null, { status: 429 }) : ok({ states: [] });
           }
           if (url.pathname.endsWith("/signIn")) {
             expect(JSON.parse(String(init.body))).toEqual({ gids: "6" });
@@ -121,7 +121,7 @@ test.each(["zh-CN", "en-x-checkin"])("实际定时运行可同档持久保存待
     expect(trace.splice(0)).toEqual([
       "roles:hk4e_cn", "wait:5000", "roles:hk4e_cn", "gs:read", "gs:submit", "gs:read",
       "roles:hkrpg_cn", "wait:5000", "roles:hkrpg_cn", "wait:15000", "roles:hkrpg_cn", "roles:nap_cn",
-      "community:read", "wait:5000", "community:read", "wait:15000", "community:read",
+      "community:read",
     ]);
     at += 600_000;
     round = 2;

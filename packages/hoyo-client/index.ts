@@ -77,7 +77,7 @@ export { CloudZzzWalletError, normalizeCloudZzzComboToken, readCloudZzzWallet } 
 export { HoyoRequestError };
 export { CaptchaBusinessRejectedError, CaptchaResourceBusyError, isCaptchaResourceBusy } from "./errors.ts";
 export { verifyHoYoLabCookie, type HoYoLabPassportRealm } from "./hoyolab-cookie.ts";
-export { BbsCheckinRequestError, bbsCheckinForums, type BbsCheckinForum, type BbsMissionState } from "./bbs-checkin.ts";
+export { BbsCheckinRequestError, BbsMissionUnavailableError, bbsCheckinForums, type BbsCheckinForum, type BbsMissionState } from "./bbs-checkin.ts";
 export { readBbsForumPosts, type BbsForumPost } from "./bbs-forum-posts.ts";
 export { normalizeGenshinMonthly, type GenshinMonthlySnapshot } from "./genshin-monthly.ts";
 export { GameRecordRequestError, genshinCnRecordRegion, readGameRecordPayload } from "./game-record.ts";
