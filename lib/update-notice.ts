@@ -75,6 +75,7 @@ export function createUpdateNotices(options: {
   const tasks = new LegacyTasks(options.accepting, legacyHostCronTimeZone);
   const owner = new HandlerScope();
   const sent = new Set<string>();
+  const seen = new Set<string>();
   let settings: UpdateNoticeSettings | undefined;
   let active: { controller: AbortController; done: Promise<void> } | undefined;
 
@@ -85,7 +86,7 @@ export function createUpdateNotices(options: {
     const done = Promise.resolve().then(async () => {
       if (signal.aborted || !options.accepting()) return;
       const result = await options.read(signal);
-      if (!result?.candidate || !result.behind || signal.aborted || !options.accepting() || sent.has(result.candidate)) return;
+      if (!result?.candidate || !result.behind || signal.aborted || !options.accepting() || sent.has(result.candidate) || seen.has(result.candidate)) return;
       const message = [describeUpdateAvailability(result), ...(result.changes ?? [])].join("\n");
       const status = await options.send(message, signal);
       if (status === "rejected") return;
@@ -117,6 +118,11 @@ export function createUpdateNotices(options: {
   return {
     apply,
     interrupt,
+    markSeen(result: UpdateAvailability) {
+      if (options.signal.aborted || !result.behind || !result.candidate || !/^[a-f\d]{40}$/u.test(result.candidate)) return;
+      seen.add(result.candidate);
+      if (seen.size > 64) seen.delete(seen.values().next().value!);
+    },
     initialize(next: UpdateNoticeSettings) {
       if (!settings) apply(next);
     },

@@ -28,7 +28,8 @@ export function describeUpdateAvailability(result: UpdateAvailability): string {
   ].join("\n");
 }
 
-export function createUpdateCheckCommand(read: (signal: AbortSignal) => Promise<UpdateAvailability | undefined>) {
+export function createUpdateCheckCommand(read: (signal: AbortSignal) => Promise<UpdateAvailability | undefined>,
+  onSeen?: (result: UpdateAvailability) => void) {
   return async (event: MessageEvent, signal: AbortSignal): Promise<void> => {
     if (!isUpdateCheckCommand(event.msg) || event.isDelegated || signal.aborted) return;
     if (!canManagePackages(event)) {
@@ -43,6 +44,9 @@ export function createUpdateCheckCommand(read: (signal: AbortSignal) => Promise<
     } catch {
       // Git errors can contain credentials. The command only reports validated status fields.
     }
-    if (!signal.aborted) await event.reply(result ? describeUpdateAvailability(result) : $t("lib.update-check-command.text_587097c491"));
+    if (!signal.aborted) {
+      const delivered = await event.reply(result ? describeUpdateAvailability(result) : $t("lib.update-check-command.text_587097c491"));
+      if (delivered === true && result && !signal.aborted) onSeen?.(result);
+    }
   };
 }

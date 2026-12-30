@@ -796,7 +796,8 @@ if (import.meta.main) {
   });
   const updateLogCommand = createUpdateLogCommand((requested) =>
     plugins ? readUpdateHistory(root, plugins.directories, requested) : Promise.resolve(undefined));
-  const updateCheckCommand = createUpdateCheckCommand(signal => readUpdateAvailability(fileURLToPath(root), signal));
+  const updateCheckCommand = createUpdateCheckCommand(signal => readUpdateAvailability(fileURLToPath(root), signal),
+    result => updateNotices.markSeen(result));
   const checkForUpdate = (event: MessageEvent) => {
     const connection = event[delegationSession]?.signal;
     return updateCheckCommand(event, connection ? nativeOperationSignal(connection) : nativeOperationSignal());
