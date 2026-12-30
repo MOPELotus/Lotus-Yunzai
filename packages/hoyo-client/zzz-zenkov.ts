@@ -88,6 +88,7 @@ function count(value: unknown, field: string, maximum = 999_999_999) {
 function money(value: unknown) {
   if (value == null || value === "") return;
   if (typeof value === "string" && /^\d{1,30}$/u.test(value)) return value.replace(/^0+(?=\d)/u, "");
+  if (typeof value === "string" && /^\d{1,30}(?:\.\d{1,2})?[KM]$/u.exec(value)?.[0] === value) return value;
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return String(value);
   invalid($t("zzz-zenkov.text_19e38bf0d1"));
 }
@@ -224,8 +225,12 @@ export function normalizeZzzZenkov(input: unknown, identity: Identity, kind: Zzz
 }
 
 export async function readZzzZenkov(source: ProfileRequestContext, transport: HoyoTransport,
-  { kind, page, signal }: { readonly kind: ZzzZenkovMode; readonly page?: number; readonly signal?: AbortSignal }, verifyProfile?: () => Promise<void>) {
+  { kind, page, signal, mapId, difficulty }: { readonly kind: ZzzZenkovMode; readonly page?: number; readonly signal?: AbortSignal;
+    readonly mapId?: number; readonly difficulty?: 1 | 2 }, verifyProfile?: () => Promise<void>) {
+  if (kind !== "detail" && (mapId !== undefined || difficulty !== undefined)) {
+    throw new HoyoRequestError("invalid-input", $t("zzz-zenkov.text_5cffe43b16"));
+  }
   const { data, region } = await readCnGameRecord(source, transport,
-    { kind: kind === "summary" ? "zzz-zenkov" : "zzz-zenkov-detail", signal }, verifyProfile);
+    kind === "summary" ? { kind: "zzz-zenkov", signal } : { kind: "zzz-zenkov-detail", signal, mapId, difficulty }, verifyProfile);
   return normalizeZzzZenkov(data, { uid: source.role.uid, region }, kind, page);
 }

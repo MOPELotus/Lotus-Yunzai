@@ -104,3 +104,5 @@ Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数
 沿用既有 Guoba 来源与许可范围（https://github.com/guoba-yunzai/guoba-plugin，固定 39e610431316327af1e290641008fa888dd5ac28），本次仅针对 GCollapse 的 componentProps.schemas 作为同一 model 分组容器的行为作兼容参考。独立原生表单兼容层展开该容器后仍走已有字段归一化、验证与 actions，保留顺序与同层字段绑定并对畸形/循环/深度作有界处理，修复折叠内字段丢失及仅含折叠容器时详情 404；未引入整个上游 UI，批量安装已有同等能力不重复新增。
 
 参考 https://github.com/wangdefa1001/web-mount（固定 f0fd37db2297a4aede542345558b146c13288a5c，版本 1.5.21，MIT 许可，无 runtime dependencies）。主仓 Node bridge 显式外部目录仅支持原版 1.5.18 与已验证 1.5.21 两个固定 release，保留原 5 项 RPC 隔离/权限及 /__web-mount__ 管理路径隐藏；正常 HTTP/WS/SSE 业务由原版 proxy 处理并采用其逐跳头与连接清理修复，不复制 proxy 源码，也不支持自动下载、安装或未来版本通配。
+
+- SIMNet (https://github.com/PaiGramTeam/SIMNet/commit/351fad5259c38df5b63a56c0b0c4fde555205b5e, MIT)：仅参考官方公开字段与协议事实（紧凑金额字符串、zenkov_detail 的 map_ids[] 与 difficulty 过滤参数），独立 Bun/TS 实现，未复制源码或素材。

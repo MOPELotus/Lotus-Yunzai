@@ -12,6 +12,24 @@ const source = {
 } as ProfileRequestContext;
 const icon = "https://act-webstatic.mihoyo.com/fixture/loot.png";
 
+test("zenkov preserves compact server amount strings across summary and run fields", () => {
+  expect(normalizeZzzZenkov({ collect_total_value: "268.4M",
+    map_list: [{ max_price: "7.12M" }],
+    collection_data: { goods_data: { list: [{ price: "236K" }] } },
+  }, identity, "summary")).toMatchObject({ carryValue: "268.4M", maps: [{ price: "7.12M" }],
+    goods: { items: [{ price: "236K" }] } });
+  expect(normalizeZzzZenkov({ record_list: [
+    { material_total_value: "8.9M", item_list: [{ price: "236K" }] },
+    { material_total_value: "001024", item_list: [{ price: "0" }] },
+  ] }, identity, "detail")).toMatchObject({ records: [
+    { value: "8.9M", loot: [{ price: "236K" }] }, { value: "1024", loot: [{ price: "0" }] },
+  ] });
+  for (const value of ["1e6", "-7.12M", "7.12 M", "7.12m", "7.12B", "7.123M", "7.12M\n", "Infinity", {}, []]) {
+    expect(() => normalizeZzzZenkov({ collect_total_value: value }, identity, "summary")).toThrow(HoyoRequestError);
+    expect(() => normalizeZzzZenkov({ record_list: [{ item_list: [{ price: value }] }] }, identity, "detail")).toThrow(HoyoRequestError);
+  }
+});
+
 test("迷宫概况保留赛季、排行单位、货币精度、地图锁态及收藏原顺序", () => {
   const data = { season_unlock: false, season_data: { cur_season_id: "3", season_level: 0, refresh_time: 0,
     season_quest: { cur_quest: 0, max_quest: 4 } },
@@ -80,6 +98,29 @@ test("两条原迷宫 GET 各签 lang、uid、region，使用同档设备且不�
   }
   expect(paths).toEqual(["/event/game_record_zzz/api/zzz/zenkov_abstract_info", "/event/game_record_zzz/api/zzz/zenkov_detail"]);
   expect(guarded).toBe(4);
+});
+
+test("zenkov detail filters reach the server without changing unfiltered or summary requests", async () => {
+  for (const filters of [{}, { mapId: 102 }, { difficulty: 1 as const }, { mapId: 103, difficulty: 2 as const }]) {
+    const snapshot = await readZzzZenkov(source, async (url, init) => {
+      expect(url.pathname).toBe("/event/game_record_zzz/api/zzz/zenkov_detail");
+      expect(Object.fromEntries(url.searchParams)).toEqual({ lang: "zh-cn", uid: identity.uid, region: identity.region,
+        ...("mapId" in filters ? { "map_ids[]": String(filters.mapId) } : {}),
+        ...("difficulty" in filters ? { difficulty: String(filters.difficulty) } : {}) });
+      expect(init.method).toBe("GET");
+      expect(init.body).toBeUndefined();
+      return Response.json({ retcode: 0, data: { record_list: [{ material_total_value: "8.9M" }] } });
+    }, { kind: "detail", ...filters });
+    expect(snapshot).toMatchObject({ kind: "detail", records: [{ value: "8.9M" }] });
+  }
+  let requests = 0;
+  for (const options of [{ kind: "detail", mapId: 0 }, { kind: "detail", mapId: -1 },
+    { kind: "detail", mapId: 1.5 }, { kind: "detail", mapId: Number.MAX_SAFE_INTEGER + 1 },
+    { kind: "detail", difficulty: 3 }, { kind: "summary", mapId: 102 }, { kind: "summary", difficulty: 1 }]) {
+    await expect(readZzzZenkov(source, async () => { requests++; throw new Error("invalid filters reached transport"); },
+      options as Parameters<typeof readZzzZenkov>[2])).rejects.toBeInstanceOf(HoyoRequestError);
+  }
+  expect(requests).toBe(0);
 });
 
 

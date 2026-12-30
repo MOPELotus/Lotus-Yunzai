@@ -63,7 +63,8 @@ const genshinPanelPaths = {
 type ZzzPeriodRecord = "zzz-hadal" | "zzz-deadly" | "zzz-holo-boss" | "zzz-void-front" | "zzz-curtain";
 type RecordOptions = { readonly signal?: AbortSignal } & (
   { readonly kind: "daily-note" | "genshin-index" | "genshin-gcg-deck" | "genshin-gcg-collection-summary" | "starrail-avatar-info" | "starrail-index" | "starrail-avatar-basic" | "starrail-grid-fight" | "genshin-panel-list" |
-    Exclude<keyof typeof zzzCardPaths, ZzzPeriodRecord | "zzz-panel-detail"> } |
+    Exclude<keyof typeof zzzCardPaths, ZzzPeriodRecord | "zzz-panel-detail" | "zzz-zenkov-detail"> } |
+  { readonly kind: "zzz-zenkov-detail"; readonly mapId?: number; readonly difficulty?: 1 | 2 } |
   { readonly kind: "genshin-abyss"; readonly scheduleType: 1 | 2 } |
   { readonly kind: "starrail-rogue"; readonly scheduleType: 1 | 2 } |
   { readonly kind: "starrail-rogue-locust" | "starrail-rogue-tourn" } |
@@ -215,6 +216,11 @@ export async function readCnGameRecord(source: ProfileRequestContext, transport:
   const hollowDetail = kind === "zzz-hollow-detail";
   const hollow = hollowLost || hollowDetail || kind === "zzz-hollow-abstract";
   const zenkov = kind === "zzz-zenkov" || kind === "zzz-zenkov-detail";
+  if (options.kind === "zzz-zenkov-detail" &&
+      (options.mapId !== undefined && (!Number.isSafeInteger(options.mapId) || options.mapId <= 0) ||
+       options.difficulty !== undefined && options.difficulty !== 1 && options.difficulty !== 2)) {
+    throw new HoyoRequestError("invalid-input", $t("game-record.text_e03f7c80cf", { subject: $t("game-record.text_0a991a8e6c") }));
+  }
   const exploration = kind === "zzz-exploration";
   const zzzMonthly = kind === "zzz-monthly";
   const monthly = zzzMonthly || starRailMonthly || genshinMonthly;
@@ -321,6 +327,10 @@ export async function readCnGameRecord(source: ProfileRequestContext, transport:
     if (zzzPanelDetail) endpoint.searchParams.set("need_wiki", "false");
     if (hollowDetail) endpoint.searchParams.set("type", "3");
     if (options.kind === "starrail-monthly") endpoint.searchParams.set("month", options.month ?? "");
+    if (options.kind === "zzz-zenkov-detail") {
+      if (options.mapId !== undefined) endpoint.searchParams.set("map_ids[]", String(options.mapId));
+      if (options.difficulty !== undefined) endpoint.searchParams.set("difficulty", String(options.difficulty));
+    }
   }
   const headers = gameRecordHeaders(source, endpoint.search.slice(1), body, monthly);
   // The signed query for this route ends at need_wiki. The selected ID is appended afterward.
