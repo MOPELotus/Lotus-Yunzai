@@ -16,7 +16,7 @@ export function hoyolabRedeemCodeUrl(game:Game):URL {
 }
 
 /** Only HoYoLAB's public, currently published exchange groups; never domestic code feeds. */
-export async function readHoYoLabRedeemCodes(game:Game,transport:HoyoTransport,signal?:AbortSignal):Promise<readonly string[]>{
+export async function readHoYoLabRedeemCodes(game:Game,transport:HoyoTransport,signal?:AbortSignal,now:()=>number=Date.now):Promise<readonly string[]>{
  signal?.throwIfAborted();
  const url=hoyolabRedeemCodeUrl(game);
  const deadline=AbortSignal.any([AbortSignal.timeout(20000),...(signal?[signal]:[])]);
@@ -36,6 +36,7 @@ export async function readHoYoLabRedeemCodes(game:Game,transport:HoyoTransport,s
  deadline.throwIfAborted();
  const data=object(payload?.data),modules=data?.modules;
  if(payload?.retcode!==0||!Array.isArray(modules)||modules.length>256)throw new HoyoRequestError('response','hoyolab-code-response');
+ const checkedAt=now();
  const codes=new Map<string,string>();
  for(const item of modules){
   const group=object(item)?.exchange_group;
@@ -45,6 +46,9 @@ export async function readHoYoLabRedeemCodes(game:Game,transport:HoyoTransport,s
   for(const bonus of bonuses){
    const item=object(bonus);
    if(item?.code_status==='OFF')continue;
+   const offlineAt=item?.offline_at;
+   if(offlineAt!=null&&(typeof offlineAt!=='number'||!Number.isSafeInteger(offlineAt)||offlineAt<0||!Number.isSafeInteger(offlineAt*1000)))throw new HoyoRequestError('response','hoyolab-code-expiry');
+   if(typeof offlineAt==='number'&&offlineAt>0&&offlineAt*1000<=checkedAt)continue;
    const code=item?.exchange_code;
    if(typeof code!=='string'||!isRedeemCode(code.trim()))throw new HoyoRequestError('response','hoyolab-code-format');
    if(!codes.has(code.trim().toLowerCase()))codes.set(code.trim().toLowerCase(),code.trim());

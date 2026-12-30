@@ -114,11 +114,15 @@ function batch(result: unknown, game: PreviewGame, now: number) {
   const codes: string[] = [];
   const seen = new Set<string>();
   for (const item of row.codes) {
-    const code = record(item)?.code;
-    if (typeof code !== "string" || !codePattern.test(code) || seen.has(code.toLowerCase())) return;
+    const rawCode = record(item)?.code;
+    if (typeof rawCode !== "string") return;
+    const code = rawCode.trim();
+    if (!codePattern.test(code)) return;
+    if (seen.has(code.toLowerCase())) continue;
     codes.push(code);
     seen.add(code.toLowerCase());
   }
+  if (codes.length < redeemGames[game].count) return;
   return { version: row.version, expiry, codes };
 }
 

@@ -499,3 +499,15 @@ test("published official codes bypass future start metadata and are discovered o
     expect(sent).toEqual(codes);
   });
 });
+
+test('duplicate spelling variants do not block a complete unique preview batch', async () => {
+  await fixture(async paths => {
+    const posted: string[] = [];
+    await createPreviewRedeemRunner({ ...paths, now: () => stamp,
+      lookup: async () => ({ ...activity, codes: [...activity.codes, {code:'codeabc'}, {code:' CODEDEF '}] }),
+      listProfiles: async () => [profile], async readRoles() { return { accountId: '7001', roles: [role], selectedUid: role.uid,
+        async submit(code: string) { posted.push(code); return confirmed; } }; },
+    }).scan();
+    expect(posted).toEqual(codes);
+  });
+});

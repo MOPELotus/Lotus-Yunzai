@@ -8,6 +8,7 @@ import path from "node:path"
 import { REDEEM_GAMES, type RedeemGame, type RedeemGameId } from "./games.ts"
 import { MiyoliveProvider, compareVersions, versionOf, plainText, parseExpiry, parseOfficialDate, type PreviewExpiry } from "./official.ts"
 
+import { isRedeemCode } from "../redeem-submit.ts"
 import type { RedeemPreviewOptions } from "./index.ts"
 
 interface RedeemCode {
@@ -138,8 +139,8 @@ export class RedeemCodeService {
       const seen = new Set()
       result.codes = entries.filter(item => {
         const code = typeof item?.code === "string" ? item.code.trim() : ""
-        if (!code || seen.has(code)) return false
-        seen.add(code)
+        if (!isRedeemCode(code) || seen.has(code.toLowerCase())) return false
+        seen.add(code.toLowerCase())
         return true
       }).map(item => ({ code: String(item.code).trim(), reward: plainText(item.title) }))
       // The official page displays every nonempty code; to_get_time only schedules polling for empty entries.

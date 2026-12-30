@@ -12,6 +12,14 @@ export interface CnAvailableCodeResult {
  readonly codes:readonly string[];readonly unverified:readonly string[];
 }
 const failure=(reason:string,status?:number)=>new HoyoRequestError('response',reason,status);
+function expiryTime(value:string):number {
+ const parts=/^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/iu.exec(value);
+ if(!parts)return NaN;
+ const year=Number(parts[1]),month=Number(parts[2]),day=Number(parts[3]),calendar=new Date(0);
+ calendar.setUTCFullYear(year,month-1,day);
+ if(calendar.getUTCFullYear()!==year||calendar.getUTCMonth()+1!==month||calendar.getUTCDate()!==day)return NaN;
+ return Date.parse(value);
+}
 export function parseCnAvailableCodes(html:string,now:number):{codes:string[];unverified:string[]} {
  const panel=html.match(/<section\b[^>]*\sdata-panel=["']国服["'][^>]*>([\s\S]*?)<\/section>/u)?.[1];
  if(panel===undefined)throw failure('cn-code-panel-missing');
@@ -22,7 +30,7 @@ export function parseCnAvailableCodes(html:string,now:number):{codes:string[];un
   if(/\bis-expired\b/u.test(tag))continue;
   const code=tag.match(/\sdata-code-row=["']([\p{L}\p{N}_-]{3,64})["']/u)?.[1];
   if(!code)throw failure('cn-code-invalid');
-  const expiry=tag.match(/\sdata-expires=["']([^"']+)["']/u)?.[1],time=expiry&&/(?:Z|[+-]\d{2}:?\d{2})$/iu.test(expiry)?Date.parse(expiry):NaN;
+  const expiry=tag.match(/\sdata-expires=["']([^"']+)["']/u)?.[1],time=expiry?expiryTime(expiry):NaN;
   if(expiry&&!Number.isFinite(time))throw failure('cn-code-expiry-format');
   if(Number.isFinite(time)&&time<=now)continue;
   const unverified=/\bclass=["'][^"']*\bunverified\b/u.test(body),key=code.toLowerCase(),old=entries.get(key);

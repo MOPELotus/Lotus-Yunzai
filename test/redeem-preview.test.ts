@@ -535,3 +535,18 @@ test("official nonempty codes are published despite future livestream and poll m
   hasCode = false;
   expect(await service.query("gs")).toMatchObject({ status: "unreleased", codes: [] });
 });
+
+test('official public codes validate string content and deduplicate case without changing first spelling', async () => {
+  const mock = officialMock({ posts: [] });
+  const service = new RedeemCodeService({ now: () => start + 1_000, async fetch(url, init) {
+    if (url.includes('/refreshCode')) return Response.json({ retcode: 0, data: { code_list: [
+      { code: ' FirstCode ', title: 'first' }, { code: 'firstcode', title: 'duplicate' },
+      { code: {} }, { code: 123456 }, { code: 'BAD CODE' }, null,
+      { code: 'NEXT_CODE', title: 'second' },
+    ] } });
+    return mock.fetch(url, init);
+  } });
+  expect((await service.query('gs')).codes).toEqual([
+    { code: 'FirstCode', reward: 'first' }, { code: 'NEXT_CODE', reward: 'second' },
+  ]);
+});

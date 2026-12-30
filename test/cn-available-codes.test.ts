@@ -25,3 +25,9 @@ test('rejects redirects, oversize bodies and unsupported games',async()=>{
 test('one caller cancellation does not poison another reader of the shared public request',async()=>{
  const c=new AbortController();let done:((r:Response)=>void)|undefined,calls=0;const service=createCnAvailableCodeService({transport:async()=>{calls++;return new Promise<Response>(r=>{done=r;});}});const first=service.query('gs',c.signal),second=service.query('gs');c.abort();done!(new Response(html(row('SHARED'))));await expect(first).rejects.toThrow();expect((await second).codes).toEqual(['SHARED']);expect(calls).toBe(1);
 });
+
+test('domestic expiry rejects calendar rollover and 24-hour normalization',()=>{
+ for(const expiry of ['2027-02-30T10:00:00Z','2027-01-03T24:00:00+08:00','2027-01-03T10:00:00+25:00'])
+  expect(()=>parseCnAvailableCodes(html(row('INVALID_DATE',`data-expires="${expiry}"`)),0)).toThrow('expiry-format');
+ expect(parseCnAvailableCodes(html(row('LEAP', 'data-expires="2028-02-29T10:00:00+08:00"')),0).codes).toEqual(['LEAP']);
+});

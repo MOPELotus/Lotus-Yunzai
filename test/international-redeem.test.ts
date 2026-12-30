@@ -34,6 +34,19 @@ test('unreleased overseas livestream slots do not invalidate already published c
  await expect(readHoYoLabRedeemCodes('gs',async()=>ok({modules:[{exchange_group:{bonuses:[{exchange_code:'',code_status:'ON'}]}}]}))).rejects.toThrow();
 });
 
+test('overseas codes honor explicit per-code offline seconds without guessing missing deadlines',async()=>{
+ const second=1798819199,now=()=>second*1000;
+ const payload={modules:[{exchange_group:{group_status:'UNKNOWN',offline_at:1,bonuses:[
+  {exchange_code:'EXPIRED',code_status:'ON',offline_at:second-1},
+  {exchange_code:'EXACT',code_status:'ON',offline_at:second},
+  {exchange_code:'FUTURE',code_status:'ON',offline_at:second+1},
+  {exchange_code:'ZERO',code_status:'ON',offline_at:0},
+  {exchange_code:'MISSING',code_status:'ON'},
+  {exchange_code:'OFF',code_status:'OFF',offline_at:second+1},
+ ]}}]};
+ expect(await readHoYoLabRedeemCodes('zzz',async()=>ok(payload),undefined,now)).toEqual(['FUTURE','ZERO','MISSING']);
+});
+
 test('three overseas redemptions use the official method, credential family and selected owned role',async()=>{
  for(const game of ['gs','sr','zzz'] as const){
   let writes=0,reserved=false;
@@ -109,3 +122,11 @@ test('overseas exhausted cooldown releases the reservation and resumes after bac
  },{journal:join(path,'exhausted.json'),signal:new AbortController().signal,codes:async()=>['GLOBAL-1'],now:()=>clock,wait:async(ms)=>{clock+=ms;},notify:async()=>{}});
  await runner.run();await runner.run();expect(calls).toBe(3);cold=false;clock+=30*60_000;await runner.run();expect(calls).toBe(4);
 }));
+
+test('malformed overseas deadlines fail schema validation instead of becoming unknown expiry', async () => {
+ for (const offline_at of ['1798819199', -1, 1.5, Number.MAX_SAFE_INTEGER, {}]) {
+  await expect(readHoYoLabRedeemCodes('zzz',async()=>ok({modules:[{exchange_group:{bonuses:[
+   {exchange_code:'MALFORMED',code_status:'ON',offline_at},
+  ]}}]}))).rejects.toThrow('hoyolab-code-expiry');
+ }
+});
