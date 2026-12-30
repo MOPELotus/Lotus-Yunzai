@@ -81,7 +81,7 @@ export class RedeemCodeService {
       const { activity, newestVersion, posts, announcement } = found
       const version = activity ? versionOf(activity.live.title) : ""
       const announcementIsUpcoming = (announcement?.startAt ?? NaN) > this.now()
-      if (announcementIsUpcoming && announcement && (!version || compareVersions(newestVersion, version) >= 0)) {
+      if (announcementIsUpcoming && announcement && (!version || compareVersions(newestVersion, version) > 0)) {
         const start = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(announcement.startAt)
         return { ...base, version: newestVersion, title: announcement.title, status: "unreleased", startAt: announcement.startAt,
           source: `https://www.miyoushe.com/${game.community}/article/${announcement.postId}`, reason: $t("redeem-preview.service.text_d9da937f01", { "start": start }) }

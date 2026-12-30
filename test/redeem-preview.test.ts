@@ -550,3 +550,30 @@ test('official public codes validate string content and deduplicate case without
     { code: 'FirstCode', reward: 'first' }, { code: 'NEXT_CODE', reward: 'second' },
   ]);
 });
+
+test('same-version future announcement does not veto official code publication or expiry validation', async () => {
+  const announcement = { ...recap, post_id: '102', created_at: start / 1000 - 86400,
+    content: '前瞻特别节目将于10月23日21:00播出。' };
+  for (const published of [true, false]) {
+    const mock = officialMock({ posts: [announcement] });
+    let codeRequests = 0;
+    const service = new RedeemCodeService({ now: () => start + 1000, async fetch(url, init) {
+      if (url.includes('/refreshCode')) {
+        codeRequests++;
+        return Response.json({retcode:0,data:{code_list:[{code:published ? 'PUBLISHED-FIXTURE' : '',title:'fixture'}]}});
+      }
+      return mock.fetch(url, init);
+    } });
+    expect(await service.query('gs')).toMatchObject({status:published ? 'available' : 'unreleased',
+      codes:published ? [{code:'PUBLISHED-FIXTURE'}] : []});
+    expect(codeRequests).toBe(1);
+  }
+  const newer = officialMock({posts:[{...announcement,subject:'《原神》7.3版本前瞻特别节目'}]});
+  expect(await new RedeemCodeService({fetch:newer.fetch,now:()=>start+1000}).query('gs')).toMatchObject({status:'unreleased',version:'7.3',codes:[]});
+  expect(newer.calls.some(url=>url.pathname.endsWith('/refreshCode'))).toBe(false);
+  const missing = officialMock({posts:[announcement],ended:true});
+  expect(await new RedeemCodeService({fetch:missing.fetch,now:()=>start+1000}).query('gs')).toMatchObject({status:'unreleased',startAt:Date.parse('2026-10-23T21:00:00+08:00'),codes:[]});
+  const invalid = officialMock({posts:[announcement],codeTip:'兑换码有效期至2026年11月31日12:00。'});
+  expect(await new RedeemCodeService({fetch:invalid.fetch,now:()=>start+1000}).query('gs')).toMatchObject({status:'expiry-unconfirmed',codes:[]});
+  expect(invalid.calls.some(url=>url.pathname.endsWith('/refreshCode'))).toBe(false);
+});
