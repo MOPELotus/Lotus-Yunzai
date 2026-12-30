@@ -239,7 +239,7 @@ function officialMock(options: MockOptions = {}) {
         options.onCodes?.();
         return ok({ code_list: [
           fixtureItems[0], { ...fixtureItems[0], title: "重复条目" }, fixtureItems[1],
-          { code: "FUTURE", title: "未发放", to_get_time: expiry / 1000 }, { code: "", title: "空条目" },
+          { code: "", title: "未发放", to_get_time: expiry / 1000 }, { code: "", title: "空条目" },
         ] });
       default:
         throw new Error(`非公开查码请求 ${url}`);
@@ -511,4 +511,27 @@ test('public official 403 stops after the single native fallback also refuses', 
   let direct=0;
   const provider=new MiyoliveProvider({fetch:async()=>new Response('',{status:403}),directRequest:async()=>{direct++;throw Error('HTTP 403');}});
   await expect(provider.request('https://api-takumi.mihoyo.com/event/miyolive/index')).rejects.toThrow('403');expect(direct).toBe(1);
+});
+
+
+test("official nonempty codes are published despite future livestream and poll metadata", async () => {
+  const mock = officialMock({ posts: [] });
+  let hasCode = true;
+  const service = new RedeemCodeService({ now: () => start + 1_000, async fetch(url, init) {
+    const response = await mock.fetch(url, init);
+    if (url.includes("/miyolive/index")) {
+      const data = await response.json();
+      data.data.live.start = "2026-10-23 21:00:00";
+      data.data.live.remain = 3599;
+      return Response.json(data);
+    }
+    if (url.includes("/refreshCode")) return Response.json({ retcode: 0, data: { code_list: [
+      { code: hasCode ? "PUBLISHED-FIXTURE" : "", title: "fixture", to_get_time: expiry / 1000 },
+    ] } });
+    return response;
+  } });
+  expect(await service.query("gs")).toMatchObject({ status: "available", codesPublished: true,
+    startAt: Date.parse("2026-10-23T21:00:00+08:00"), codes: [{ code: "PUBLISHED-FIXTURE" }] });
+  hasCode = false;
+  expect(await service.query("gs")).toMatchObject({ status: "unreleased", codes: [] });
 });

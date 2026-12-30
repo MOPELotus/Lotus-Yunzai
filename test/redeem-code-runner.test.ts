@@ -244,6 +244,9 @@ test("只处理当期已发布的完整兑换码，拒绝错误有效期、重�
     const rejected = [{ ...activity, codes: activity.codes.slice(0, 2) }, { ...activity, game: "sr" },
       { ...activity, expiry: { ms: stamp } }, { ...activity, status: "unreleased" },
       { ...activity, startAt: stamp + 60_000 },
+      { ...activity, startAt: stamp + 60_000, codesPublished: false },
+      { ...activity, startAt: stamp + 60_000, codesPublished: "true" },
+      { ...activity, startAt: stamp + 60_000, codesPublished: true, expiry: { ms: stamp } },
       { ...activity, codes: ["DUP", "dup", "other"].map(code => ({ code })) },
       { ...withoutExpiry, codes: withoutExpiry.codes.slice(0, 2) }, { ...withoutExpiry, status: "unreleased" },
       { ...withoutExpiry, status: "expired" }, { ...withoutExpiry, startAt: stamp + 1 },
@@ -359,10 +362,10 @@ test("官宣开播前等待，过期和无活动回查均按旧节流", async ()
     expect(calls).toEqual(["gs", "sr", "zzz"]);
     now += 30 * 60_000;
     await service.scan();
-    expect(calls).toEqual(["gs", "sr", "zzz", "sr", "zzz"]);
+    expect(calls).toEqual(["gs", "sr", "zzz", "gs", "sr", "zzz"]);
     now += 30 * 60_000;
     await service.scan();
-    expect(calls).toEqual(["gs", "sr", "zzz", "sr", "zzz", "gs", "sr", "zzz"]);
+    expect(calls).toEqual(["gs", "sr", "zzz", "gs", "sr", "zzz", "gs", "sr", "zzz"]);
   });
 });
 
@@ -470,4 +473,29 @@ test('historical confirmed codes do not cause repeated auth-failure notification
  const runner=createPreviewRedeemRunner({...paths,now:()=>now,wait:async(ms)=>{now+=ms;},lookup:async()=>({...activity,expiry:{ms:stamp+2*60*60_000}}),listProfiles:async()=>[profile],readRoles:async()=>({accountId:'261',roles:[role],selectedUid:role.uid,submit:async(code)=>{sent.push(code);return code===codes[0]?confirmed:{status:'blocked',retryAfterLogin:true};}}),notify:async(_profile,text)=>{notices.push(text);}});
  await runner.scan();expect(notices).toHaveLength(1);now+=30*60_000;await runner.scan();expect(notices).toHaveLength(1);now+=30*60_000;await runner.scan();expect(notices).toHaveLength(1);expect(sent).toEqual([codes[0]!,codes[1]!,codes[1]!,codes[1]!]);
  });
+});
+
+
+test("published official codes bypass future start metadata and are discovered on the next scheduled scan", async () => {
+  await fixture(async paths => {
+    let now = stamp, lookups = 0;
+    const sent: string[] = [];
+    const future = stamp + 90 * 60_000;
+    const runner = createPreviewRedeemRunner({ ...paths, now: () => now,
+      listProfiles: async () => [profile], async lookup() {
+        lookups++;
+        if (lookups === 1) return { status: "unreleased", startAt: future };
+        return { ...activity, startAt: future, codesPublished: true };
+      }, async readRoles() { return { accountId: "290", roles: [role], selectedUid: role.uid,
+        async submit(code) { sent.push(code); return confirmed; } }; },
+    });
+    await runner.scan();
+    expect(sent).toEqual([]);
+    now += 5 * 60_000;
+    await runner.scan();
+    expect(lookups).toBe(2);
+    expect(sent).toEqual(codes);
+    await runner.scan();
+    expect(sent).toEqual(codes);
+  });
 });

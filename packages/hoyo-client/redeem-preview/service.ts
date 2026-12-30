@@ -19,6 +19,7 @@ export interface RedeemPreviewResult {
   readonly game: RedeemGameId
   readonly gameName: string
   readonly checkedAt: number
+  readonly codesPublished?: true
   readonly codes: readonly RedeemCode[]
   readonly status: "available" | "unreleased" | "expired" | "expiry-unconfirmed" | "unavailable" | "error"
   readonly version?: string
@@ -119,7 +120,6 @@ export class RedeemCodeService {
         }
       }
       const result = { ...base, title: activity.live.title, version, actId: activity.actId, codeVersion: activity.live.code_ver, source: pageUrl, expiry: expiry ?? null, expirySource, startAt: startMs }
-      if (startMs > this.now() || Number(activity.live.remain) > 0) return { ...result, status: "unreleased", reason: $t("redeem-preview.service.text_c11f022b8d") }
       if (expiry && expiry.ms <= this.now()) return { ...result, status: "expired" }
       if (!expiry && invalidExpiry) {
         return { ...result, status: "expiry-unconfirmed", reason: $t("redeem-preview.service.text_c2e056c9fa") }
@@ -138,11 +138,15 @@ export class RedeemCodeService {
       const seen = new Set()
       result.codes = entries.filter(item => {
         const code = typeof item?.code === "string" ? item.code.trim() : ""
-        if (!code || seen.has(code) || Number(item.to_get_time || 0) * 1000 > this.now()) return false
+        if (!code || seen.has(code)) return false
         seen.add(code)
         return true
       }).map(item => ({ code: String(item.code).trim(), reward: plainText(item.title) }))
-      return { ...result, status: result.codes.length ? "available" : "unreleased", reason: result.codes.length ? "" : $t("redeem-preview.service.text_19d5ed5edd") }
+      // The official page displays every nonempty code; to_get_time only schedules polling for empty entries.
+      // Livestream start/remain metadata controls its player, not code publication.
+      if (result.codes.length) return { ...result, codesPublished: true, status: "available", reason: "" }
+      return { ...result, status: "unreleased", reason: $t(startMs > this.now() || Number(activity.live.remain) > 0
+        ? "redeem-preview.service.text_c11f022b8d" : "redeem-preview.service.text_19d5ed5edd") }
     } catch (error) {
       return { ...base, status: "error", reason: error instanceof Error ? error.message : $t("redeem-preview.service.text_b43efd3db4") }
     }

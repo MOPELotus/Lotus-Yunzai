@@ -66,7 +66,7 @@ interface Options extends RedeemLedgerScope {
   readonly requireExistingJournal?: boolean;
 }
 
-const maxQuietLookup = 60 * 60_000;
+const maxQuietLookup = 5 * 60_000;
 const expiryBackoff = 30 * 60_000;
 const submissionTimeout = 20_000;
 const identity = /^\d{1,20}$/u;
@@ -104,7 +104,7 @@ function batch(result: unknown, game: PreviewGame, now: number) {
   const row = record(result);
   if (!row || row.status !== "available" || row.game !== game || typeof row.version !== "string" ||
     !/^\d+\.\d+$/u.test(row.version) || typeof row.actId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/u.test(row.actId) ||
-    (typeof row.startAt === "number" && row.startAt > now) ||
+    (typeof row.startAt === "number" && row.startAt > now && row.codesPublished !== true) ||
     !Array.isArray(row.codes) || row.codes.length < redeemGames[game].count) return;
   const expiry = row.expiry === null ? null : record(row.expiry)?.ms;
   if (expiry === null) {
@@ -385,7 +385,7 @@ export function createPreviewRedeemRunner({ journal, legacyJournal, lookup, list
         if (signal?.aborted) return;
         const checked = now();
         const info = record(value);
-        if (typeof info?.startAt === "number" && info.startAt > checked) nextLookup.set(game, Math.min(info.startAt, checked + maxQuietLookup));
+        if (info?.status !== "available" && typeof info?.startAt === "number" && info.startAt > checked) nextLookup.set(game, Math.min(info.startAt, checked + maxQuietLookup));
         else if (info?.status === "expired" || info?.status === "unavailable") nextLookup.set(game, checked + expiryBackoff);
         const current = batch(value, game, checked);
         if (!current) continue;

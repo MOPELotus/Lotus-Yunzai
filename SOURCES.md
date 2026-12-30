@@ -106,3 +106,5 @@ Lotus-Yunzai 原生星铁 4.8 新增艾莲（1514）与耀嘉音（1515）的数
 参考 https://github.com/wangdefa1001/web-mount（固定 f0fd37db2297a4aede542345558b146c13288a5c，版本 1.5.21，MIT 许可，无 runtime dependencies）。主仓 Node bridge 显式外部目录仅支持原版 1.5.18 与已验证 1.5.21 两个固定 release，保留原 5 项 RPC 隔离/权限及 /__web-mount__ 管理路径隐藏；正常 HTTP/WS/SSE 业务由原版 proxy 处理并采用其逐跳头与连接清理修复，不复制 proxy 源码，也不支持自动下载、安装或未来版本通配。
 
 - SIMNet (https://github.com/PaiGramTeam/SIMNet/commit/351fad5259c38df5b63a56c0b0c4fde555205b5e, MIT)：仅参考官方公开字段与协议事实（紧凑金额字符串、zenkov_detail 的 map_ids[] 与 difficulty 过滤参数），独立 Bun/TS 实现，未复制源码或素材。
+
+Lotus-Yunzai 仅参考米游社官方前瞻页面（https://webstatic.mihoyo.com/bbs/event/live/index.html）所引用脚本（https://webstatic.mihoyo.com/bbs/event/live/index_c69564cdbfc918c3b45a.js，SHA256：77868c438ef4c935dd4c90bc17430ba17f5a75334f74edf3b2b370c91420a619）的公开字段语义与展示行为进行独立 TypeScript 实现：该页面对 refreshCode 中的非空 code 直接展示，to_get_time 仅用于为空码设置轮询时刻，live.start 与 remain 表示播放器阶段；本项目未复制或分发该官方脚本，且因其未声明开源许可而不作为开源代码采用。

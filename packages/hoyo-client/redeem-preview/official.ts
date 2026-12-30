@@ -107,7 +107,7 @@ function stripHtml(text: string) {
   return text.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&times;/g, "×")
 }
 
-// to_get_time is the release time; never use it to guess an expiry.
+// to_get_time schedules polling for empty codes; it is neither an expiry nor a veto on nonempty codes.
 // null means no dated deadline was published; undefined means the dated claim did not validate.
 export function parseExpiry(text: unknown, referenceMs: number): PreviewExpiry | null | undefined {
   const datePattern = /(?:(\d{4})\s*[年\-/]\s*)?(\d{1,2})\s*[月\-/]\s*(\d{1,2})\s*日?\s*(\d{1,2})\s*[:：点时]\s*(\d{1,2})?\s*(?:[:：分]\s*(\d{1,2})\s*秒?)?/g
