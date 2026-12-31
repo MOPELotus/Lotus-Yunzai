@@ -57872,6 +57872,56 @@
       "sha256": "cf98007bc4ba9f56138104319ece79856b4aa6c4cb6ac12271724ac4c482ed5f"
     },
     {
+      "path": "resources/builtin/games/miao/common/bg/long/SOURCES.json",
+      "bytes": 4371,
+      "sha256": "e6a19d447f45e83d923950933bb4b700b4d927c17d5fb586ddae3277ee0fb33d"
+    },
+    {
+      "path": "resources/builtin/games/miao/common/bg/long/bg-anemo.webp",
+      "bytes": 129500,
+      "sha256": "52dbf0f7749e25e9eb48e09ad192b82dc400cc804a1d64dc2cf7d7b91739890d"
+    },
+    {
+      "path": "resources/builtin/games/miao/common/bg/long/bg-cryo.webp",
+      "bytes": 111742,
+      "sha256": "3710b2a4a8020300d55dbc373b82ef38e87be886273201bd946e45a241b1d6a4"
+    },
+    {
+      "path": "resources/builtin/games/miao/common/bg/long/bg-dendro.webp",
+      "bytes": 135276,
+      "sha256": "5c38db11ee845eb303ff5b849999f9f5de5edaf5ef8fbbcc3a65375c8f2ecfb0"
+    },
+    {
+      "path": "resources/builtin/games/miao/common/bg/long/bg-electro.webp",
+      "bytes": 142906,
+      "sha256": "b139bb90947d1603ac2c71736e6d234ffdf0155127260a094304b55892fc10d6"
+    },
+    {
+      "path": "resources/builtin/games/miao/common/bg/long/bg-geo.webp",
+      "bytes": 154378,
+      "sha256": "f9c2f12add6770e0beb0efd684d4da8b18e21631842ef78c6f57751ee4355370"
+    },
+    {
+      "path": "resources/builtin/games/miao/common/bg/long/bg-hydro.webp",
+      "bytes": 134684,
+      "sha256": "2916804c4de156ace3f5a3f402b0a46005dc71fee95d0f5a609ca46209fa63aa"
+    },
+    {
+      "path": "resources/builtin/games/miao/common/bg/long/bg-pyro.webp",
+      "bytes": 127076,
+      "sha256": "d4738c2b3b47558d29718231ab8ba5ca1e7e8c53723ecd6318f2b04c42a6de38"
+    },
+    {
+      "path": "resources/builtin/games/miao/common/bg/long/bg-quantum.webp",
+      "bytes": 224362,
+      "sha256": "6adc254eb4a9d1a24acd72254dc4dbed465fd6c0a078db4aecf104ff9653d4ab"
+    },
+    {
+      "path": "resources/builtin/games/miao/common/bg/long/bg-sr.webp",
+      "bytes": 232568,
+      "sha256": "be19f92a24fa65618d8bc0498e4cfcf6b9e2c692baaae07578f19bf0bc0ad5de"
+    },
+    {
       "path": "resources/builtin/games/miao/common/bg/talent-anemo.webp",
       "bytes": 8412,
       "sha256": "e40653924caa342a853f34deb868379f13857e3b6bf9131a706724f1a5762dfb"

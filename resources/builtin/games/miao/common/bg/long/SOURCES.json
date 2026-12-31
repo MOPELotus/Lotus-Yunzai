@@ -1,0 +1,109 @@
+{
+  "format": 1,
+  "generation": {
+    "provider": "OpenAI image generation",
+    "operation": "source-guided portrait extension"
+  },
+  "notice": "### 竖版星空延展背景说明\n\n本项目为原神、星铁角色面板新增的 9 张竖版星空背景图，系基于原 Miao 元素背景图通过 OpenAI 图像生成延展而成的派生资源，并非上游原文件。仓库中完整保留了原图及其原有来源许可，新增资源已分别记录对应的生成输入原文件及 SHA256 校验值。该派生资源继承原来源许可声明，不因经过图像生成处理而宣称原图版权消失或免除原有许可约束。",
+  "files": [
+    {
+      "path": "bg-anemo.webp",
+      "width": 724,
+      "height": 2172,
+      "sha256": "52dbf0f7749e25e9eb48e09ad192b82dc400cc804a1d64dc2cf7d7b91739890d",
+      "source": {
+        "path": "resources/builtin/games/miao/common/bg/bg-anemo.webp",
+        "sha256": "bcba9f3b53596d40b2e83148d17894ee83d7b7aa07c0519d5f29bc2de7c79ee7",
+        "catalog": "resources/builtin/games/SOURCES.json"
+      }
+    },
+    {
+      "path": "bg-geo.webp",
+      "width": 724,
+      "height": 2172,
+      "sha256": "f9c2f12add6770e0beb0efd684d4da8b18e21631842ef78c6f57751ee4355370",
+      "source": {
+        "path": "resources/builtin/games/miao/common/bg/bg-geo.webp",
+        "sha256": "9e681eb0c7d923ae99da5dbbe0856a365efbf0ffc72481930a424863b5543e00",
+        "catalog": "resources/builtin/games/SOURCES.json"
+      }
+    },
+    {
+      "path": "bg-electro.webp",
+      "width": 724,
+      "height": 2172,
+      "sha256": "b139bb90947d1603ac2c71736e6d234ffdf0155127260a094304b55892fc10d6",
+      "source": {
+        "path": "resources/builtin/games/miao/common/bg/bg-electro.webp",
+        "sha256": "bacce219687c54479b455324fbefea20545e1458263e690a7a3b3a8d672d6699",
+        "catalog": "resources/builtin/games/SOURCES.json"
+      }
+    },
+    {
+      "path": "bg-dendro.webp",
+      "width": 724,
+      "height": 2172,
+      "sha256": "5c38db11ee845eb303ff5b849999f9f5de5edaf5ef8fbbcc3a65375c8f2ecfb0",
+      "source": {
+        "path": "resources/builtin/games/miao/common/bg/bg-dendro.webp",
+        "sha256": "f532a38940e0a34a5f03f58e2b1280d6009e5bf203f4f9a9303fb96abff45a3b",
+        "catalog": "resources/builtin/games/SOURCES.json"
+      }
+    },
+    {
+      "path": "bg-hydro.webp",
+      "width": 724,
+      "height": 2172,
+      "sha256": "2916804c4de156ace3f5a3f402b0a46005dc71fee95d0f5a609ca46209fa63aa",
+      "source": {
+        "path": "resources/builtin/games/miao/common/bg/bg-hydro.webp",
+        "sha256": "5ce05fb55269df615bea9cff080729d46774048fb8e180db4d11b4d7d9ad1ffd",
+        "catalog": "resources/builtin/games/SOURCES.json"
+      }
+    },
+    {
+      "path": "bg-pyro.webp",
+      "width": 724,
+      "height": 2172,
+      "sha256": "d4738c2b3b47558d29718231ab8ba5ca1e7e8c53723ecd6318f2b04c42a6de38",
+      "source": {
+        "path": "resources/builtin/games/miao/common/bg/bg-pyro.webp",
+        "sha256": "48e21bd1ba01db1466a47b3c7f1866d07f1caee82f9493037860b1fd4d5cd44c",
+        "catalog": "resources/builtin/games/SOURCES.json"
+      }
+    },
+    {
+      "path": "bg-cryo.webp",
+      "width": 724,
+      "height": 2172,
+      "sha256": "3710b2a4a8020300d55dbc373b82ef38e87be886273201bd946e45a241b1d6a4",
+      "source": {
+        "path": "resources/builtin/games/miao/common/bg/bg-cryo.webp",
+        "sha256": "893b8c56ded4ffc5cf74e9cd018539ff7fd56c0b1ed98db6742cce46819bd2c6",
+        "catalog": "resources/builtin/games/SOURCES.json"
+      }
+    },
+    {
+      "path": "bg-quantum.webp",
+      "width": 724,
+      "height": 2172,
+      "sha256": "6adc254eb4a9d1a24acd72254dc4dbed465fd6c0a078db4aecf104ff9653d4ab",
+      "source": {
+        "path": "resources/builtin/games/miao/common/bg/bg-quantum.webp",
+        "sha256": "1c2549c787db19660615d4f87621fb16a41648fc41ba7c9595f049b117806629",
+        "catalog": "resources/builtin/games/SOURCES.json"
+      }
+    },
+    {
+      "path": "bg-sr.webp",
+      "width": 724,
+      "height": 2172,
+      "sha256": "be19f92a24fa65618d8bc0498e4cfcf6b9e2c692baaae07578f19bf0bc0ad5de",
+      "source": {
+        "path": "resources/builtin/games/miao/common/bg/bg-sr.webp",
+        "sha256": "cf98007bc4ba9f56138104319ece79856b4aa6c4cb6ac12271724ac4c482ed5f",
+        "catalog": "resources/builtin/games/SOURCES.json"
+      }
+    }
+  ]
+}
