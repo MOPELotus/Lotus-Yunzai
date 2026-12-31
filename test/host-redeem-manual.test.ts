@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { withDualGatewayFixture } from "./host-dual-gateway-fixture.ts";
 
-const journal = "data/redeemCodes/manual.json";
+const journal = "data/redeemCodes/shared.json";
 const preload = `
 import assert from "node:assert/strict";
 import { appendFileSync, readFileSync } from "node:fs";

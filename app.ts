@@ -101,7 +101,7 @@ import { checkinScheduleClock, type CheckinScheduleConfig } from "./lib/checkin-
 import { gameCheckinCommands, namedCheckinCommand } from "./lib/game-checkin-commands.ts";
 import { isPreviewRedeemSetting, redeemCodeCommands } from "./lib/redeem-code-commands.ts";
 import { createManualRedeemCommand, isManualRedeemCommand } from "./lib/redeem-code-manual.ts";
-import { createPreviewRedeemRunner } from "./lib/redeem-code-runner.ts";
+import { createPreviewRedeemRunner, recordedPreviewRole } from "./lib/redeem-code-runner.ts";
 import { createPlanetAutoRedeemRunner } from "./plugins/planet/auto-redeem.ts";
 import { createInternationalRedeemRunner } from "./lib/international-redeem-runner.ts";
 import { createCnAvailableRedeemRunner } from './lib/cn-available-redeem-runner.ts';
@@ -3448,7 +3448,10 @@ if (import.meta.main) {
             },
           };
         };
+      const codeJournal = fileURLToPath(new URL("data/redeemCodes/shared.json", root));
+      const codeHistoryFiles = ["manual.json", "cn-available-auto.json"].map(name => fileURLToPath(new URL(`data/redeemCodes/${name}`, root)));
       const preview = createPreviewRedeemRunner({
+        codeJournal, codeHistoryFiles,
         journal: fileURLToPath(new URL("data/redeemCodes/auto.json", root)),
         legacyJournal: legacyLotusDirectories.map(name =>
           fileURLToPath(new URL(`plugins/${name}/data/redeemCodes/auto.json`, root))),
@@ -3458,12 +3461,13 @@ if (import.meta.main) {
           const account = await checkinProfiles.previewRedeemAccount(qq, profileId, game);
           if (!account || signal?.aborted) return;
           const accountId = previewRedeemIdentity(account);
-          if (accountId) return { accountId, selectedUid: account.selectedUid };
+          if (accountId) return { accountId, selectedUid: account.selectedUid,
+            recordedRole: recordedPreviewRole(account.recordedRoles, account.selectedUid, game) };
         },
         readRoles: readCnRedeemRoles,
       });
-      const manualRedeem = createManualRedeemCommand(checkinProfiles, fileURLToPath(new URL("data/redeemCodes/manual.json", root)),
-        previewSignal, hoyoTransport);
+      const manualRedeem = createManualRedeemCommand(checkinProfiles, codeJournal,
+        previewSignal, hoyoTransport, { historyFiles: codeHistoryFiles });
       commands.registerModule(redeemCodeCommands(previewOptions, publicPreview, {
         profiles: checkinProfiles, signal: previewSignal, canRegister: canRegisterCheckin, hasHistory: preview.hasHistory,
       }, manualRedeem));
@@ -3487,6 +3491,7 @@ if (import.meta.main) {
       });
       const availableCodes = createCnAvailableCodeService({ transport: hoyoTransport, signal: previewSignal });
       const availableRedeem = createCnAvailableRedeemRunner({
+        codeJournal, codeHistoryFiles,
         journal: fileURLToPath(new URL("data/redeemCodes/cn-available-auto.json", root)), signal: previewSignal,
         lookup: (game, active) => availableCodes.query(game, active),
         listProfiles: checkinProfiles.listPreviewRedeemProfiles, readRoles: readCnRedeemRoles,

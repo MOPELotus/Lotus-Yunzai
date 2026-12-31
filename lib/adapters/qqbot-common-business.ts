@@ -34,7 +34,7 @@ import type { CheckinScheduleConfig } from '../checkin-schedule-plan.ts';
 import { createCheckinAudit } from '../checkin-audit.ts';
 import { createManualRedeemCommand } from '../redeem-code-manual.ts';
 import { redeemCodeCommands } from '../redeem-code-commands.ts';
-import { createPreviewRedeemRunner } from '../redeem-code-runner.ts';
+import { createPreviewRedeemRunner, recordedPreviewRole } from '../redeem-code-runner.ts';
 import { createInternationalRedeemRunner } from '../international-redeem-runner.ts';
 import { createCnAvailableRedeemRunner } from '../cn-available-redeem-runner.ts';
 import { createRedeemProfileAccess } from '../redeem-profile-access.ts';
@@ -111,20 +111,23 @@ export function createQqBotCommonBusiness(options: QqBotCommonBusinessOptions) {
   const availableSource = createCnAvailableCodeService({ signal, transport: transport });
   const readRoles = createRedeemProfileAccess(profiles, transport, { verify,
     notify: (profile, reply, active, check) => notify(profile.profileId, reply, active, check) });
-  const preview = createPreviewRedeemRunner({ journal: join(root, 'redeemCodes', 'auto.json'), current, signal,
+  const codeJournal = join(root, 'redeemCodes', 'shared.json');
+  const codeHistoryFiles = ['manual.json', 'cn-available-auto.json'].map(name => join(root, 'redeemCodes', name));
+  const preview = createPreviewRedeemRunner({ journal: join(root, 'redeemCodes', 'auto.json'), current, signal, codeJournal, codeHistoryFiles,
     lookup: game => previewSource.query(game), listProfiles: profiles.listPreviewRedeemProfiles,
     async readBinding({ qq, profileId }, game, active) {
       await verify(); active?.throwIfAborted();
       const account = await profiles.previewRedeemAccount(qq, profileId, game);
       const accountId = account && previewRedeemIdentity(account);
-      if (accountId) return { accountId, selectedUid: account!.selectedUid };
+      if (accountId) return { accountId, selectedUid: account!.selectedUid,
+        recordedRole: recordedPreviewRole(account!.recordedRoles, account!.selectedUid, game) };
     }, readRoles,
   });
   const international = createInternationalRedeemRunner(profiles, transport, { journal: join(root, 'redeemCodes', 'international-auto.json'),
     signal, current, notify: (profile, reply, active, check) => notify(profile.profileId, reply, active, check) });
-  const available = createCnAvailableRedeemRunner({ journal: join(root, 'redeemCodes', 'cn-available-auto.json'), signal, current,
+  const available = createCnAvailableRedeemRunner({ journal: join(root, 'redeemCodes', 'cn-available-auto.json'), signal, current, codeJournal, codeHistoryFiles,
     lookup: availableSource.query, listProfiles: () => profiles.listPreviewRedeemProfiles(signal), readRoles });
-  const manual = createManualRedeemCommand(profiles, join(root, 'redeemCodes', 'manual.json'), signal, transport, { profileScope: scope });
+  const manual = createManualRedeemCommand(profiles, codeJournal, signal, transport, { profileScope: scope, historyFiles: codeHistoryFiles });
   const wallet = createCloudGenshinWalletQuery({ readDomesticCloud: profiles.domesticCloudGenshin, readProfile: profiles.checkinSettings,
     transport: transport, profileScope: scope });
   const delivery = (context: CommandContext) => (context as CommandContext & { protocolDelivery?: ProtocolBusinessDelivery }).protocolDelivery;

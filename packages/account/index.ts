@@ -1263,7 +1263,8 @@ export function createProfileStore(directory: string | URL = new URL("../../data
       const raw = state.selected[game];
       const selectedUid = accountId(raw);
       if (raw !== undefined && raw !== null && raw !== "" && !selectedUid) return;
-      return { qq, profileId, revision, account: state.account, device: state.device, selectedUid };
+      return { qq, profileId, revision, account: state.account, device: state.device, selectedUid,
+        recordedRoles: normalizeGameRoles(state.roles[game]) };
     },
     async setPreviewRedeemSettings(qq: string, profileId: number, expectedRevision: string, enabled: boolean,
       games?: readonly Game[], signal?: AbortSignal, verify?: () => Promise<void>,

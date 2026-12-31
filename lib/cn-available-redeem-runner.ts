@@ -13,12 +13,13 @@ const names: Record<Game,string> = {gs:t('lib.redeem-code-runner.text_d1597c51ed
 const regions: Record<Game, readonly string[]> = {gs:['cn_gf01','cn_qd01'],sr:['prod_gf_cn','prod_qd_cn'],zzz:['prod_gf_cn','prod_qd_cn']};
 export function createCnAvailableRedeemRunner(options: {
  readonly journal:string; readonly signal:AbortSignal; readonly current?:()=>boolean;
+ readonly codeJournal?:string; readonly codeHistoryFiles?:readonly string[];
  readonly lookup:(game:Game,signal:AbortSignal)=>Promise<{readonly codes:readonly string[]}>;
  readonly listProfiles:()=>Promise<readonly PreviewProfile[]>;
  readonly readRoles:(profile:PreviewProfile,game:Game,signal:AbortSignal)=>Promise<PreviewRoleAccess|undefined>;
  readonly now?:()=>number; readonly wait?:(ms:number,signal:AbortSignal)=>Promise<void>;
 }) {
- const ledger=createManualRedeemLedger(options.journal,{current:options.current,signal:options.signal}), now=options.now??Date.now;
+ const ledger=createManualRedeemLedger(options.codeJournal??options.journal,{current:options.current,signal:options.signal,historyFiles:options.codeHistoryFiles}), now=options.now??Date.now;
  const wait=options.wait??((ms:number,signal:AbortSignal)=>delay(ms,undefined,{signal}));
  const blocked=new Map<string,number>();let running:Promise<void>|undefined;
  async function initialSweepComplete() {
