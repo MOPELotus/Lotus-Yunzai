@@ -134,3 +134,7 @@ Lotus-Yunzai 仅参考米游社官方前瞻页面（https://webstatic.mihoyo.com
 - 未采用范围：未复制 SDK 全部实现，未引入 SDK 整体错误注册表（registry）、自动重试策略、流式/新接口或上传上限等功能。
 
 参考 Marchen-orz/MiyoQian（固定 SHA：`55edd3c97b437a974d2f3e1197db2fc37409c5e8`）中 `exchange_scheduler.py` 的提前 12 小时/1 小时登录预检与距开抢 30 秒内跳过思想，适配至 Lotus-Yunzai 既有商城预约逻辑。实现上保留本地账号锁、登录绑定复核、取消及生命周期校验，预检耗时上限 10 秒且每窗口持久认领一次；检查登录 Cookie 恢复路径后读取商城账户以预热 `cookie_token`，不执行兑换 POST，也不改变预约状态或开抢时间。仅作思路参考，未引入原仓库的 Python 调度器、独立每日缓存、手动 `verify-login` 路由及相关 UI。
+
+基于固定版本 Lolomi（https://github.com/luleill/lolomi-calc/commit/2ce0b09b2f0df7fc95dd5958e2e13beb51aaa72d），保留原 Mulan/MIT 来源许可，用于适配既有单角色面板队伍条目的 RealTeam 真实队友参数。
+
+为既有单角色面板 Lolomi 队伍条目适配 RealTeam 真实队友参数，读取当前本人已验证同 UID 快照（绑定角色、版本与临时换装对象，不读共享 UID 文件、不全局缓存）独立重算队友属性并按实际命座、显示天赋级别、武器精炼与四件套补参，缺项沿用原 preset、档位比较保持预设，并保留 fork 吹葭与萍末门控。
