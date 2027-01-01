@@ -5326,7 +5326,8 @@
     "lib.game-profile-list.next-page": "{command}",
     "lib.game-profile-list.invalid-page": "页码无效，请输入 1 到 {pages} 之间的页码",
     "lib.game-profile-list.changed": "档案或会话已变化，请重新查询",
-    "lib.game-profile-list.render-fallback-log": "{command} 图片渲染失败（分类：{category}），已回退为文本。"
+    "lib.game-profile-list.render-fallback-log": "{command} 图片渲染失败（分类：{category}），已回退为文本。",
+    "lib.game-profile-commands.invalid-list-page": "档案列表页码格式不正确，请使用“第N页”格式（N为不带前导零的正整数），例如：{prefix}档案列表 第2页"
   },
   "parameters": {
     "lib.qqbot-guild-schedule.foreign-plan": {
@@ -7751,6 +7752,9 @@
     "lib.game-profile-list.render-fallback-log": {
       "command": "固定为#档案列表",
       "category": "在类型定义中包含backend/size-limit/drawing/aborted四种枚举"
+    },
+    "lib.game-profile-commands.invalid-list-page": {
+      "prefix": "命令前缀符号"
     }
   }
 }

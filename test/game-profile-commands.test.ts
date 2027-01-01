@@ -45,7 +45,7 @@ test("显式切档区分游戏，非法编号和尾参数不截断为有效操�
   for (const value of ["", "0", "01", "256", "9999", "-1", "2 extra", "abc"]) {
     expect(matchGameProfileCommand("#切换档案" + value)).toEqual({ kind: "invalid", game: "gs" });
   }
-  expect(matchGameProfileCommand("#档案列表 2")).toEqual({ kind: "invalid", game: "gs" });
+  expect(matchGameProfileCommand("#档案列表 2")).toEqual({ kind: "invalid", game: "gs", action: "list" });
   expect(matchGameProfileCommand("#切换角色2")).toBeUndefined();
 });
 

@@ -14,7 +14,7 @@ const entry = /^(?:#(原神|星铁|绝区零)?|([*＊%％]))(当前档案|档案
 export type GameProfileCommand = { readonly kind: "current"; readonly game?: Game }
   | { readonly kind: "list"; readonly game?: Game; readonly page?: number }
   | { readonly kind: "switch"; readonly game: Game; readonly profileId: number }
-  | { readonly kind: "invalid"; readonly game: Game };
+  | { readonly kind: "invalid"; readonly game: Game; readonly action?: "list" };
 type Scope = { readonly user: number | string; readonly signal: AbortSignal; readonly isCurrent: () => boolean; readonly isDelegated?: boolean };
 type Profiles = Pick<ReturnType<typeof createProfileStore>, "listIds" | "describe" | "requestSelectedContext">;
 type Defaults = Pick<ReturnType<typeof createGameProfileDefaults>, "read" | "select">;
@@ -28,6 +28,7 @@ export function matchGameProfileCommand(message: string): GameProfileCommand | u
   if (match[3] === "档案列表" && /^第[1-9]\d{0,4}页$/u.test(value)) {
     return { kind: "list", game, page: Number(value.slice(1, -1)) };
   }
+  if (match[3] === "档案列表" && value) return { kind: "invalid", game: game ?? "gs", action: "list" };
   if (match[3] !== "切换档案") return value ? { kind: "invalid", game: game ?? "gs" }
     : { kind: match[3] === "当前档案" ? "current" : "list", game };
   const profileId = Number(value);
@@ -45,7 +46,9 @@ export function createGameProfileCommands(profiles: Profiles, defaults: Defaults
       !scope.signal.aborted && scope.isCurrent();
     if (!active()) return;
     const selectedGames = command.game ? [command.game] : games;
-    if (command.kind === "invalid") return $t("lib.game-profile-commands.invalid", { max: MAX_PROFILE_ID, prefix: prefixes[command.game] });
+    if (command.kind === "invalid") return command.action === "list"
+      ? $t("lib.game-profile-commands.invalid-list-page", { prefix: prefixes[command.game] })
+      : $t("lib.game-profile-commands.invalid", { max: MAX_PROFILE_ID, prefix: prefixes[command.game] });
     const qq = String(scope.user);
     try {
       if (command.kind === "switch") {
