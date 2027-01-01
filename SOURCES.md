@@ -118,3 +118,19 @@ Lotus-Yunzai 仅参考米游社官方前瞻页面（https://webstatic.mihoyo.com
 本项目为原神、星铁角色面板新增的 9 张竖版星空背景图，系基于原 Miao 元素背景图通过 OpenAI 图像生成延展而成的派生资源，并非上游原文件。仓库中完整保留了原图及其原有来源许可，新增资源已分别记录对应的生成输入原文件及 SHA256 校验值。该派生资源继承原来源许可声明，不因经过图像生成处理而宣称原图版权消失或免除原有许可约束。
 
 `resources/builtin/games/miao/common/bg/long/SOURCES.json`
+
+- Guoba (`https://gitee.com/longhengmu/guoba-plugin-next`, commit `df3d947bbe3cbe2b79df61e904df66595670163b` / `df3d947b`, `GPL-3.0-or-later`)：仅作既有面板行为参考并独立实现，不复制源码。本轮去除 `GuobaSubform` 摘要最多前三普通字段限制，现全部普通字段可见，仍排除 `InputPassword` 及嵌套子表单，既有后端 `revision` 保护不变；Miao 帮助 JS 备份不在面板现 JSON 文件备份范围，无整仓采用。
+
+本轮基于原上游 yoimiya-kokomi/miao-plugin（固定 SHA 3c448ed204efb76657a8cfcca6ca9d133e12a269）对既有资源与数据范围共核对 48 个文件，其中 20 个文件实际变更，其余 28 张角色图片逐字节相同（不重新归属来源）。20 项实际变化包括：原神 7.3 下半卡池；星铁 4.8 艾莲（1514）与耀嘉音（1515）展示数据、技能 ID 映射及新增两头像；「雨天请勿排班」（23066）与「闪亮如她」（23067）光锥的 data/icon-s/icon/splash 及索引；SR 4.8 两期卡池及 ellen/astra 别名；花火 Pro 二魂文案 8% 改为 10%；以及两张既有欢愉光锥 splash 替换。
+
+本次仅对宿主索引执行局部合并（1514/1515 及 23066/23067），保留其余历史差异，非整仓同步且不引入新命令。兼容说明：上游角色 talentId 采用长 ID（1514001/1515001），但其 talent 对象仍保留短 ID（151401/151501），本地同时保留两种技能 ID 映射以避免现有数据无法识别；因此两角色 data 和角色总索引是有依据的适配结果，而非与上游逐字节一致。历史 Nanoka 来源记录、9 张 OpenAI long 背景及原图/许可均予保留。Miao 代码采用 MIT 许可，游戏文案与素材归原权利方所有，不宣称独立素材许可；本范围仅涵盖宿主原始资源数据，原生子仓算法另行记录（机器字段另有明确 SHA 与 hash）。
+
+### 共享 token 取消隔离与错误码参考
+
+- 上游参考：`tencent-connect/qqbot-nodejs`（SHA `f4196f8d5090322fb254421a8dde11df528e25c7`）
+- 采用范围：
+  - 参考 `src/protocol/api/token.ts` 的共享 token 等待隔离行为，在子仓 `api.ts` 中独立实现：共享刷新使用独立 `signal` 并受既有 12 秒 HTTP 超时约束，各调用方独立取消自身等待并在实际发起请求前检查 `signal`；保持 401 明确拒绝后仅刷新重试一次、不确定消息发送不重放的既有策略，并补充首位取消、后位取消、已取消调用方不发请求等离线回归。
+  - 参考同 SHA 下 `src/protocol/api/platform-errors.ts` 中已使用的错误码定义，将新审核码 `40034120` 与既有 `304023`、`304024` 同样归类为 `unknown`/`pending-audit`；补齐频控码 `40011003`、`40023001`、`40034133`、`40034145`、`40034146`、`40073001` 的 `rate-limit` 诊断（均保持不重放消息），并补充 `api-error-codes.test.ts` 离线回归。
+- 未采用范围：未复制 SDK 全部实现，未引入 SDK 整体错误注册表（registry）、自动重试策略、流式/新接口或上传上限等功能。
+
+参考 Marchen-orz/MiyoQian（固定 SHA：`55edd3c97b437a974d2f3e1197db2fc37409c5e8`）中 `exchange_scheduler.py` 的提前 12 小时/1 小时登录预检与距开抢 30 秒内跳过思想，适配至 Lotus-Yunzai 既有商城预约逻辑。实现上保留本地账号锁、登录绑定复核、取消及生命周期校验，预检耗时上限 10 秒且每窗口持久认领一次；检查登录 Cookie 恢复路径后读取商城账户以预热 `cookie_token`，不执行兑换 POST，也不改变预约状态或开抢时间。仅作思路参考，未引入原仓库的 Python 调度器、独立每日缓存、手动 `verify-login` 路由及相关 UI。
