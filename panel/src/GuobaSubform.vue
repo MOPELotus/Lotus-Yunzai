@@ -21,7 +21,7 @@ const dialog = () => editor.value instanceof HTMLDialogElement ? editor.value : 
 const heading = computed(() => props.schema.componentProps?.title ?? props.schema.label);
 const fields = computed(() => (props.schema.componentProps?.schemas ?? []).filter((item): item is Field => item.field !== undefined));
 const summaries = computed(() => fields.value.filter(item =>
-  item.component !== "InputPassword" && item.component !== "GSubForm").slice(0, 3));
+  item.component !== "InputPassword" && item.component !== "GSubForm"));
 const rows = computed<readonly Row[]>(() => props.edited?.rows ?? props.saved.rows.map((_, index) => ({ index, values: {} })));
 const target = computed(() => single.value ? rows.value[0] : position.value === null ? undefined : rows.value[position.value]);
 const stored = computed(() => target.value?.index == null ? undefined : props.saved.rows[target.value.index]);
