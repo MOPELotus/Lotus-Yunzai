@@ -76,7 +76,7 @@ async function run(binary: string, cwd: string, args: string[], signal?: AbortSi
       PATH: process.env.PATH, LC_ALL: "C", GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1",
       GIT_ALLOW_PROTOCOL: "file", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1",
       GIT_OPTIONAL_LOCKS: "0",
-    }, command, args[0] === "fetch" ? 180_000 : 45_000, signal, result => {
+    }, command, args[0] === "fetch" ? 600_000 : 45_000, signal, result => {
       if (result.code !== 0 || result.timedOut) console.warn($t("lib.update-checkout.git-failed", {
         step: args[0] ?? "git", code: result.timedOut ? "timeout" : result.code,
         details: sanitizeNativeDiagnostic(result.stderr),
