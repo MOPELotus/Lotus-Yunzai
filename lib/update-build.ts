@@ -1,6 +1,6 @@
 import { sanitizeRuntimeLog } from "./runtime-logs.ts";
 import { sanitizeNativeDiagnostic } from "./native-process.ts";
-import { retryableGitFetchFailure } from "./git-network-errors.ts";
+import { gitHttp1RetryRequired, retryableGitFetchFailure } from "./git-network-errors.ts";
 import { setTimeout as pause } from "node:timers/promises";
 import { createTranslator as createTextTranslator } from "../packages/i18n/index.ts";
 import messageCatalog from "../i18n/zh-CN.json";
@@ -164,16 +164,18 @@ export async function initializeUpdateSubmodules(
   const git = Bun.which("git", { PATH: env.PATH });
   if (!git) throw new Error(failure);
   const deadline = Date.now() + 15 * 60_000;
+  let useHttp1 = false;
   for (let attempt = 0; attempt < 3; attempt++) {
     signal?.throwIfAborted();
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     let diagnostic: { code: number; timedOut: boolean; stderr: string } | undefined;
     const success = await runUpdateProcess(directory, env,
-      [git, "submodule", "update", "--init", "--recursive", "--checkout"], remaining, signal,
+      [git, ...(useHttp1 ? ["-c", "http.version=HTTP/1.1"] : []), "submodule", "update", "--init", "--recursive", "--checkout"], remaining, signal,
       result => { diagnostic = result; });
     if (success) return;
     if (attempt === 2 || !diagnostic || !retryableGitFetchFailure(diagnostic.stderr, diagnostic.timedOut)) break;
+    if (gitHttp1RetryRequired(diagnostic.stderr)) useHttp1 = true;
     await pause(attempt === 0 ? 400 : 1000, undefined, { signal });
   }
   throw new Error(failure);

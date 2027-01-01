@@ -253,6 +253,8 @@ if (attempt === 1) {
   console.error(${JSON.stringify(transient ? "gnutls_handshake() failed: connection reset by peer" : "Authentication failed")});
   process.exit(1);
 }
+if (${transient} && !process.argv.includes("http.version=HTTP/1.1")) process.exit(9);
+if (process.argv.some(arg => arg.includes("sslVerify=false"))) process.exit(10);
 `, { mode: 0o700 });
       const code = `import { initializeUpdateSubmodules } from ${JSON.stringify(new URL("../lib/update-build.ts", import.meta.url).href)};
         await initializeUpdateSubmodules(${JSON.stringify(checkout)}, ${JSON.stringify(join(temporary, "cache"))});`;

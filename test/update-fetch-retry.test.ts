@@ -60,3 +60,55 @@ test('fetch failure diagnostics classify errors and never copy URLs or credentia
  expect(seen).toEqual([{stage:'fetch',attempt:1,exitCode:null,timedOut:false,retryable:false,failureKind:'process'}]);
  expect(JSON.stringify(seen)).not.toContain('private-token');
 });
+
+test('TLS and HTTP/2 fetch failures retry over HTTP/1.1 without changing proxy or TLS verification', async () => {
+ const { configureOutboundProxy } = await import('../packages/http/outbound-proxy.ts');
+ for (const reason of ['gnutls_handshake() failed: TLS connection was non-properly terminated', 'error: RPC failed; curl 92 HTTP/2 stream was not closed cleanly', 'curl: (92) Error in the HTTP2 framing layer']) {
+  configureOutboundProxy('http://127.0.0.1:18080');
+  try {
+   const original = ['git', '--no-pager', '-c', 'credential.helper=', 'fetch', '--atomic', '--', 'origin', 'main'];
+   const commands: string[][] = [], environments: NodeJS.ProcessEnv[] = [];
+   expect(await runUpdateFetch('.', { PATH: process.env.PATH }, original, undefined, {
+    pause: async () => {},
+    run: async (_directory, env, command, _timeout, _signal, diagnostic) => {
+     commands.push([...command]); environments.push({...env});
+     const compatible = command.includes('http.version=HTTP/1.1');
+     diagnostic?.({code:compatible ? 0 : 128,timedOut:false,stderr:compatible ? '' : reason});
+     return compatible;
+    },
+   })).toBe(true);
+   expect(commands).toHaveLength(2);
+   expect(commands[0]).toEqual(original);
+   expect(commands[1]).toEqual(['git','-c','http.version=HTTP/1.1',...original.slice(1)]);
+   expect(original).not.toContain('http.version=HTTP/1.1');
+   expect(environments[1]).toEqual(environments[0]);
+   expect(environments[1]?.HTTPS_PROXY).toBe('http://127.0.0.1:18080/');
+   expect(commands.flat().join(' ')).not.toMatch(/sslVerify=false|--insecure/);
+  } finally { configureOutboundProxy(undefined); }
+ }
+});
+
+test('ordinary HTTP failures preserve protocol choice and permanent TLS errors do not retry', async () => {
+ for (const reason of ['HTTP/2 503', 'SSL certificate problem: certificate has expired']) {
+  const commands: string[][] = [];
+  expect(await runUpdateFetch('.',{},['git','fetch'],undefined,{
+   pause: async()=>{},
+   run: async(_directory,_env,command,_timeout,_signal,diagnostic)=>{commands.push([...command]);diagnostic?.({code:128,timedOut:false,stderr:reason});return false},
+  })).toBe(false);
+  expect(commands).toHaveLength(reason.includes('503') ? 3 : 1);
+  expect(commands.every(command=>!command.includes('http.version=HTTP/1.1'))).toBe(true);
+ }
+});
+
+test('HTTP/1.1 compatibility remains bounded to the existing retry budget and is diagnosed', async () => {
+ const commands: string[][] = [], diagnostics: unknown[] = [];
+ expect(await runUpdateFetch('.',{},['git','fetch'],undefined,{
+  pause:async()=>{},diagnostic:row=>{diagnostics.push(row)},
+  run:async(_directory,_env,command,_timeout,_signal,diagnostic)=>{commands.push([...command]);diagnostic?.({code:128,timedOut:false,stderr:'gnutls_handshake() failed: TLS connection was non-properly terminated'});return false},
+ })).toBe(false);
+ expect(commands).toEqual([['git','fetch'],['git','-c','http.version=HTTP/1.1','fetch'],['git','-c','http.version=HTTP/1.1','fetch']]);
+ expect(diagnostics).toHaveLength(3);
+ expect(diagnostics[0]).not.toHaveProperty('httpVersion');
+ expect(diagnostics[1]).toMatchObject({attempt:2,httpVersion:'HTTP/1.1'});
+ expect(diagnostics[2]).toMatchObject({attempt:3,httpVersion:'HTTP/1.1'});
+});

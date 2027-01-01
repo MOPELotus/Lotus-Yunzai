@@ -3,7 +3,7 @@ import { runUpdateProcess } from "./update-build.ts";
 import { getOutboundProxyAddress } from "../packages/http/outbound-proxy.ts";
 
 export { retryableGitFetchFailure } from "./git-network-errors.ts";
-import { retryableGitFetchFailure } from "./git-network-errors.ts";
+import { gitHttp1RetryRequired, retryableGitFetchFailure } from "./git-network-errors.ts";
 
 export interface UpdateFetchDiagnostic {
   readonly stage: "fetch";
@@ -13,6 +13,7 @@ export interface UpdateFetchDiagnostic {
   readonly retryable: boolean;
   readonly failureKind: string;
   readonly httpStatus?: number;
+  readonly httpVersion?: "HTTP/1.1";
 }
 export function updateFetchDiagnostic(stderr: string, attempt: number, code: number | null, timedOut: boolean): UpdateFetchDiagnostic {
   const status = /(?:HTTP(?:\/[\d.]+)?|returned error:|status(?: code)?)[^\r\n]*?\b([45]\d{2})\b/i.exec(stderr)?.[1];
@@ -41,6 +42,7 @@ export async function runUpdateFetch(
   const diagnosticLog = options?.diagnostic ?? ((result: UpdateFetchDiagnostic) => console.warn("[update-fetch]", result));
   const proxy = getOutboundProxyAddress();
   const networkEnv = proxy ? { ...env, HTTP_PROXY: proxy, HTTPS_PROXY: proxy, http_proxy: proxy, https_proxy: proxy } : env;
+  let useHttp1 = false;
   for (let attempt = 0; attempt < 3; attempt++) {
     signal?.throwIfAborted();
     let rejectAbort!: (reason?: unknown) => void;
@@ -53,7 +55,8 @@ export async function runUpdateFetch(
       let success: boolean;
       try {
         success = await Promise.race([
-          run(directory, networkEnv, command, 15000, signal, result => { diagnostic = result; }),
+          run(directory, networkEnv, useHttp1 ? [command[0]!, "-c", "http.version=HTTP/1.1", ...command.slice(1)] : command,
+            15000, signal, result => { diagnostic = result; }),
           aborted,
         ]);
       } catch {
@@ -63,9 +66,11 @@ export async function runUpdateFetch(
       }
       signal?.throwIfAborted();
       if (success) return true;
-      diagnosticLog(updateFetchDiagnostic(diagnostic?.stderr ?? "",attempt+1,diagnostic?.code ?? null,diagnostic?.timedOut ?? false));
+      diagnosticLog({ ...updateFetchDiagnostic(diagnostic?.stderr ?? "",attempt+1,diagnostic?.code ?? null,diagnostic?.timedOut ?? false),
+        ...(useHttp1 && { httpVersion: "HTTP/1.1" as const }) });
       if (attempt === 2 || !diagnostic ||
           !retryableGitFetchFailure(diagnostic.stderr, diagnostic.timedOut)) return false;
+      if (gitHttp1RetryRequired(diagnostic.stderr)) useHttp1 = true;
       const ms = attempt === 0 ? 400 : 1000;
       await Promise.race([
         options?.pause ? options.pause(ms, signal) : pause(ms, undefined, { signal }),
