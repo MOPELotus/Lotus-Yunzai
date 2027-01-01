@@ -3,6 +3,7 @@ import messageCatalog from "../i18n/zh-CN.json";
 const $t = createTextTranslator("core", messageCatalog.messages);
 import { isMap, parseDocument } from "yaml";
 import { readLocalConfig } from "./config.ts";
+import { isGitRevision } from "./local-git.ts";
 import { GlobalConfigWriteError, updateLocalConfiguration } from "./lotus-global-config-write.ts";
 import { HandlerScope } from "./plugins/handler.ts";
 import { legacyHostCronTimeZone, LegacyTasks } from "./plugins/tasks.ts";
@@ -119,7 +120,7 @@ export function createUpdateNotices(options: {
     apply,
     interrupt,
     markSeen(result: UpdateAvailability) {
-      if (options.signal.aborted || !result.behind || !result.candidate || !/^[a-f\d]{40}$/u.test(result.candidate)) return;
+      if (options.signal.aborted || !result.behind || !result.candidate || !isGitRevision(result.candidate)) return;
       seen.add(result.candidate);
       if (seen.size > 64) seen.delete(seen.values().next().value!);
     },

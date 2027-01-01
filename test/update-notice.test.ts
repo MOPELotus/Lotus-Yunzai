@@ -55,23 +55,23 @@ test("宿主更新前中止候选检查，遇到未知通知回执不向同一 S
   }
 });
 
-test("a successfully displayed manual candidate suppresses that exact notice while a new candidate and rejected sends remain eligible", async () => {
+test.each([40, 64])("a displayed %i-character candidate suppresses its notice while new candidates and rejected sends remain eligible", async (revisionLength) => {
   const originalJobs = new Set(Object.keys(scheduledJobs));
   const lifecycle = new AbortController();
-  let candidate = "b".repeat(40), sends = 0;
+  let candidate = "b".repeat(revisionLength), sends = 0;
   const notices = createUpdateNotices({
     signal: lifecycle.signal, accepting: () => true,
-    async read() { return { branch: "main", current: "a".repeat(40), candidate, behind: 1, ahead: 0, dirty: false }; },
+    async read() { return { branch: "main", current: "a".repeat(revisionLength), candidate, behind: 1, ahead: 0, dirty: false }; },
     async send() { sends++; return sends === 1 ? "rejected" : "confirmed"; },
   });
   try {
     notices.apply({ update_notice: true, update_notice_cron: "0 0 0 1 1 *" });
     const job = Object.values(scheduledJobs).find(job => !originalJobs.has(job.name))!;
-    notices.markSeen({ branch: "main", current: "a".repeat(40), candidate, behind: 1, dirty: false });
+    notices.markSeen({ branch: "main", current: "a".repeat(revisionLength), candidate, behind: 1, dirty: false });
     job.invoke();
     await Bun.sleep(0);
     expect(sends).toBe(0);
-    candidate = "c".repeat(40);
+    candidate = "c".repeat(revisionLength);
     job.invoke();
     await Bun.sleep(0);
     expect(sends).toBe(1);
