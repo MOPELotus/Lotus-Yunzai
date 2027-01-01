@@ -117,6 +117,7 @@ export interface MiyousheShopPlan extends MiyousheOverviewTarget {
   opensAt: number;
   message: string;
   attempts: number;
+  loginPrechecks?: number[];
   finishedAt?: number;
   receipt?: "pending" | "claimed";
 }
@@ -135,6 +136,7 @@ interface Options {
   readonly now?: () => number;
   readonly inspect: (target: MiyousheOverviewTarget, goodsId: string, signal?: AbortSignal,
     verifyBinding?: () => Promise<void>) => Promise<MiyousheShopInspection>;
+  readonly preflight?: (target: MiyousheOverviewTarget, signal: AbortSignal, verifyBinding: () => Promise<void>) => Promise<void>;
   readonly submit?: (plan: Readonly<MiyousheShopPlan>, signal?: AbortSignal,
     verifyBinding?: () => Promise<void>, manual?: ShopManualVerification,
     firstDispatchAllowed?: () => boolean) => Promise<MiyousheShopExchangeResult>;
@@ -190,6 +192,8 @@ function validPlan(value: unknown): value is MiyousheShopPlan {
     (plan.type === 1 || plan.type === 2) && natural(plan.price) && natural(plan.opensAt) &&
     natural(plan.createdAt) && natural(plan.attempts) && typeof plan.status === "string" &&
     Object.hasOwn(statusMessage, plan.status) && typeof plan.immediate === "boolean" &&
+    (plan.loginPrechecks === undefined || (Array.isArray(plan.loginPrechecks) &&
+      plan.loginPrechecks.every(lead => lead === 43_200_000 || lead === 3_600_000))) &&
     (plan.bindingStamp === undefined || matching(plan.bindingStamp, /^[a-f0-9]{64}$/u));
 }
 
@@ -380,7 +384,7 @@ function owned(data: Store, target: MiyousheOverviewTarget, id: string) {
 }
 
 export function createMiyousheShopPlans({
-  file, legacyFiles = [], profileDirectory, now = Date.now, inspect, submit, manualRelay, receiptRoute, tracking,
+  file, legacyFiles = [], profileDirectory, now = Date.now, inspect, submit, manualRelay, receiptRoute, tracking, preflight,
 }: Options) {
   const store = createStore(resolvePath(file), legacyFiles);
   const profiles = createProfileStore(profileDirectory);
@@ -922,11 +926,62 @@ export function createMiyousheShopPlans({
 
   let selecting: Promise<Promise<void>[]> | undefined;
   const running = new Map<string, Promise<void>>();
+  function precheckLead(plan: MiyousheShopPlan) {
+    const remaining = plan.opensAt - now();
+    const lead = remaining > 3_600_000 ? 43_200_000 : 3_600_000;
+    return plan.bindingStamp && !plan.manualSessionExpected && remaining > 30_000 && remaining <= lead &&
+      !plan.loginPrechecks?.includes(lead) ? lead : undefined;
+  }
+  async function precheck(plan: MiyousheShopPlan, signal?: AbortSignal) {
+    if (!preflight || signal?.aborted || !plan.bindingStamp || plan.manualSessionExpected) return;
+    const lead = precheckLead(plan);
+    if (lead === undefined) return;
+    await store.withAccount(plan.accountId, async () => {
+      let acquired = false;
+      const claimed = await update(plan.id, "scheduled", current => {
+        const left = current.opensAt - now();
+        if (left <= 30_000 || left > lead || (lead === 43_200_000 && left <= 3_600_000) ||
+            current.loginPrechecks?.includes(lead) || current.bindingStamp !== plan.bindingStamp) return;
+        current.loginPrechecks = [...(current.loginPrechecks ?? []), lead];
+        acquired = true;
+      });
+      if (!acquired || !claimed || claimed.status !== "scheduled") return;
+      const timeout = AbortSignal.timeout(Math.max(1, Math.min(10_000, claimed.opensAt - now() - 30_000)));
+      const bounded = AbortSignal.any([timeout, ...(signal ? [signal] : [])]);
+      const target = { qq: plan.qq, profileId: plan.profileId };
+      const verify = async () => {
+        bounded.throwIfAborted();
+        const current = (await store.read()).plans.find(item => item.id === plan.id);
+        if (!current || current.status !== "scheduled" || current.bindingStamp !== plan.bindingStamp ||
+            current.opensAt - now() <= 30_000) throw new DOMException("", "AbortError");
+        const booked = await binding(target);
+        if (booked.accountId !== plan.accountId || booked.stamp !== plan.bindingStamp) conflict(details.changed);
+        bounded.throwIfAborted();
+      };
+      try {
+        await verify();
+        await new Promise<void>((resolve, reject) => {
+          const abort = () => reject(bounded.reason);
+          bounded.addEventListener("abort", abort, { once: true });
+          if (bounded.aborted) abort();
+          void Promise.resolve().then(() => { bounded.throwIfAborted(); return preflight(target, bounded, verify); }).then(resolve, reject)
+            .finally(() => bounded.removeEventListener("abort", abort));
+        });
+        await verify();
+      }
+      catch { /* Preparation never changes the reservation or retries a redemption. */ }
+    });
+  }
   function select(signal?: AbortSignal) {
     return selecting ??= (async () => {
       await recover(() => true);
       if (!submit || signal?.aborted) return [];
       for (const plan of (await store.read()).plans.sort((a, b) => a.opensAt - b.opensAt)) {
+        if (preflight && plan.status === "scheduled" && precheckLead(plan) !== undefined && !running.has(plan.accountId)) {
+          const job = precheck(plan, signal).finally(() => { running.delete(plan.accountId); });
+          running.set(plan.accountId, job);
+          continue;
+        }
         if (plan.status === "scheduled" && (!plan.trackingId || (tracking && plan.bindingStamp)) &&
             (!plan.manualSessionExpected || immediateVerification.has(plan.id) || now() > plan.opensAt + maxDelay) &&
             plan.opensAt <= now() + (plan.trackingId && natural(plan.preStartMs) ? Math.max(preparingLead, Math.min(30_000, plan.preStartMs)) : preparingLead) &&

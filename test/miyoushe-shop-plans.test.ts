@@ -814,3 +814,70 @@ test("社区商品V4续接复核当前账号目标与余额，未知结果重启
     expect(posts).toBe(changed ? 1 : 2);
   });
 });
+
+test("scheduled login prechecks persist both windows and never submit early", () => fixture(async ({ file, profileDirectory }) => {
+  let at = startTime, checks = 0, writes = 0;
+  const opensAt = startTime + 13 * 3_600_000;
+  const options = { file, profileDirectory, now: () => at,
+    inspect: () => inspection({ ...mockGood, status: "scheduled" as const, opensAt }),
+    preflight: async (_target: unknown, signal: AbortSignal, verify: () => Promise<void>) => {
+      signal.throwIfAborted(); await verify(); checks++;
+    },
+    submit: async () => { writes++; return "succeeded" as const; },
+  };
+  let shop = createMiyousheShopPlans(options);
+  await shop.reserve(target, { ...body, immediate: false });
+  await shop.scan(); expect(checks).toBe(0);
+  at += 3_600_000;
+  await Promise.all([shop.scan(), shop.scan()]); expect(checks).toBe(1);
+  shop = createMiyousheShopPlans(options);
+  await shop.scan(); expect(checks).toBe(1);
+  at = opensAt - 3_600_000;
+  await shop.scan(); expect(checks).toBe(2);
+  at = opensAt - 30_000;
+  await shop.scan(); expect(checks).toBe(2);
+  expect(writes).toBe(0);
+  expect((await shop.list(target)).plans[0]).toMatchObject({ status: "scheduled", opensAt });
+}));
+
+test("late startup skips the missed twelve-hour window and cancellation invalidates preflight", () => fixture(async ({ file, profileDirectory }) => {
+  let at = startTime, calls = 0;
+  const opensAt = at + 1_800_000;
+  const entered = gate(), resume = gate();
+  const shop = createMiyousheShopPlans({ file, profileDirectory, now: () => at,
+    inspect: () => inspection({ ...mockGood, status: "scheduled" as const, opensAt }),
+    async preflight(_target, _signal, verify) {
+      calls++; entered.resolve(); await resume.promise; await verify(); throw Error("must not continue");
+    },
+    async submit() { throw Error("no redemption expected"); },
+  });
+  const plan = await shop.reserve(target, { ...body, immediate: false });
+  const scan = shop.scan(); await entered.promise;
+  await shop.cancel(target, plan.id); resume.resolve(); await scan;
+  expect(calls).toBe(1);
+  const saved = JSON.parse(await readFile(file, "utf8"));
+  expect(saved.plans[0].loginPrechecks).toEqual([3_600_000]);
+  expect(saved.plans[0].status).toBe("cancelled");
+}));
+
+test("precheck cutoff skips a newly discovered reservation and lifecycle abort releases the job", () => fixture(async ({ file, profileDirectory }) => {
+  let at = startTime, calls = 0;
+  const opensAt = startTime + 1_800_000;
+  const entered = gate(), lifecycle = new AbortController();
+  const options = { file, profileDirectory, now: () => at,
+    inspect: () => inspection({ ...mockGood, status: "scheduled" as const, opensAt }),
+    async preflight() { calls++; entered.resolve(); await new Promise<void>(() => {}); },
+    async submit() { throw Error("no redemption expected"); },
+  };
+  const shop = createMiyousheShopPlans(options);
+  await shop.reserve(target, { ...body, immediate: false });
+  at = opensAt - 30_000;
+  await shop.scan(); expect(calls).toBe(0);
+  at = startTime;
+  const pending = shop.scan(lifecycle.signal);
+  await entered.promise;
+  lifecycle.abort();
+  await pending;
+  expect(calls).toBe(1);
+  expect((await shop.list(target)).plans[0]).toMatchObject({ status: "scheduled" });
+}));

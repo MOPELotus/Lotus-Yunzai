@@ -3551,6 +3551,28 @@ if (import.meta.main) {
       const shopClient = createProfileHoyoClient(checkinProfiles, hoyoTransport);
       shopPlans = createMiyousheShopPlans({
         file: fileURLToPath(new URL("data/coinShop/plans.json", root)), profileDirectory,
+        async preflight(target, signal, verifyBinding) {
+          await verifyBinding();
+          const warming = createProfileHoyoClient({ ...checkinProfiles,
+            async saveRefreshedCredentials(...args: Parameters<typeof checkinProfiles.saveRefreshedCredentials>) {
+              await verifyBinding();
+              signal.throwIfAborted();
+              return checkinProfiles.saveRefreshedCredentials(...args);
+            },
+          }, async (url, init) => {
+            await verifyBinding();
+            const response = await (hoyoTransport ?? fetch)(url, { ...init, signal });
+            await verifyBinding();
+            return response;
+          });
+          const account = await checkinProfiles.accountContext(target.qq, target.profileId);
+          const login = await warming.checkLoginCookie(account, { signal });
+          if (login.state !== "valid" && login.state !== "recovered") throw new Error();
+          await verifyBinding();
+          const refreshed = await checkinProfiles.accountContext(target.qq, target.profileId);
+          await warming.fetchMiyousheShopAccount(refreshed, { signal, verifyBinding, includeAddresses: false });
+          await verifyBinding();
+        },
         legacyFiles: legacyLotusDirectories.map(id => ({ id,
           file: fileURLToPath(new URL(`plugins/${id}/data/coinShop/plans.json`, root)),
         })),
