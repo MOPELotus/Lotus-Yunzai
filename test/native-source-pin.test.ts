@@ -15,11 +15,16 @@ test("reviewed source pins apply only to the selected component, release and sup
   const pin = nativeSourcePin("tuneweave", "v1.1.0", cpu)!;
   expect(pin.revision).toBe("6d7df9da27fff91de9cff4d7b460237afe5db07f");
   expect(pin.sourceSha256).toBe("db26a4c9b72bc5aedfb48f4a0bfed3c4695b0e9456e03c722f718bd0502b2e16");
+  const next = nativeSourcePin("tuneweave", "v1.2.0", cpu)!;
+  expect(next.revision).not.toBe(pin.revision);
+  expect(next.sourceSha256).not.toBe(pin.sourceSha256);
+  expect(next.paths).toEqual(pin.paths);
   expect(nativeSourcePin("tuneweave", "1.1.1", cpu)).toBeUndefined();
   expect(nativeSourcePin("valkey", "1.1.0", cpu)).toBeUndefined();
   const unsupportedHosts: NativeCpu[] = [{ ...cpu, platform: "win32" }, { ...cpu, arch: "arm64" }, { ...cpu, system: "non-glibc" }];
   for (const host of unsupportedHosts) {
     expect(nativeSourcePin("tuneweave", "1.1.0", host)).toBeUndefined();
+    expect(nativeSourcePin("tuneweave", "1.2.0", host)).toBeUndefined();
   }
 });
 

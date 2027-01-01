@@ -19,9 +19,17 @@ const tuneweave = Object.freeze({
     "/THIRD_PARTY_NOTICES.md", "/licenses/*.txt", "/docs/recent-history.md",
     ...["rs", "toml", "lock", "json", "proto", "md", "txt", "cjs"].map(extension => `/crates/**/*.${extension}`)]),
 });
+const tuneweave120 = Object.freeze({
+  ...tuneweave,
+  revision: "7468942bd394638382e6f551be5b0b495dbe4e70",
+  sourceSha256: "20e6122fbe364d56c613c35e1a5cc6f9410a550989c513ae454cff04b89cac95",
+});
 
 export function nativeSourcePin(component: string, version: string, cpu: NativeCpu): NativeSourcePin | undefined {
-  if (component === "tuneweave" && version.replace(/^v/u, "") === "1.1.0" && nativeSourceSupported(cpu)) return tuneweave;
+  if (component !== "tuneweave" || !nativeSourceSupported(cpu)) return;
+  const release = version.replace(/^v/u, "");
+  if (release === "1.1.0") return tuneweave;
+  if (release === "1.2.0") return tuneweave120;
 }
 
 export function validNativeSourcePin(pin: NativeSourcePin): boolean {

@@ -138,3 +138,6 @@ Lotus-Yunzai 仅参考米游社官方前瞻页面（https://webstatic.mihoyo.com
 基于固定版本 Lolomi（https://github.com/luleill/lolomi-calc/commit/2ce0b09b2f0df7fc95dd5958e2e13beb51aaa72d），保留原 Mulan/MIT 来源许可，用于适配既有单角色面板队伍条目的 RealTeam 真实队友参数。
 
 为既有单角色面板 Lolomi 队伍条目适配 RealTeam 真实队友参数，读取当前本人已验证同 UID 快照（绑定角色、版本与临时换装对象，不读共享 UID 文件、不全局缓存）独立重算队友属性并按实际命座、显示天赋级别、武器精炼与四件套补参，缺项沿用原 preset、档位比较保持预设，并保留 fork 吹葭与萍末门控。
+
+
+TuneWeave v1.2.0（API v1，MIT OR Apache-2.0）已于 2027-01-01T14:00:12Z 正式发布（非预发布）。本次运行时依赖升级在保留 1.1.0 原 6d7df9da pin 基础上，为 Linux glibc x64 既有托管源码构建新增固定提交 7468942bd394638382e6f551be5b0b495dbe4e70 与 source SHA-256/构建收据绑定；其他平台沿用正式 release 与 checksum。
