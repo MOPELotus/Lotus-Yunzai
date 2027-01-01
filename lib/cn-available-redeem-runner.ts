@@ -13,13 +13,13 @@ const names: Record<Game,string> = {gs:t('lib.redeem-code-runner.text_d1597c51ed
 const regions: Record<Game, readonly string[]> = {gs:['cn_gf01','cn_qd01'],sr:['prod_gf_cn','prod_qd_cn'],zzz:['prod_gf_cn','prod_qd_cn']};
 export function createCnAvailableRedeemRunner(options: {
  readonly journal:string; readonly signal:AbortSignal; readonly current?:()=>boolean;
- readonly codeJournal?:string; readonly codeHistoryFiles?:readonly string[];
+ readonly codeJournal?:string; readonly codeHistoryFiles?:readonly string[]; readonly previewHistoryFiles?:readonly string[];
  readonly lookup:(game:Game,signal:AbortSignal)=>Promise<{readonly codes:readonly string[]}>;
  readonly listProfiles:()=>Promise<readonly PreviewProfile[]>;
  readonly readRoles:(profile:PreviewProfile,game:Game,signal:AbortSignal)=>Promise<PreviewRoleAccess|undefined>;
  readonly now?:()=>number; readonly wait?:(ms:number,signal:AbortSignal)=>Promise<void>;
 }) {
- const ledger=createManualRedeemLedger(options.codeJournal??options.journal,{current:options.current,signal:options.signal,historyFiles:options.codeHistoryFiles}), now=options.now??Date.now;
+ const ledger=createManualRedeemLedger(options.codeJournal??options.journal,{current:options.current,signal:options.signal,historyFiles:options.codeHistoryFiles,previewHistoryFiles:options.previewHistoryFiles}), now=options.now??Date.now;
  const wait=options.wait??((ms:number,signal:AbortSignal)=>delay(ms,undefined,{signal}));
  const blocked=new Map<string,number>();let running:Promise<void>|undefined;
  async function initialSweepComplete() {
@@ -59,8 +59,9 @@ export function createCnAvailableRedeemRunner(options: {
        if(lastSubmit!==undefined){const ms=Math.max(0,6000-(now()-lastSubmit));if(ms)await wait(ms,signal);}
        signal.throwIfAborted();attempted=true;lastSubmit=now();
        const result=await access.submit(code,role,signal);
-       if(result.status==='succeeded'||result.status==='already-used'||result.status==='unknown')await claim.finish(result.status);
-       else await claim.retryAfter(result.retryAfterLogin||result.status==='rate-limited'?30*60000:24*60*60000);
+       if(result.retryAfterLogin)await claim.retryAfter(30*60000,'login');
+       else if(result.status==='rate-limited')await claim.retryAfter(30*60000,'rate-limit');
+       else await claim.finish(result.status);
        confirmed ||= result.status==='succeeded'||result.status==='already-used';
        if(result.status!=='unknown')lines.push(`${code}：${redeemResultText[result.status]}`);
        if(result.retryAfterLogin||['unknown','blocked','rate-limited'].includes(result.status)){

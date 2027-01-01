@@ -22,9 +22,9 @@ export function isManualRedeemCommand(input: string) {
 export function createManualRedeemCommand(
   profiles: Pick<ReturnType<typeof createProfileStore>, "internationalRedeemContext" | "requestSelectedContext" | "accountContext" | "selectedShopRoleUid" | "saveRefreshedCredentials" | "saveRoles" | "credentialRefreshScope">,
   ledgerFile: string, signal: AbortSignal, transport: Parameters<typeof openHoYoLabRedemption>[2],
-  options: { readonly profileScope?: GameCommandIdentity; readonly historyFiles?: readonly string[]; readonly batchWait?: (milliseconds: number, signal: AbortSignal) => Promise<unknown> } = {},
+  options: { readonly profileScope?: GameCommandIdentity; readonly historyFiles?: readonly string[]; readonly previewHistoryFiles?: readonly string[]; readonly batchWait?: (milliseconds: number, signal: AbortSignal) => Promise<unknown> } = {},
 ) {
-  const ledger = createManualRedeemLedger(ledgerFile, { current: options.profileScope?.current, signal: options.profileScope ? AbortSignal.any([signal, options.profileScope.signal]) : signal, historyFiles: options.historyFiles }), domesticClient = createHoyoClient(transport, { profiles, exchange: createCredentialExchange(transport), scope: profiles.credentialRefreshScope, syncRoles: true });
+  const ledger = createManualRedeemLedger(ledgerFile, { current: options.profileScope?.current, signal: options.profileScope ? AbortSignal.any([signal, options.profileScope.signal]) : signal, historyFiles: options.historyFiles, previewHistoryFiles: options.previewHistoryFiles }), domesticClient = createHoyoClient(transport, { profiles, exchange: createCredentialExchange(transport), scope: profiles.credentialRefreshScope, syncRoles: true });
   const batches = new Set<string>();
   const single = async (message: string, context: CommandContext, outcome?: (value: ManualRedeemBatchOutcome) => void,
     batchBinding?: BatchBinding) => {

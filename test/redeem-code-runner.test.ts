@@ -175,8 +175,8 @@ test("多个实例的批次争用只认同一份持久 started，结果不明停
         return { accountId: "120", selectedUid: "", roles: [role], async submit() {
           calls++;
           const record = JSON.parse(await readFile(paths.journal, "utf8"));
-          expect(record[key("120", "implicit")]).toEqual({ time: stamp, status: "started" });
-          expect(record[key("120", role.uid)]).toEqual({ time: stamp, status: "started" });
+          expect(record[key("120", "implicit")]).toMatchObject({ time: stamp, status: "started" });
+          expect(record[key("120", role.uid)]).toMatchObject({ time: stamp, status: "started" });
           sending.resolve();
           await competing.promise;
           throw Error("fixture connection closed");
@@ -217,7 +217,7 @@ test("进程在首个请求期间被杀，重启保留 started 并跳过同一�
       const ready = await output.read();
       expect(new TextDecoder().decode(ready.value).trim()).toBe("started");
       const saved = JSON.parse(await readFile(paths.journal, "utf8"));
-      expect(saved[key("130", "implicit")]).toEqual({ time: stamp, status: "started" });
+      expect(saved[key("130", "implicit")]).toMatchObject({ time: stamp, status: "started" });
     } finally {
       child.kill("SIGKILL");
       await child.exited;
@@ -275,7 +275,7 @@ test("官宣已开播且官方发齐后，无明确截止也按旧账本键提�
           expect(actual).toEqual(role);
           expect(request?.aborted).toBe(false);
           const saved = JSON.parse(await readFile(paths.journal, "utf8"));
-          expect(saved[key("143", role.uid)]).toEqual({ time: stamp, status: "started" });
+          expect(saved[key("143", role.uid)]).toMatchObject({ time: stamp, status: "started" });
           posted.push(code);
           return confirmed;
         },

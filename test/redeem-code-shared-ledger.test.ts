@@ -85,3 +85,44 @@ test('a duplicate held by another entry inherits its deadline without extending 
  let calls=0;await runners(p,async()=>{calls++;return{status:'succeeded'};}).preview().scan();
  const doc=await Bun.file(p.auto).json();const retry=(Object.values(doc) as Record<string,unknown>[]).find(v=>v?.status==='retry-login');expect(retry?.retryAt).toBe(deadline);expect(calls).toBe(0);
 }));
+for(const release of [false,true])test(`a code held by another entry does not lose later preview codes when ${release?'released':'confirmed'}`,()=>fixture(async p=>{
+ const target={uid:'123456789',region:'cn_gf01'},codes=['CODE-A','CODE-B','CODE-C'];let clock=Date.now();const submitted:string[]=[];
+ const ledger=createManualRedeemLedger(p.shared),held=await ledger.claim('12','gs',target,codes[0]!);expect(held).toBeDefined();
+ const options={journal:p.auto,codeJournal:p.shared,now:()=>clock,wait:async(ms:number)=>{clock+=ms;},lookup:async()=>({...batch,game:'gs',codes:codes.map(code=>({code}))}),listProfiles:async()=>[{...profile,games:['gs' as const]}],readRoles:async()=>({...access(async(code)=>{submitted.push(code);return{status:'succeeded'};}),roles:[target],selectedUid:target.uid})};
+ await createPreviewRedeemRunner(options).scan();expect(submitted).toEqual(['CODE-B','CODE-C']);
+ const doc=await Bun.file(p.auto).json();expect((Object.values(doc) as any[]).some(v=>v?.status==='retry-code')).toBe(true);
+ if(release)await held!.release();else await held!.finish('succeeded');clock+=5*60000;
+ await createPreviewRedeemRunner(options).scan();expect(submitted).toEqual(release?['CODE-B','CODE-C','CODE-A']:['CODE-B','CODE-C']);
+ await createPreviewRedeemRunner(options).scan();expect(submitted).toHaveLength(release?3:2);
+}));
+for(const status of ['invalid','expired','rate-limited'] as const)test(`catalogue ${status} keeps its own shared-ledger outcome and preserves later preview codes`,()=>fixture(async p=>{
+ const target={uid:'123456789',region:'cn_gf01'};let clock=Date.now();const submitted:string[]=[];
+ const common={codeJournal:p.shared,listProfiles:async()=>[{...profile,games:['gs' as const]}]};
+ await createCnAvailableRedeemRunner({...common,journal:p.cn,signal:new AbortController().signal,lookup:async()=>({codes:['CODE-A']}),readRoles:async()=>({...access(async()=>({status})),roles:[target],selectedUid:target.uid})}).run();
+ const existing=await createManualRedeemLedger(p.shared).entry('12','gs',target,'code-a');expect(existing?.status).toBe(status==='rate-limited'?'retry-rate-limit':'finished');
+ const options={...common,journal:p.auto,now:()=>clock,wait:async(ms:number)=>{clock+=ms;},lookup:async()=>({...batch,game:'gs',codes:['CODE-A','CODE-B','CODE-C'].map(code=>({code}))}),readRoles:async()=>({...access(async(code)=>{submitted.push(code);return{status:'succeeded'};}),roles:[target],selectedUid:target.uid})};
+ await createPreviewRedeemRunner(options).scan();expect(submitted).toEqual(status==='rate-limited'?[]:['CODE-B','CODE-C']);
+ if(status==='rate-limited'){
+  const doc=await Bun.file(p.shared).json();for(const v of Object.values(doc) as any[])if(v?.status==='retry-rate-limit')v.retryAt=clock-1;await Bun.write(p.shared,JSON.stringify(doc));clock+=31*60000;
+  await createPreviewRedeemRunner(options).scan();expect(submitted).toEqual(['CODE-A','CODE-B','CODE-C']);
+ }
+}));
+test('scoped preview history suppresses a catalogue duplicate offline without matching a current preview batch',()=>fixture(async p=>{
+ let calls=0;const submit=async()=>{calls++;return{status:'succeeded' as const};};
+ await createPreviewRedeemRunner({journal:p.auto,lookup:async()=>batch,listProfiles:async()=>[profile],readRoles:async()=>access(submit)}).scan();
+ const before=await Bun.file(p.auto).text();
+ await createPreviewRedeemRunner({journal:p.auto,codeJournal:p.shared,lookup:async()=>({status:'unavailable'}),listProfiles:async()=>[profile],readRoles:async()=>access(submit)}).scan();
+ await runners(p,submit).cn().run();expect(calls).toBe(1);expect(await Bun.file(p.auto).text()).toBe(before);
+ const ledger=createManualRedeemLedger(p.shared);expect((await ledger.entry('12','zzz',role,'live-code'))?.outcome).toBe('succeeded');
+ expect(await ledger.claim('13','zzz',role,'live-code')).toBeDefined();expect(await ledger.claim('12','zzz',{...role,uid:'100000043'},'live-code')).toBeDefined();
+}));
+test('unscoped preview history defers only matching codes until the ordinary batch verifies their identity',()=>fixture(async p=>{
+ let calls=0;const submit=async()=>{calls++;return{status:'succeeded' as const};};
+ await createPreviewRedeemRunner({journal:p.auto,lookup:async()=>batch,listProfiles:async()=>[profile],readRoles:async()=>access(submit)}).scan();
+ const doc=await Bun.file(p.auto).json();for(const v of Object.values(doc) as any[])if(v&&typeof v==='object'){delete v.codeScope;delete v.version;}await Bun.write(p.auto,JSON.stringify(doc));const before=await Bun.file(p.auto).text();
+ const ledger=createManualRedeemLedger(p.shared);expect(await ledger.claim('12','zzz',role,'live-code')).toBeUndefined();expect(await ledger.entry('12','zzz',role,'live-code')).toMatchObject({status:'retry-code',historyUnresolved:true});expect(await Bun.file(p.shared).exists()).toBe(false);
+ const other=await ledger.claim('12','zzz',role,'OTHER-CODE');expect(other).toBeDefined();await other!.finish('succeeded');
+ await createPreviewRedeemRunner({journal:p.auto,codeJournal:p.shared,lookup:async()=>({status:'unavailable'}),listProfiles:async()=>[profile],readRoles:async()=>access(submit)}).scan();await runners(p,submit).cn().run();expect(calls).toBe(1);
+ await createPreviewRedeemRunner({journal:p.auto,codeJournal:p.shared,lookup:async()=>batch,listProfiles:async()=>[profile],readBinding:async()=>({accountId:'12',selectedUid:role.uid,recordedRole:role}),readRoles:async()=>{throw Error('no role network read');}}).scan();
+ expect(await ledger.entry('12','zzz',role,'live-code')).toMatchObject({status:'finished',outcome:'succeeded'});expect(await Bun.file(p.auto).text()).toBe(before);expect(calls).toBe(1);
+}));

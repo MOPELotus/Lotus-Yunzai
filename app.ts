@@ -3450,11 +3450,12 @@ if (import.meta.main) {
         };
       const codeJournal = fileURLToPath(new URL("data/redeemCodes/shared.json", root));
       const codeHistoryFiles = ["manual.json", "cn-available-auto.json"].map(name => fileURLToPath(new URL(`data/redeemCodes/${name}`, root)));
+      const previewHistoryFiles = legacyLotusDirectories.map(name =>
+        fileURLToPath(new URL(`plugins/${name}/data/redeemCodes/auto.json`, root)));
       const preview = createPreviewRedeemRunner({
         codeJournal, codeHistoryFiles,
         journal: fileURLToPath(new URL("data/redeemCodes/auto.json", root)),
-        legacyJournal: legacyLotusDirectories.map(name =>
-          fileURLToPath(new URL(`plugins/${name}/data/redeemCodes/auto.json`, root))),
+        legacyJournal: previewHistoryFiles,
         lookup: game => publicPreview.query(game),
         listProfiles: checkinProfiles.listPreviewRedeemProfiles,
         async readBinding({ qq, profileId }, game, signal) {
@@ -3467,7 +3468,7 @@ if (import.meta.main) {
         readRoles: readCnRedeemRoles,
       });
       const manualRedeem = createManualRedeemCommand(checkinProfiles, codeJournal,
-        previewSignal, hoyoTransport, { historyFiles: codeHistoryFiles });
+        previewSignal, hoyoTransport, { historyFiles: codeHistoryFiles, previewHistoryFiles });
       commands.registerModule(redeemCodeCommands(previewOptions, publicPreview, {
         profiles: checkinProfiles, signal: previewSignal, canRegister: canRegisterCheckin, hasHistory: preview.hasHistory,
       }, manualRedeem));
@@ -3491,7 +3492,7 @@ if (import.meta.main) {
       });
       const availableCodes = createCnAvailableCodeService({ transport: hoyoTransport, signal: previewSignal });
       const availableRedeem = createCnAvailableRedeemRunner({
-        codeJournal, codeHistoryFiles,
+        codeJournal, codeHistoryFiles, previewHistoryFiles,
         journal: fileURLToPath(new URL("data/redeemCodes/cn-available-auto.json", root)), signal: previewSignal,
         lookup: (game, active) => availableCodes.query(game, active),
         listProfiles: checkinProfiles.listPreviewRedeemProfiles, readRoles: readCnRedeemRoles,
