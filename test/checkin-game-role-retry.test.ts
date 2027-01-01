@@ -76,7 +76,9 @@ test.each(["zh-CN", "en-x-checkin"])("实际定时运行可同档持久保存待
             if (game === "hkrpg_cn") return round < 3 ? new Response(null, { status: 410 }) :
               ok({ list: [{ game_biz: game, game_uid: "100000016", region: "prod_gf_cn" }] });
             expect(game).toBe("nap_cn");
-            return round === 1 ? new Response(null, { status: 429 }) : ok({ list: [] });
+            return round === 1 ? new Response(null, { status: 429 }) : ok({ list: round < 3 ? [] : [
+              { game_biz: game, game_uid: "100000017", region: "prod_gf_cn" },
+            ] });
           }
           if (url.pathname.endsWith("/getUserMissionsState")) {
             trace.push("community:read");
@@ -127,7 +129,7 @@ test.each(["zh-CN", "en-x-checkin"])("实际定时运行可同档持久保存待
     round = 2;
     await writeFile(path, profile("67890", "fixture-renewed-mid"));
     expect(await tick()).toMatchObject({ done: false, ok: false, communityRetry: {
-      games: ["honkai_sr"], forums: [], attempts: 1, verifiedUnsent: true, nextAt: new Date(at + 3_600_000).toISOString(),
+      games: ["honkai_sr", "zzz"], forums: [], attempts: 1, verifiedUnsent: true, nextAt: new Date(at + 3_600_000).toISOString(),
     }, communityWrites: { "6": "accepted" } });
     expect(trace.splice(0)).toEqual([
       "roles:hkrpg_cn", "wait:5000", "roles:hkrpg_cn", "wait:15000", "roles:hkrpg_cn",
@@ -138,7 +140,7 @@ test.each(["zh-CN", "en-x-checkin"])("实际定时运行可同档持久保存待
     const finished = await tick();
     expect(finished).toMatchObject({ done: true, ok: true, communityWrites: { "6": "accepted" } });
     expect(finished?.communityRetry).toBeUndefined();
-    expect(trace.splice(0)).toEqual(["roles:hkrpg_cn", "sr:read"]);
+    expect(trace.splice(0)).toEqual(["roles:hkrpg_cn", "sr:read", "roles:nap_cn", "gs:read"]);
     expect(await tick()).toEqual(finished);
     expect(trace).toEqual([]);
     expect(await readFile(path, "utf8")).toBe(profile("67890", "fixture-renewed-mid"));

@@ -13,7 +13,7 @@ import type { CheckinAuditEntry, createCheckinAudit } from "./checkin-audit.ts";
 import type { CommandModule } from "./commands.ts";
 import type { createManualCaptchaRelay } from "./captcha/manual-relay.ts";
 import { runGameCheckinSequence, type CheckinSequence, type GameCheckinResult } from "./game-checkin-sequence.ts";
-import { legacyGameWriteKey, type CheckinScheduleGame } from "./checkin-schedule-plan.ts";
+import { checkinScheduleClock, legacyGameWriteKey, type CheckinScheduleGame } from "./checkin-schedule-plan.ts";
 import type { createCheckinScheduleStore } from "./checkin-schedule-store.ts";
 import { CheckinScheduleWriteError, withManualCheckinJournals, type CheckinRetryTargets, type CheckinScheduledRunContext } from "./checkin-scheduler.ts";
 import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
@@ -66,10 +66,11 @@ type ManualRelay = Pick<ReturnType<typeof createManualCaptchaRelay>, "register" 
 type CheckinRun = { readonly status: "busy"; readonly reply?: MessageReply } |
   { readonly status: "complete"; readonly stage: CheckinAuditEntry["stage"]; readonly ok: boolean;
     readonly reply?: MessageReply; readonly revision?: string;
+    readonly confirmedToday?: boolean;
     readonly retryCommunity?: CheckinRetryTargets & { readonly otherFailure: boolean; readonly accountKey: string } };
 
 function completedRun(stage: CheckinAuditEntry["stage"], ok: boolean, reply?: MessageReply, revision?: string,
-  retryCommunity?: Extract<CheckinRun, { status: "complete" }>["retryCommunity"]): CheckinRun {
+  retryCommunity?: Extract<CheckinRun, { status: "complete" }>["retryCommunity"]): Extract<CheckinRun, { status: "complete" }> {
   return { status: "complete", stage, ok, reply, revision, retryCommunity };
 }
 
@@ -352,6 +353,8 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
     await verifyOwner(qq);
     input.verifyDay?.();
     const counts: Partial<Record<CheckinCount, number>> = {};
+    let confirmedCloud = false;
+    let missingTargets = false;
     const auditResult = async (stage: CheckinAuditEntry["stage"], ok: boolean) => {
       if (signal.aborted) return;
       try {
@@ -712,6 +715,10 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
           if (!eligible.length) {
             row.game = $t("lib.game-checkin-commands.text_fc50a99caa");
             count("skipped");
+            if (!roles.length) {
+              missingTargets = true;
+              if (scheduled && accountIdentity[2]) retryGames.push(key);
+            }
             continue;
           }
           const results: GameCheckinResult[] = [];
@@ -836,12 +843,14 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
               const state = await client.readInternationalCloudGenshinWallet(token, { ...options, language, deviceId, deviceModel, androidVersion });
               await verifyCurrent();
               balances.push($t("lib.game-checkin-commands.text_22ffd657be", { "name": name, "value2": minutes(state.freeTimeMinutes), "value3": minutes(state.grantedMinutes) }));
+              confirmedCloud = true;
             } else {
               const result = await readAuthorizedCloudWallet(profiles, client, qq, profileId, game, {
                 ...options, revision, browserDeviceId: cloudDeviceId,
               });
               revision = result.revision;
               const state = result.wallet;
+              confirmedCloud = true;
               await verifyCurrent();
               if (game === "zzz" || game === "starrail") cloudHasZzz = true;
               if (cloudRow) cloudRow.cloud = $t("lib.game-checkin-commands.cloud-cell", {
@@ -874,12 +883,13 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
       const retry = retryForums.length || retryGames.length ? {
         forums: retryForums, ...(retryGames.length && { games: retryGames }), otherFailure, accountKey: communityAccountKey,
       } : undefined;
-      const ok = !otherFailure && !retry;
+      const confirmed = Boolean(counts.signed || counts.already || counts["community-accepted"] || counts["community-already"] || confirmedCloud);
+      const ok = !otherFailure && !retry && !missingTargets && (!counts.skipped || confirmed);
       await auditResult("checkin", ok);
       await verifyCurrent();
       const reply = await receipt(settings, profileId, rows, notes, { points, cloud, cloudHasZzz, textOnly: input.textOnly });
       await verifyCurrent();
-      return completedRun("checkin", ok, reply, revision, retry);
+      return { ...completedRun("checkin", ok, reply, revision, retry), confirmedToday: ok && confirmed };
     } catch (error) {
       if (signal.aborted) return { status: "busy" };
       if (error instanceof CheckinScheduleWriteError) throw error;
@@ -900,7 +910,13 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
     if (!scheduleStore) return completedRun("precheck", false, $t("lib.game-checkin-commands.text_d3fff0e390"));
     try {
       const run = await withManualCheckinJournals(scheduleStore, qq, profileId, input.signal,
-        scope => runProfile(qq, profileId, { ...input, ...scope, source: "manual" }));
+        async scope => {
+          const result = await runProfile(qq, profileId, { ...input, ...scope, source: "manual" });
+          if (!input.manualTarget && result.status === "complete") {
+            await scope.recordCompletion(result.confirmedToday ? result.revision : undefined);
+          }
+          return result;
+        });
       return run.acquired ? run.value : { status: "busy", reply: $t("lib.game-checkin-commands.text_3a56a978d2") };
     } catch (error) {
       if (input.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return { status: "busy" };
@@ -928,6 +944,7 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
           const ids = await profiles.listIds(qq);
           if (signal.aborted) return;
           let hasLoggedIn = false;
+          let profileReadFailed = false;
           for (const profileId of ids) {
             if (signal.aborted) return;
             let transportFailed = false;
@@ -940,8 +957,13 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
               }
             };
             let message: MessageReply | undefined;
+            let summaryReadFailed = false;
             try {
-              const summary = await profiles.summary(qq, profileId);
+              const summary = await profiles.summary(qq, profileId).catch(error => {
+                profileReadFailed = true;
+                summaryReadFailed = true;
+                throw error;
+              });
               if (signal.aborted) return;
               if (!summary.loggedIn) continue;
               hasLoggedIn = true;
@@ -954,13 +976,14 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
             } catch (error) {
               if (transportFailed) throw error;
               if (signal.aborted) return;
-              message = $t("lib.game-checkin-commands.text_009b08b3ab");
+              message = summaryReadFailed ? $t("lib.game-checkin-commands.batch_profile_read_failed", { profileId })
+                : $t("lib.game-checkin-commands.text_009b08b3ab");
             }
             if (signal.aborted) return;
             if (message !== undefined) await context.reply(message);
           }
           if (signal.aborted) return;
-          if (!hasLoggedIn) return $t("lib.game-checkin-commands.batch_empty");
+          if (!hasLoggedIn && !profileReadFailed) return $t("lib.game-checkin-commands.batch_empty");
           return;
         } finally {
           batchUsers.delete(qq);
@@ -981,6 +1004,20 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
 
   return {
     ...commands,
+    async completedToday(qq: string, profileId: number) {
+      await verifyOwner(qq);
+      if (!scheduleStore) return false;
+      const date = checkinScheduleClock().date;
+      const settings = await profiles.checkinSettings(qq, profileId);
+      const plan = await scheduleStore.read(date);
+      await verifyOwner(qq);
+      if (checkinScheduleClock().date !== date) return false;
+      const entry = plan?.entries.find(item => item.qq === qq && item.profileId === profileId);
+      if (entry?.gameWritesUnknown || Object.values(entry?.gameWrites ?? {}).some(status => status === "pending" || status === "unconfirmed") ||
+          Object.values(entry?.communityWrites ?? {}).some(status => status === "pending" || status === "unconfirmed")) return false;
+      return entry?.completedRevision !== undefined ? entry.completedRevision === settings.revision
+        : entry?.done === true && entry.ok === true;
+    },
     async runNamed(qq: string, command: NonNullable<ReturnType<typeof namedCheckinCommand>>, { signal, verifySession, notify }: {
       readonly signal: AbortSignal; readonly verifySession: () => Promise<void>;
       readonly notify?: (message: string) => unknown;

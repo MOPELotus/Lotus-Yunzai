@@ -5,7 +5,7 @@ type Options=Parameters<typeof checkinBatchRetryCommands>[0];
 const context={message_type:'group',group_id:700,self_id:12,user_id:51,isMaster:true,isBotMaster:()=>true,normalizedMessage:'#全部补签',reply:()=>true} as const satisfies MessageFallbackContext;
 function fixture(){
  const trace:string[]=[];
- const profiles={listCheckinProfiles:async()=>{trace.push('list');return[{qq:'a',profileId:1},{qq:'b',profileId:1},{qq:'c',profileId:1},{qq:'c',profileId:1},{qq:'d',profileId:2}]},checkinSettings:async(qq:string)=>({enabled:qq!=='b',revision:'r'})} as unknown as Options['profiles'];
+ const profiles={listCheckinProfiles:async()=>{trace.push('list');return[{qq:'a',profileId:1},{qq:'b',profileId:1},{qq:'c',profileId:1},{qq:'c',profileId:1},{qq:'d',profileId:2}]},checkinSettings:async(qq:string)=>({enabled:qq!=='b',revision:'r',notify:{enabled:true}})} as unknown as Options['profiles'];
  const options:Options={profiles,signal:new AbortController().signal,now:()=>Date.parse('2026-11-27T12:00:00+08:00'),completedToday:async qq=>qq==='a',run:async(qq,_id,input)=>{await input.verifySession();trace.push('run '+qq);return qq==='d'?{status:'busy'}:{status:'complete',ok:true,reply:'receipt',revision:'r'}},deliver:async qq=>{trace.push('deliver '+qq)}};
  return{options,trace};
 }
@@ -29,4 +29,42 @@ test('notification failure does not retry writes and overlapping batches are ref
 test('batch retry stops when the day changes and never starts another target',async()=>{
  const {options,trace}=fixture();let now=Date.parse('2026-11-27T23:59:59+08:00');options.now=()=>now;options.run=async(qq)=>{trace.push('run '+qq);now+=2000;return{status:'complete',ok:true}};
  const summary=await checkinBatchRetryCommands(options).fallback?.('#全部补签',context);expect(trace).toEqual(['list','run c']);expect(summary).toContain('已中止');expect(summary).toContain('本次成功 1');
+});
+
+test('batch retry separates settings-read failure from attempted checkins',async()=>{
+ const {options}=fixture();
+ options.profiles={listCheckinProfiles:async()=>[{qq:'1001',profileId:1}],checkinSettings:async()=>{throw Error('fixture settings read failure')}} as unknown as Options['profiles'];
+ options.run=async()=>{throw Error('must not run')};
+ const summary=await checkinBatchRetryCommands(options).fallback?.('#全部补签',context);
+ expect(summary).toContain('共 0 个档案');expect(summary).toContain('失败 0');expect(summary).toContain('1 个档案读取设置失败');
+});
+
+test('batch retry distinguishes disabled notifications, skipped delivery and unavailable transport',async()=>{
+ const {notifyCheckin}=await import('../lib/checkin-notify.ts');
+ for(const scenario of ['confirmed','disabled','skipped','unavailable','unknown'] as const){
+  const {options}=fixture();let sends=0;
+  options.profiles={listCheckinProfiles:async()=>[{qq:'1001',profileId:1}],checkinSettings:async()=>({enabled:true,revision:'r',notify:{enabled:scenario!=='disabled',prefer:'private',fallbackGroups:[]}})} as unknown as Options['profiles'];
+  options.completedToday=async()=>false;
+  options.run=async(_qq,_id,input)=>{await input.notify?.('progress');return{status:'complete',ok:true,reply:'receipt',revision:'r'}};
+  options.deliver=async(_qq,_id,reply)=>{
+   if(scenario==='skipped')return{status:'skipped'};
+   return notifyCheckin({userId:1001,settings:{enabled:scenario!=='disabled',prefer:'private',fallbackGroups:[]},reply,
+    transports:scenario==='unavailable'?[]:[{isFriend:async()=>true,isGroupMember:async()=>false,
+      sendPrivate:async()=>{sends++;return scenario==='unknown'?'unknown':'confirmed'},sendGroup:async()=>{throw Error('unexpected group send')}}]});
+  };
+  const summary=await checkinBatchRetryCommands(options).fallback?.('#全部补签',context);
+  expect(summary).toContain('本次成功 1');expect(summary).toContain(`通知失败 ${scenario==='unavailable'?1:0}`);
+  if(scenario==='disabled'){expect(sends).toBe(0);expect(summary).toContain('已关闭通知 1');}
+  if(scenario==='skipped')expect(summary).toContain('其他原因 1');
+ }
+});
+
+test('batch retry treats a changed profile revision as skipped notification without another checkin',async()=>{
+ const {options}=fixture();let runs=0,delivered=0,revision='r';
+ options.profiles={listCheckinProfiles:async()=>[{qq:'1001',profileId:1}],checkinSettings:async()=>({enabled:true,revision,notify:{enabled:true}})} as unknown as Options['profiles'];
+ options.completedToday=async()=>false;
+ options.run=async()=>{runs++;revision='new';return{status:'complete',ok:true,reply:'receipt',revision:'r'}};
+ options.deliver=async()=>{delivered++};
+ const summary=await checkinBatchRetryCommands(options).fallback?.('#全部补签',context);
+ expect(runs).toBe(1);expect(delivered).toBe(0);expect(summary).toContain('本次成功 1');expect(summary).toContain('通知失败 0');expect(summary).toContain('其他原因 1');
 });

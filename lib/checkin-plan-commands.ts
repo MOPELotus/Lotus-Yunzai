@@ -130,11 +130,25 @@ export function checkinPlanCommands(profiles: Pick<ReturnType<typeof createProfi
         if (result?.status === "failed") return $t("lib.checkin-plan-commands.text_925bbe2f72");
         if (result?.status === "locked") return $t("lib.checkin-plan-commands.text_bc2dc21766");
         if (!result) return $t("lib.checkin-plan-commands.text_01c0d3274d");
+        const retrying = result.entries.filter(entry => entry.communityRetry).length;
+        // Scheduler deferred includes both returned retry entries and busy profiles without a result.
+        const deferred = Math.max(0, result.deferred - retrying);
+        const counts = {
+          total: result.entries.length + deferred,
+          success: result.entries.filter(entry => !entry.communityRetry && entry.ok).length,
+          failed: result.entries.filter(entry => !entry.communityRetry && !entry.ok).length,
+          retrying, deferred,
+        };
         const message = result.status === "interrupted" ? $t("lib.checkin-plan-commands.text_cf5ce1c229") : result.entries.length
-          ? $t("lib.checkin-plan-commands.text_22ff848bda") : $t("lib.checkin-plan-commands.text_01c0d3274d");
-        const lines = result.entries.slice(0, 8).map(entry =>
-          `${profileScope ? "" : `QQ ${entry.qq} · `}P${entry.profileId}：${entry.communityRetry ? $t("lib.checkin-plan-commands.text_436805db16") : entry.ok ? $t("lib.checkin-plan-commands.text_053461ce86") : $t("lib.checkin-plan-commands.text_28384d7afd")} · ${entry.stage}`);
-        if (result.deferred) lines.push($t("lib.checkin-plan-commands.text_149a8b1518", { "deferred": result.deferred }));
+          ? $t("lib.checkin-plan-commands.text_22ff848bda") : deferred
+            ? $t("lib.checkin-plan-commands.due-deferred") : $t("lib.checkin-plan-commands.text_01c0d3274d");
+        const priority = (entry: CheckinScheduleEntry) => entry.communityRetry ? 1 : entry.ok ? 2 : 0;
+        const details = [...result.entries].sort((left, right) => priority(left) - priority(right));
+        const lines = [$t("lib.checkin-plan-commands.due-counts", counts), ...details.slice(0, 8).map(entry =>
+          `${profileScope ? "" : `QQ ${entry.qq} · `}P${entry.profileId}：${entry.communityRetry ? $t("lib.checkin-plan-commands.text_436805db16") : entry.ok ? $t("lib.checkin-plan-commands.text_053461ce86") : $t("lib.checkin-plan-commands.text_28384d7afd")} · ${entry.stage}`),
+        ];
+        if (details.length > 8) lines.push($t("lib.checkin-plan-commands.due-omitted", { omitted: details.length - 8 }));
+        if (deferred) lines.push($t("lib.checkin-plan-commands.text_149a8b1518", { deferred }));
         return statusMessage($t("lib.checkin-plan-commands.text_f988617878"), `${result.date}\n${message}`, lines, signal);
       },
       async "#我的签到时间"(argument, context) {

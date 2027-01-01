@@ -5,6 +5,7 @@ import type { CommandModule } from "./commands.ts";
 import type { MessageReply } from "./messages.ts";
 import { isCheckinCommandOwner } from "./command-permissions.ts";
 import { checkinScheduleClock } from "./checkin-schedule-plan.ts";
+import type { CheckinNotifyResult } from "./checkin-notify.ts";
 
 interface Options {
   profiles: Pick<ReturnType<typeof createProfileStore>, "listCheckinProfiles" | "checkinSettings">;
@@ -20,7 +21,7 @@ interface Options {
     reply?: MessageReply;
     revision?: string;
   }>;
-  deliver: (qq: string, id: number, reply: MessageReply, revision: string) => Promise<unknown>;
+  deliver: (qq: string, id: number, reply: MessageReply, revision: string) => Promise<void | Pick<CheckinNotifyResult, "status">>;
   now?: () => number;
 }
 
@@ -40,7 +41,8 @@ export function checkinBatchRetryCommands(options: Options): CommandModule {
       }
       if (running) return $t(`${prefix}busy`);
       running = true;
-      const counts = { total: 0, success: 0, failed: 0, skipped: 0, busy: 0, notifyFailed: 0 };
+      const counts = { total: 0, success: 0, failed: 0, skipped: 0, busy: 0, notifyFailed: 0,
+        readFailed: 0, notifyDisabled: 0, notifySkipped: 0 };
       let outcome: "summary" | "empty" | "interrupted" | "failed" = "summary";
       try {
         const signal = AbortSignal.any([
@@ -67,11 +69,15 @@ export function checkinBatchRetryCommands(options: Options): CommandModule {
             if (seen.has(key)) continue;
             seen.add(key);
             let notificationFailed = false;
+            let notificationDisabled = false;
+            let notificationSkipped = false;
+            let counted = false;
             try {
               const settings = await options.profiles.checkinSettings(qq, profileId);
               await verify();
               if (!settings.enabled) continue;
               counts.total++;
+              counted = true;
               const completed = await options.completedToday(qq, profileId);
               await verify();
               if (completed) { counts.skipped++; continue; }
@@ -81,17 +87,33 @@ export function checkinBatchRetryCommands(options: Options): CommandModule {
                 await verify();
                 if (!latest.enabled) throw new Error();
               };
+              const deliver = async (reply: MessageReply, revision: string) => {
+                try {
+                  await verify();
+                  const latest = await options.profiles.checkinSettings(qq, profileId);
+                  await verify();
+                  if (!latest.enabled || latest.revision !== revision) { notificationSkipped = true; return; }
+                  if (!latest.notify.enabled) { notificationDisabled = true; return; }
+                  const delivery = await options.deliver(qq, profileId, reply, revision);
+                  await verify();
+                  if (delivery?.status === "unavailable") notificationFailed = true;
+                  else if (delivery?.status === "skipped") notificationSkipped = true;
+                } catch {
+                  await verify();
+                  notificationFailed = true;
+                }
+              };
               await verifySession();
               const result = await options.run(qq, profileId, {
                 signal,
                 verifySession,
                 notify: async (message) => {
                   try {
-                    await verifySession();
+                    await verify();
                     const latest = await options.profiles.checkinSettings(qq, profileId);
                     await verify();
-                    if (!latest.enabled || latest.revision === undefined) throw new Error();
-                    await options.deliver(qq, profileId, message, latest.revision);
+                    if (!latest.enabled || latest.revision === undefined) { notificationSkipped = true; return; }
+                    await deliver(message, latest.revision);
                   } catch {
                     await verify();
                     notificationFailed = true;
@@ -102,28 +124,29 @@ export function checkinBatchRetryCommands(options: Options): CommandModule {
               if (result.ok) counts.success++; else counts.failed++;
               await verify();
               if (result.reply && result.revision !== undefined) {
-                try {
-                  await verify();
-                  await options.deliver(qq, profileId, result.reply, result.revision);
-                } catch {
-                  await verify();
-                  notificationFailed = true;
-                }
+                await deliver(result.reply, result.revision);
               }
             } catch {
               await verify();
-              counts.failed++;
+              if (counted) counts.failed++;
+              else counts.readFailed++;
             } finally {
               if (notificationFailed) counts.notifyFailed++;
+              else if (notificationDisabled) counts.notifyDisabled++;
+              else if (notificationSkipped) counts.notifySkipped++;
             }
           }
           await verify();
-          if (counts.total === 0 && counts.failed === 0) outcome = "empty";
+          if (counts.total === 0 && counts.readFailed === 0) outcome = "empty";
         } catch {
           try { await verify(); outcome = "failed"; }
           catch { outcome = "interrupted"; }
         }
-        return $t(`${prefix}${outcome}`, counts);
+        return [
+          $t(`${prefix}${outcome}`, counts),
+          ...(counts.readFailed ? [$t(`${prefix}read-failed`, counts)] : []),
+          ...(counts.notifyDisabled || counts.notifySkipped ? [$t(`${prefix}notification-skips`, counts)] : []),
+        ].join("\n");
       } finally {
         running = false;
       }

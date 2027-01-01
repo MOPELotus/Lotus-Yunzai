@@ -82,6 +82,7 @@ export interface CheckinScheduleEntry {
   readonly gameWriteAccount?: string;
   readonly gameWritesUnknown?: true;
   readonly manualOnly?: true;
+  readonly completedRevision?: string | null;
 }
 
 export interface CheckinSchedulePlan {
@@ -335,6 +336,10 @@ export function reconcileCheckinSchedulePlan(existing: CheckinSchedulePlan,
     const current = previous.get(key);
     previous.delete(key);
     const slot = mode === "random" ? randomIndex++ : 0;
+    if ((!current || current.manualOnly) && !scheduler.late.enabled) {
+      if (current) entries.push(current);
+      continue;
+    }
     if (current?.manualOnly) {
       const planned = mode === "fixed" ? entryFor(profile, fixedTime(profile, scheduler), mode)
         : scheduler.late.enabled && inLateWindow(existing.date, scheduler, clock) ? lateEntry(profile, scheduler, lateCount++, clock) : undefined;
@@ -425,7 +430,7 @@ function parseEntry(value: unknown, scopedOwner?: string): CheckinScheduleEntry 
   const entry = record(value);
   if (!entry) invalid();
   const { qq, profileId = 1, name = "", time, mode, notified = false, noticeAttemptedAt, done = false,
-    ok, stage, message, late, lateRegisteredAt, runningAt, doneAt, communityWriteAccount, gameWriteAccount, gameWritesUnknown, manualOnly } = entry;
+    ok, stage, message, late, lateRegisteredAt, runningAt, doneAt, communityWriteAccount, gameWriteAccount, gameWritesUnknown, manualOnly, completedRevision } = entry;
   if (typeof qq !== "string" || !validIdentity(qq, profileId, scopedOwner) || (mode !== "late_random" && !isMode(mode)) ||
       typeof time !== "string" || !Number.isInteger(checkinScheduleMinute(time)) ||
       typeof name !== "string" || typeof notified !== "boolean" || typeof done !== "boolean" ||
@@ -436,6 +441,7 @@ function parseEntry(value: unknown, scopedOwner?: string): CheckinScheduleEntry 
       (runningAt !== undefined && !isTimestamp(runningAt)) || (doneAt !== undefined && !isTimestamp(doneAt)) ||
       (communityWriteAccount !== undefined && (typeof communityWriteAccount !== "string" || !communityAccountPattern.test(communityWriteAccount))) ||
       (gameWriteAccount !== undefined && (typeof gameWriteAccount !== "string" || !communityAccountPattern.test(gameWriteAccount))) ||
+      (completedRevision !== undefined && completedRevision !== null && (typeof completedRevision !== "string" || !completedRevision.length || completedRevision.length > 256)) ||
       (gameWritesUnknown !== undefined && gameWritesUnknown !== true) || (manualOnly !== undefined && manualOnly !== true)) invalid();
   const communityRetry = parseCommunityRetry(entry.communityRetry);
   const communityWrites = parseWrites(entry.communityWrites, communityWriteStatuses, key => communityWriteForums.has(key));
@@ -446,7 +452,7 @@ function parseEntry(value: unknown, scopedOwner?: string): CheckinScheduleEntry 
     ...(ok !== undefined && { ok }), ...(stage !== undefined && { stage }), ...(message !== undefined && { message }),
     ...(communityRetry && { communityRetry }), ...(communityWrites && { communityWrites }), ...(communityWriteAccount && { communityWriteAccount }),
     ...(gameWrites && { gameWrites }), ...(gameWriteAccount && { gameWriteAccount }), ...(gameWritesUnknown && { gameWritesUnknown }),
-    ...(manualOnly && { manualOnly }) };
+    ...(manualOnly && { manualOnly }), ...(completedRevision !== undefined && { completedRevision }) };
 }
 
 /** Validate the on-disk version 1 shape before its entries can be scheduled. */

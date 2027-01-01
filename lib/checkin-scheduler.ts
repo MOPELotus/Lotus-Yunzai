@@ -21,6 +21,7 @@ interface CheckinScheduledCompletion {
   readonly stage: typeof stages[number];
   readonly reply?: MessageReply;
   readonly revision?: string;
+  readonly confirmedToday?: boolean;
   readonly retryCommunity?: CheckinRetryTargets & { readonly otherFailure: boolean; readonly accountKey: string };
 }
 
@@ -150,7 +151,7 @@ function checkinWriteJournals(initial: CheckinScheduleEntry, update: UpdateJourn
 export async function withManualCheckinJournals<Result>(
   store: Pick<ReturnType<typeof createCheckinScheduleStore>, "read" | "update" | "withExecutionLock">,
   qq: string, profileId: number, signal: AbortSignal,
-  run: (context: CheckinJournals & { readonly verifyDay: () => void }) => Promise<Result>,
+  run: (context: CheckinJournals & { readonly verifyDay: () => void; readonly recordCompletion: (revision?: string) => Promise<void> }) => Promise<Result>,
   now = Date.now,
 ) {
   const started = now();
@@ -167,7 +168,7 @@ export async function withManualCheckinJournals<Result>(
     const locate = (entries: readonly CheckinScheduleEntry[]) => entries.find(item => sameProfile(item, dormant));
     const initial = locate((await store.read(date))?.entries ?? []) ?? dormant;
     if (initial.stage === legacyUnconfirmedStage) throw new CheckinScheduleWriteError($t("lib.checkin-scheduler.text_1dca111258"));
-    const journal = checkinWriteJournals(clearRunning(initial), async change => {
+    const update: UpdateJournal = async change => {
       await store.update(date, previous => {
         verifyDay();
         const plan = previous ?? { ...generateCheckinSchedulePlan({ date, now: started }), manualSeed: true as const };
@@ -178,8 +179,11 @@ export async function withManualCheckinJournals<Result>(
         const entries = stored ? plan.entries.map(item => item === stored ? next : item) : [...plan.entries, next];
         return { plan: { ...plan, entries }, result: undefined };
       });
-    }, true);
-    return run({ ...journal, verifyDay });
+    };
+    const journal = checkinWriteJournals(clearRunning(initial), update, true);
+    return run({ ...journal, verifyDay,
+      recordCompletion: revision => update(entry => ({ ...entry, completedRevision: revision ?? null })),
+    });
   });
 }
 
@@ -275,15 +279,17 @@ export function createCheckinScheduler({ store, config, listProfiles, runProfile
             if (outcome.status === "busy") {
               return { plan: { ...plan, entries: plan.entries.map(item => item === entry ? ready : item) }, result: ready };
             }
-            const { communityRetry: previous, ...settledEntry } = ready;
+            const { communityRetry: previous, completedRevision: _completedRevision, ...settledEntry } = ready;
             const at = Number(now());
             const attempts = previous ? previous.attempts + 1 : 0;
             const requested = outcome.retryCommunity;
             const nextAt = requested && (requested.forums.length || requested.games?.length)
               ? nextAttempt(date, Date.parse(claim.runningAt!), at, !!previous, attempts) : undefined;
-            const ok = outcome.ok && !previous?.otherFailure && !nextAt;
+            const ok = outcome.ok && outcome.confirmedToday !== false && !previous?.otherFailure && !nextAt;
             const next: CheckinScheduleEntry = {
               ...settledEntry, done: !nextAt, stage: outcome.stage, ok,
+              ...(_completedRevision !== undefined && { completedRevision: null }),
+              ...(ok && outcome.confirmedToday && outcome.revision && { completedRevision: outcome.revision }),
               ...(nextAt && requested ? { communityRetry: {
                 forums: requested.forums, ...(requested.games?.length && { games: requested.games }),
                 attempts, nextAt, verifiedUnsent: true, accountKey: requested.accountKey,

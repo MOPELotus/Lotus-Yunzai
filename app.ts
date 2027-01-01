@@ -3795,8 +3795,7 @@ if (import.meta.main) {
             listCheckinProfiles: async () => [...await checkinAudience.select(await checkinProfiles.listCheckinProfiles(), lifecycle.signal)],
           }, signal: lifecycle.signal,
           async completedToday(qq, profileId) {
-            const plan = await checkinScheduleStore.read(checkinScheduleClock().date);
-            return plan?.entries.some(entry => entry.qq === qq && entry.profileId === profileId && entry.done && entry.ok === true) ?? false;
+            return gameCheckin.completedToday(qq, profileId);
           },
           async run(qq, profileId, input) {
             const signal = AbortSignal.any([input.signal, checkinAudience.scopeSignal]);
@@ -3806,8 +3805,7 @@ if (import.meta.main) {
             return gameCheckin.runRegistered(qq, profileId, { ...input, signal });
           },
           async deliver(qq, profileId, reply, revision) {
-            const result = await deliverCheckin(qq, profileId, reply, revision);
-            if (result.status !== "confirmed" && result.status !== "unknown") throw new Error();
+            return deliverCheckin(qq, profileId, reply, revision);
           },
         }));
         commands.registerModule(checkinRegistrationCommands(profileDirectory, lifecycle.signal, {

@@ -81,7 +81,7 @@ test('full manual runs also skip unbound overseas services instead of returning 
   const module = gameCheckinCommands(root, lifecycle.signal, { transport: async () => { calls++;throw Error('no service credentials'); },
     scheduleStore: createCheckinScheduleStore(join(root, 'plans')), audit: { async append(entry) { audit.push(entry); } } });
   const result = await module.runWeb('42', 1, { signal: lifecycle.signal, verifySession: async () => {} });
-  expect(result.status).toBe('completed');expect(calls).toBe(0);expect(result.message).not.toContain('绑定');
+  expect(result.status).toBe('failed');expect(calls).toBe(0);expect(result.message).not.toContain('绑定');
   expect(audit.at(-1)?.counts).toMatchObject({ skipped: 5 });expect(audit.at(-1)?.counts?.failed).toBeUndefined();
 }));
 

@@ -5327,6 +5327,12 @@
     "lib.game-profile-list.invalid-page": "页码无效，请输入 1 到 {pages} 之间的页码",
     "lib.game-profile-list.changed": "档案或会话已变化，请重新查询",
     "lib.game-profile-list.render-fallback-log": "{command} 图片渲染失败（分类：{category}），已回退为文本。",
+    "lib.checkin-plan-commands.due-counts": "总计 {total}：成功 {success}，失败 {failed}，待补跑 {retrying}，繁忙延后 {deferred}",
+    "lib.checkin-plan-commands.due-deferred": "当前到期档案正在执行中，已延后，将稍后处理。",
+    "lib.checkin-plan-commands.due-omitted": "仅展示前 8 条详情（失败优先），另有 {omitted} 条结果未展示。",
+    "lib.checkin-batch-retry-commands.read-failed": "另有 {readFailed} 个档案读取设置失败，未执行签到（不计入补签总数及失败数）。",
+    "lib.checkin-batch-retry-commands.notification-skips": "通知跳过：已关闭通知 {notifyDisabled}，状态变更等其他原因 {notifySkipped}",
+    "lib.game-checkin-commands.batch_profile_read_failed": "档案 {profileId} 读取失败，登录状态未知，请稍后重试。",
     "lib.game-profile-commands.invalid-list-page": "档案列表页码格式不正确，请使用“第N页”格式（N为不带前导零的正整数），例如：{prefix}档案列表 第2页"
   },
   "parameters": {
@@ -7752,6 +7758,18 @@
     "lib.game-profile-list.render-fallback-log": {
       "command": "固定为#档案列表",
       "category": "在类型定义中包含backend/size-limit/drawing/aborted四种枚举"
+    },
+    "lib.checkin-plan-commands.due-counts": {
+      "total": "可读取档案总数",
+      "success": "成功",
+      "failed": "设备检查失败的档案数量",
+      "deferred": "延后处理的档案数量"
+    },
+    "lib.checkin-plan-commands.due-omitted": {
+      "omitted": "失败或超限的媒体数量"
+    },
+    "lib.game-checkin-commands.batch_profile_read_failed": {
+      "profileId": "触发人工验证的签到档案 ID"
     },
     "lib.game-profile-commands.invalid-list-page": {
       "prefix": "命令前缀符号"
