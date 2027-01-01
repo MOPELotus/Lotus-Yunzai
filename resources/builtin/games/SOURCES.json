@@ -45457,5 +45457,163 @@
     ],
     "wholeUpstreamAdopted": false,
     "note": "此来源仅局部补齐吹葭与金滕之镗的 icon、展示 data 及武器索引/alias；索引与 alias 仅合并相关条目并保留其余 Miao 与历史 fork 差异，本地完整文件不等同于上游文件。逐文件来源 URL、源 blob 与 localsha 另由机器记录；软件部分保留原 Mulan/MIT 许可，游戏文案与图像版权归原权利方所有，不据此推定素材许可。"
+  },
+  {
+    "repository": "https://github.com/yoimiya-kokomi/miao-plugin.git",
+    "revision": "3c448ed204efb76657a8cfcca6ca9d133e12a269",
+    "destination": "miao",
+    "sourcePrefix": "resources",
+    "wholeUpstreamAdopted": false,
+    "note": "本次仅对宿主索引执行局部合并（1514/1515 及 23066/23067），保留其余历史差异，非整仓同步且不引入新命令。兼容说明：上游角色 talentId 采用长 ID（1514001/1515001），但其 talent 对象仍保留短 ID（151401/151501），本地同时保留两种技能 ID 映射以避免现有数据无法识别；因此两角色 data 和角色总索引是有依据的适配结果，而非与上游逐字节一致。历史 Nanoka 来源记录、9 张 OpenAI long 背景及原图/许可均予保留。Miao 代码采用 MIT 许可，游戏文案与素材归原权利方所有，不宣称独立素材许可；本范围仅涵盖宿主原始资源数据，原生子仓算法另行记录（机器字段另有明确 SHA 与 hash）。",
+    "files": [
+      {
+        "path": "meta-gs/info/pool.js",
+        "bytes": 41119,
+        "sha256": "c4d8ea8d2df38b9f50554ac2186372787d2d4d25e1ccba3ceee96244506b6cad",
+        "sourcePath": "resources/meta-gs/info/pool.js",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-gs/info/pool.js"
+      },
+      {
+        "path": "meta-sr/character/alias.js",
+        "bytes": 10513,
+        "sha256": "e3c7701916a46f6bbb643609728f5b79dd8ba814703355e97077e03068eaa30f",
+        "sourcePath": "resources/meta-sr/character/alias.js",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/character/alias.js"
+      },
+      {
+        "path": "meta-sr/character/data.json",
+        "bytes": 50971,
+        "sha256": "8e3ff789e6c84aad947d40711a8c3c809e20eced33f6b6e5e0cb5549d33496a6",
+        "sourcePath": "resources/meta-sr/character/data.json",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/character/data.json",
+        "upstreamSha256": "8d91639ab1484b9f5585e98f4055f5a19094183abb0431ffcd6c54b22586e29e",
+        "retainedForkDifferences": true
+      },
+      {
+        "path": "meta-sr/character/耀嘉音/data.json",
+        "bytes": 20171,
+        "sha256": "f119364d4ccad4165633993339783ec05fd5bd92a230b42c46b84a618490762e",
+        "sourcePath": "resources/meta-sr/character/耀嘉音/data.json",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/character/%E8%80%80%E5%98%89%E9%9F%B3/data.json",
+        "upstreamSha256": "adeec969950597adae152ca3a663fff32fabf5adc424601a706e2e08acc4f2cf",
+        "retainedForkDifferences": true
+      },
+      {
+        "path": "meta-sr/character/耀嘉音/imgs/face.webp",
+        "bytes": 21198,
+        "sha256": "1606fbcbf8bc039e6d353513da80a6fc020d076de710f34470e6b5d61a5845d4",
+        "sourcePath": "resources/meta-sr/character/耀嘉音/imgs/face.webp",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/character/%E8%80%80%E5%98%89%E9%9F%B3/imgs/face.webp"
+      },
+      {
+        "path": "meta-sr/character/艾莲/data.json",
+        "bytes": 23184,
+        "sha256": "fc31ab5fb50be922c50ee8125d6e74f9d6cd1293f1d163e84172d4cee6a70bb2",
+        "sourcePath": "resources/meta-sr/character/艾莲/data.json",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/character/%E8%89%BE%E8%8E%B2/data.json",
+        "upstreamSha256": "a7d674cc38923ad51b5ac766657fb0f28952e66dcb3baa163cfc305fdda612ad",
+        "retainedForkDifferences": true
+      },
+      {
+        "path": "meta-sr/character/艾莲/imgs/face.webp",
+        "bytes": 18388,
+        "sha256": "0b2f3baa2c0062dcc275bfab28d24c87143623f12005788dd01a80747193226e",
+        "sourcePath": "resources/meta-sr/character/艾莲/imgs/face.webp",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/character/%E8%89%BE%E8%8E%B2/imgs/face.webp"
+      },
+      {
+        "path": "meta-sr/character/花火Pro/data.json",
+        "bytes": 15062,
+        "sha256": "2966cb167609c5c5363dc2d19b8adc69b345575522de1488c804f1f81e259366",
+        "sourcePath": "resources/meta-sr/character/花火Pro/data.json",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/character/%E8%8A%B1%E7%81%ABPro/data.json"
+      },
+      {
+        "path": "meta-sr/info/index.js",
+        "bytes": 23517,
+        "sha256": "eb086042787e1665d7b9d90215d3afc91a2499c6a22cd15e08cf8c864c1c3b9c",
+        "sourcePath": "resources/meta-sr/info/index.js",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/info/index.js"
+      },
+      {
+        "path": "meta-sr/weapon/data.json",
+        "bytes": 18263,
+        "sha256": "bef8005a4b2ed99b69c6347dedcc8ce202237fe66b84c5a10bffcff36c08de8c",
+        "sourcePath": "resources/meta-sr/weapon/data.json",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/data.json",
+        "upstreamSha256": "c2973a17e5bf98ece4987bf009d77b72c04156b3accf1aaeaed140f0d07f16d3",
+        "retainedForkDifferences": true
+      },
+      {
+        "path": "meta-sr/weapon/同谐/闪亮如她/data.json",
+        "bytes": 3115,
+        "sha256": "834873610e04679d082157ecc5194011ae82ae2d6370ef60a8ab173c441c0962",
+        "sourcePath": "resources/meta-sr/weapon/同谐/闪亮如她/data.json",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/%E5%90%8C%E8%B0%90/%E9%97%AA%E4%BA%AE%E5%A6%82%E5%A5%B9/data.json"
+      },
+      {
+        "path": "meta-sr/weapon/同谐/闪亮如她/icon-s.webp",
+        "bytes": 13708,
+        "sha256": "9b55409d80b8f10bf6712629095b27a738290dc63938f4637eab1370626fa557",
+        "sourcePath": "resources/meta-sr/weapon/同谐/闪亮如她/icon-s.webp",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/%E5%90%8C%E8%B0%90/%E9%97%AA%E4%BA%AE%E5%A6%82%E5%A5%B9/icon-s.webp"
+      },
+      {
+        "path": "meta-sr/weapon/同谐/闪亮如她/icon.webp",
+        "bytes": 57256,
+        "sha256": "e624bcdc5e043542d821a272196a1430d07567c07d1538043407466137ae1498",
+        "sourcePath": "resources/meta-sr/weapon/同谐/闪亮如她/icon.webp",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/%E5%90%8C%E8%B0%90/%E9%97%AA%E4%BA%AE%E5%A6%82%E5%A5%B9/icon.webp"
+      },
+      {
+        "path": "meta-sr/weapon/同谐/闪亮如她/splash.webp",
+        "bytes": 375270,
+        "sha256": "daf509f8e4d5188315a66a5369a9c69cd2ab2119f59e8d24ff34ed4a5eec79a9",
+        "sourcePath": "resources/meta-sr/weapon/同谐/闪亮如她/splash.webp",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/%E5%90%8C%E8%B0%90/%E9%97%AA%E4%BA%AE%E5%A6%82%E5%A5%B9/splash.webp"
+      },
+      {
+        "path": "meta-sr/weapon/欢愉/在世界尽头相会吧！/splash.webp",
+        "bytes": 332356,
+        "sha256": "c5d57385f8b1670cd26dccc42cf4884007caac098d43cef4fa75c839e597e306",
+        "sourcePath": "resources/meta-sr/weapon/欢愉/在世界尽头相会吧！/splash.webp",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/%E6%AC%A2%E6%84%89/%E5%9C%A8%E4%B8%96%E7%95%8C%E5%B0%BD%E5%A4%B4%E7%9B%B8%E4%BC%9A%E5%90%A7%EF%BC%81/splash.webp"
+      },
+      {
+        "path": "meta-sr/weapon/欢愉/当第一声「阿哈」响起/splash.webp",
+        "bytes": 333582,
+        "sha256": "1467c22ea17609494a45b6789380204c57dd422541928841daa22d21e1057fca",
+        "sourcePath": "resources/meta-sr/weapon/欢愉/当第一声「阿哈」响起/splash.webp",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/%E6%AC%A2%E6%84%89/%E5%BD%93%E7%AC%AC%E4%B8%80%E5%A3%B0%E3%80%8C%E9%98%BF%E5%93%88%E3%80%8D%E5%93%8D%E8%B5%B7/splash.webp"
+      },
+      {
+        "path": "meta-sr/weapon/毁灭/雨天请勿排班/data.json",
+        "bytes": 3694,
+        "sha256": "a06d7a6648cc2c028f75349e9fa03b6f40ce47dbd6033d8f00064aee5249a267",
+        "sourcePath": "resources/meta-sr/weapon/毁灭/雨天请勿排班/data.json",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/%E6%AF%81%E7%81%AD/%E9%9B%A8%E5%A4%A9%E8%AF%B7%E5%8B%BF%E6%8E%92%E7%8F%AD/data.json"
+      },
+      {
+        "path": "meta-sr/weapon/毁灭/雨天请勿排班/icon-s.webp",
+        "bytes": 14256,
+        "sha256": "50cd1592d838552665fc873338f8b51f13cf2b572de3a6848577d230dec6967b",
+        "sourcePath": "resources/meta-sr/weapon/毁灭/雨天请勿排班/icon-s.webp",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/%E6%AF%81%E7%81%AD/%E9%9B%A8%E5%A4%A9%E8%AF%B7%E5%8B%BF%E6%8E%92%E7%8F%AD/icon-s.webp"
+      },
+      {
+        "path": "meta-sr/weapon/毁灭/雨天请勿排班/icon.webp",
+        "bytes": 55608,
+        "sha256": "efe69516b427b18f056e38473f8cbf9e452110c05701b451b11e7e5e2c3fafdb",
+        "sourcePath": "resources/meta-sr/weapon/毁灭/雨天请勿排班/icon.webp",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/%E6%AF%81%E7%81%AD/%E9%9B%A8%E5%A4%A9%E8%AF%B7%E5%8B%BF%E6%8E%92%E7%8F%AD/icon.webp"
+      },
+      {
+        "path": "meta-sr/weapon/毁灭/雨天请勿排班/splash.webp",
+        "bytes": 369132,
+        "sha256": "0aac8dc052ef5dc24df753dc418168b4b84d541dadbeb9e443aabe2afb9796c9",
+        "sourcePath": "resources/meta-sr/weapon/毁灭/雨天请勿排班/splash.webp",
+        "url": "https://raw.githubusercontent.com/yoimiya-kokomi/miao-plugin/3c448ed204efb76657a8cfcca6ca9d133e12a269/resources/meta-sr/weapon/%E6%AF%81%E7%81%AD/%E9%9B%A8%E5%A4%A9%E8%AF%B7%E5%8B%BF%E6%8E%92%E7%8F%AD/splash.webp"
+      }
+    ]
   }
 ]

@@ -53293,8 +53293,8 @@
     },
     {
       "path": "resources/builtin/games/SOURCES.json",
-      "bytes": 1708218,
-      "sha256": "4cecc2b1f992c8cb773601497f3d52c2204191efbfa1ec54e68b20244846b119"
+      "bytes": 1719046,
+      "sha256": "c817388a9eb60ead4fec1385ff48bafa1a2d1b2f7729a3c2a5fc3bd5f0fd53b3"
     },
     {
       "path": "resources/builtin/games/flower-fonts/font/HYWH-65W.ttf",
@@ -73008,8 +73008,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/info/pool.js",
-      "bytes": 40791,
-      "sha256": "88cb362786c94ef9d37e1360df30c0803141ab2fa5dfd27b1881e087da4697de"
+      "bytes": 41119,
+      "sha256": "c4d8ea8d2df38b9f50554ac2186372787d2d4d25e1ccba3ceee96244506b6cad"
     },
     {
       "path": "resources/builtin/games/miao/meta-gs/material/abbr.js",
@@ -82438,8 +82438,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/alias.js",
-      "bytes": 10473,
-      "sha256": "65fceded816f72882c75ef8c9386b32d1fb9702b4966ba3a05897060101a697d"
+      "bytes": 10513,
+      "sha256": "e3c7701916a46f6bbb643609728f5b79dd8ba814703355e97077e03068eaa30f"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/common/imgs/banner.webp",
@@ -82453,8 +82453,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/data.json",
-      "bytes": 50480,
-      "sha256": "db4682ea6340b36fb32a14c955f7dc616d24e2549665e38765f8a1c58c30c900"
+      "bytes": 50971,
+      "sha256": "8e3ff789e6c84aad947d40711a8c3c809e20eced33f6b6e5e0cb5549d33496a6"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/extra.js",
@@ -89208,8 +89208,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/耀嘉音/data.json",
-      "bytes": 19697,
-      "sha256": "8adec7d57a5e143c13fceaf45ce081c5d345efd9de55977c5cc8e20c36f5b401"
+      "bytes": 20171,
+      "sha256": "f119364d4ccad4165633993339783ec05fd5bd92a230b42c46b84a618490762e"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/耀嘉音/imgs/cons-1.webp",
@@ -89240,6 +89240,11 @@
       "path": "resources/builtin/games/miao/meta-sr/character/耀嘉音/imgs/cons-6.webp",
       "bytes": 6708,
       "sha256": "ae77b42ef2e43ad395be72dbba9e7663220c23dc1148a8a7c6a023012961bc25"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/character/耀嘉音/imgs/face.webp",
+      "bytes": 21198,
+      "sha256": "1606fbcbf8bc039e6d353513da80a6fc020d076de710f34470e6b5d61a5845d4"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/耀嘉音/imgs/preview.webp",
@@ -89398,8 +89403,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/艾莲/data.json",
-      "bytes": 22617,
-      "sha256": "909c260a07d4d3e77eafe4cec042b229770be5bf52d62ab2e65672661660ee67"
+      "bytes": 23184,
+      "sha256": "fc31ab5fb50be922c50ee8125d6e74f9d6cd1293f1d163e84172d4cee6a70bb2"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/艾莲/imgs/cons-1.webp",
@@ -89430,6 +89435,11 @@
       "path": "resources/builtin/games/miao/meta-sr/character/艾莲/imgs/cons-6.webp",
       "bytes": 6684,
       "sha256": "20636d6d3a498df5099f2c3427e8bd767ac97a81826c8c6b95b34acab3666266"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/character/艾莲/imgs/face.webp",
+      "bytes": 18388,
+      "sha256": "0b2f3baa2c0062dcc275bfab28d24c87143623f12005788dd01a80747193226e"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/艾莲/imgs/preview.webp",
@@ -89593,8 +89603,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/花火Pro/data.json",
-      "bytes": 15061,
-      "sha256": "4d1c48e55b559852307f561f9bd8f277f4fd68555483baa5a57320b8f6fcd3d5"
+      "bytes": 15062,
+      "sha256": "2966cb167609c5c5363dc2d19b8adc69b345575522de1488c804f1f81e259366"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/character/花火Pro/imgs/cons-1.webp",
@@ -92038,8 +92048,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/info/index.js",
-      "bytes": 22735,
-      "sha256": "eb9b6b208eea8d3c3bb2b5a9105b695f8b96369c105231a4ffdcfede17eeba9a"
+      "bytes": 23517,
+      "sha256": "eb086042787e1665d7b9d90215d3afc91a2499c6a22cd15e08cf8c864c1c3b9c"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/material/boss/一曲合弦的幻景.webp",
@@ -93078,8 +93088,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/weapon/data.json",
-      "bytes": 18059,
-      "sha256": "37646de9adbe03a9dc185335fb15b5dcf529f1b40bbde9f3a9d83c78dea101d8"
+      "bytes": 18263,
+      "sha256": "bef8005a4b2ed99b69c6347dedcc8ce202237fe66b84c5a10bffcff36c08de8c"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/weapon/index.js",
@@ -93795,6 +93805,26 @@
       "path": "resources/builtin/games/miao/meta-sr/weapon/同谐/镜中故我/splash.webp",
       "bytes": 84540,
       "sha256": "be0ea03c280ea06029045c20489bb3f10afa14163af81354c944ef93bb1aaf1e"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/weapon/同谐/闪亮如她/data.json",
+      "bytes": 3115,
+      "sha256": "834873610e04679d082157ecc5194011ae82ae2d6370ef60a8ab173c441c0962"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/weapon/同谐/闪亮如她/icon-s.webp",
+      "bytes": 13708,
+      "sha256": "9b55409d80b8f10bf6712629095b27a738290dc63938f4637eab1370626fa557"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/weapon/同谐/闪亮如她/icon.webp",
+      "bytes": 57256,
+      "sha256": "e624bcdc5e043542d821a272196a1430d07567c07d1538043407466137ae1498"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/weapon/同谐/闪亮如她/splash.webp",
+      "bytes": 375270,
+      "sha256": "daf509f8e4d5188315a66a5369a9c69cd2ab2119f59e8d24ff34ed4a5eec79a9"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/weapon/同谐/齐颂/data.json",
@@ -95093,8 +95123,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/weapon/欢愉/在世界尽头相会吧！/splash.webp",
-      "bytes": 2198300,
-      "sha256": "8dc85e869693f4b22dd368d3865d59beb1431d006fed07fb3a04bc7f08239936"
+      "bytes": 332356,
+      "sha256": "c5d57385f8b1670cd26dccc42cf4884007caac098d43cef4fa75c839e597e306"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/weapon/欢愉/当她决定看见/data.json",
@@ -95133,8 +95163,8 @@
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/weapon/欢愉/当第一声「阿哈」响起/splash.webp",
-      "bytes": 2054454,
-      "sha256": "58f0423c2b32b11dd2faaa8665cab50af5a25c166f86542b3b15cc7aef1aaefa"
+      "bytes": 333582,
+      "sha256": "1467c22ea17609494a45b6789380204c57dd422541928841daa22d21e1057fca"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/weapon/欢愉/放个短假/data.json",
@@ -95740,6 +95770,26 @@
       "path": "resources/builtin/games/miao/meta-sr/weapon/毁灭/铭记于心的约定/splash.webp",
       "bytes": 97146,
       "sha256": "b6a9cb94be95876cf2dc3fcbd44b07e538559f02f9b0e0c7d3901562184742bd"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/weapon/毁灭/雨天请勿排班/data.json",
+      "bytes": 3694,
+      "sha256": "a06d7a6648cc2c028f75349e9fa03b6f40ce47dbd6033d8f00064aee5249a267"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/weapon/毁灭/雨天请勿排班/icon-s.webp",
+      "bytes": 14256,
+      "sha256": "50cd1592d838552665fc873338f8b51f13cf2b572de3a6848577d230dec6967b"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/weapon/毁灭/雨天请勿排班/icon.webp",
+      "bytes": 55608,
+      "sha256": "efe69516b427b18f056e38473f8cbf9e452110c05701b451b11e7e5e2c3fafdb"
+    },
+    {
+      "path": "resources/builtin/games/miao/meta-sr/weapon/毁灭/雨天请勿排班/splash.webp",
+      "bytes": 369132,
+      "sha256": "0aac8dc052ef5dc24df753dc418168b4b84d541dadbeb9e443aabe2afb9796c9"
     },
     {
       "path": "resources/builtin/games/miao/meta-sr/weapon/毁灭/黎明恰如此燃烧/data.json",

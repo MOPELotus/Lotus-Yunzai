@@ -19,6 +19,9 @@ for (const [id, name, atk, element, path] of [[1514, "艾莲", 756.756, "冰", "
     for (const key of ["atk", "hp", "def"]) expect(character.attr[6].attrs[key] + 79 * character.attr[6].grow[key]).toBeCloseTo(character.baseAttr[key], 7);
     for (const skill of Object.values(character.talent) as any[]) {
       expect(character.talentId[skill.id]).toBeDefined();
+      const longId = String(skill.id).slice(0, 4) + "0" + String(skill.id).slice(4);
+      expect(character.talentId[longId]).toBe(character.talentId[skill.id]);
+      expect((theme.characters[String(id)] as any).talentId[longId]).toBe(character.talentId[skill.id]);
       expect(skill.desc).not.toMatch(/#\d+\[/);
     }
     for (const node of Object.values(character.treeData) as any[]) {
