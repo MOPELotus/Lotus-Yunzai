@@ -56,18 +56,19 @@ export async function readAppliedUpdateReports(previous: string, next: string, e
     const date = await readUpdateDate(destination, after);
     if (!date) throw new Error($t("lib.update-report.read-failed"));
     let range = after;
+    let logDirectory = destination;
+    let historyLimit = 100;
     if (before) {
       if (await git(destination, ["cat-file", "-t", before]) === "commit\n") range = `${before}..${after}`;
       else if (await git(source, ["cat-file", "-t", after]) === "commit\n") {
         range = `${before}..${after}`;
+        logDirectory = source;
       } else {
-        reports.push({ name, date, lines: [] });
-        continue;
+        historyLimit = 1;
       }
     }
-    const logDirectory = before && await git(destination, ["cat-file", "-t", before]) !== "commit\n" ? source : destination;
     const raw = await git(logDirectory, ["log", "-z", "--no-color", "--no-decorate", "--no-show-signature", "--no-notes",
-      "--max-count=100", "--date=format:%F %T", "--format=%cd%x00%s", range, "--"]);
+      `--max-count=${historyLimit}`, "--date=format:%F %T", "--format=%cd%x00%s", range, "--"]);
     const fields = (raw ?? "").split("\0"), lines: string[] = [];
     for (let index = 0; index + 1 < fields.length; index += 2) {
       const title = sanitizeRuntimeLog(fields[index + 1]!, 500).trim();
