@@ -15,7 +15,7 @@ import type { createManualCaptchaRelay } from "./captcha/manual-relay.ts";
 import { runGameCheckinSequence, type CheckinSequence, type GameCheckinResult } from "./game-checkin-sequence.ts";
 import { checkinScheduleClock, legacyGameWriteKey, type CheckinScheduleGame } from "./checkin-schedule-plan.ts";
 import type { createCheckinScheduleStore } from "./checkin-schedule-store.ts";
-import { CheckinScheduleWriteError, withManualCheckinJournals, type CheckinRetryTargets, type CheckinScheduledRunContext } from "./checkin-scheduler.ts";
+import { CheckinScheduleWriteError, withManualCheckinJournals, type CheckinRetryRequest, type CheckinScheduledRunContext } from "./checkin-scheduler.ts";
 import { isScopedBusinessIdentity, type GameCommandIdentity } from "./scoped-business-identity.ts";
 import { segment, type MessageReply } from "./messages.ts";
 
@@ -67,7 +67,7 @@ type CheckinRun = { readonly status: "busy"; readonly reply?: MessageReply } |
   { readonly status: "complete"; readonly stage: CheckinAuditEntry["stage"]; readonly ok: boolean;
     readonly reply?: MessageReply; readonly revision?: string;
     readonly confirmedToday?: boolean;
-    readonly retryCommunity?: CheckinRetryTargets & { readonly otherFailure: boolean; readonly accountKey: string } };
+    readonly retryCommunity?: CheckinRetryRequest };
 
 function completedRun(stage: CheckinAuditEntry["stage"], ok: boolean, reply?: MessageReply, revision?: string,
   retryCommunity?: Extract<CheckinRun, { status: "complete" }>["retryCommunity"]): Extract<CheckinRun, { status: "complete" }> {
@@ -344,6 +344,8 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
     readonly gameWrites?: CheckinScheduledRunContext["gameWrites"];
     readonly communityRetryForums?: readonly string[];
     readonly gameRetryKeys?: readonly CheckinScheduleGame[];
+    readonly gameRetryEmptyKeys?: readonly CheckinScheduleGame[];
+    readonly retryConfirmedRevision?: string | null;
     readonly communityAccountKey?: string;
     readonly manualTarget?: ManualTarget;
   }): Promise<CheckinRun> {
@@ -462,6 +464,18 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
         await verifyCurrent();
         return completedRun("precheck", false, $t("lib.game-checkin-commands.text_8bf8c1c0ba"), revision);
       }
+      // The retry is scoped to outstanding targets; rows completed in the full scan
+      // are not counted again. Preserve positive evidence only for the same profile
+      // revision (before credential refresh). Old queues may have a same-account
+      // confirmed game write but no completion marker; use only still-enabled games.
+      const confirmedEarlier = retrying && (input.retryConfirmedRevision !== undefined
+        ? input.retryConfirmedRevision === revision
+        : Boolean(gameAccountKey && gameJournal?.accountKey === gameAccountKey &&
+          Object.entries(gameJournal.previous).some(([target, status]) => {
+            const game = target.split(":")[0]!;
+            return status === "confirmed" && target.startsWith(game + ":cn:") &&
+              settings.games[game]?.enabled && !settings.games[game]?.blacklist.length;
+          })));
       const previousUnconfirmed = new Set(Object.entries(gameJournal?.previous ?? {})
         .filter(([key, state]) => (state === "pending" || state === "unconfirmed") &&
           (manualTarget?.kind !== "game" || key.startsWith(manualTarget.game + ":cn:"))).map(([key]) => key));
@@ -513,6 +527,7 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
       }
       const retryForums: string[] = [];
       const retryGames: CheckinScheduleGame[] = [];
+      const emptyGames: CheckinScheduleGame[] = [];
       const hna = rows.find(row => row.key === "hna");
       if (includeAllServices && hna?.gamePending) {
         hna.game = $t("lib.game-checkin-commands.text_fc50a99caa");
@@ -716,8 +731,16 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
             row.game = $t("lib.game-checkin-commands.text_fc50a99caa");
             count("skipped");
             if (!roles.length) {
-              missingTargets = true;
-              if (scheduled && accountIdentity[2]) retryGames.push(key);
+              if (!scheduled || !accountIdentity[2]) {
+                missingTargets = true;
+              } else if (!input.gameRetryEmptyKeys?.includes(key)) {
+                // One delayed verification distinguishes a transient empty directory
+                // from a game without an applicable role. Read errors use the normal
+                // retry path and do not count as successful empty observations.
+                missingTargets = true;
+                retryGames.push(key);
+                emptyGames.push(key);
+              }
             }
             continue;
           }
@@ -880,10 +903,13 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
         count("unconfirmed");
       }
       const otherFailure = Boolean(counts.failed || counts["first-bind"] || counts.unconfirmed);
-      const retry = retryForums.length || retryGames.length ? {
-        forums: retryForums, ...(retryGames.length && { games: retryGames }), otherFailure, accountKey: communityAccountKey,
+      const confirmed = Boolean(confirmedEarlier || counts.signed || counts.already ||
+        counts["community-accepted"] || counts["community-already"] || confirmedCloud);
+      const retry: CheckinRetryRequest | undefined = retryForums.length || retryGames.length ? {
+        forums: retryForums, ...(retryGames.length && { games: retryGames }),
+        ...(emptyGames.length && { emptyGames }), confirmedRevision: confirmed ? revision : null,
+        otherFailure, accountKey: communityAccountKey,
       } : undefined;
-      const confirmed = Boolean(counts.signed || counts.already || counts["community-accepted"] || counts["community-already"] || confirmedCloud);
       const ok = !otherFailure && !retry && !missingTargets && (!counts.skipped || confirmed);
       await auditResult("checkin", ok);
       await verifyCurrent();
@@ -1051,6 +1077,7 @@ export function gameCheckinCommands(directory: string | undefined, lifecycleSign
         source: context.gameRetryKeys?.length ? "scheduled_retry" : context.communityRetryForums ? "scheduled_community_retry" : "scheduled",
         communityWrites: context.communityWrites, gameWrites: context.gameWrites,
         communityRetryForums: context.communityRetryForums, gameRetryKeys: context.gameRetryKeys,
+        gameRetryEmptyKeys: context.gameRetryEmptyKeys, retryConfirmedRevision: context.retryConfirmedRevision,
         communityAccountKey: context.communityAccountKey,
       });
     },

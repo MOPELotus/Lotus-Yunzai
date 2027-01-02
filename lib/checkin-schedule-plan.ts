@@ -40,6 +40,10 @@ export type CheckinScheduleGame = typeof checkinScheduleGames[number];
 export interface CheckinScheduleCommunityRetry {
   readonly forums: readonly string[];
   readonly games?: readonly CheckinScheduleGame[];
+  // Targets whose last successful role read returned an empty list.
+  readonly emptyGames?: readonly CheckinScheduleGame[];
+  // Undefined is a legacy retry; null means no confirmed progress for this profile revision.
+  readonly confirmedRevision?: string | null;
   readonly attempts: number;
   readonly nextAt: string;
   readonly verifiedUnsent?: true;
@@ -394,9 +398,13 @@ function parseCommunityRetry(value: unknown): CheckinScheduleCommunityRetry | un
   if (value === undefined) return;
   const retry = record(value);
   if (!retry) invalid();
-  const { forums, games, attempts, nextAt, otherFailure, initialMessage, verifiedUnsent, accountKey } = retry;
+  const { forums, games, emptyGames, confirmedRevision, attempts, nextAt, otherFailure, initialMessage, verifiedUnsent, accountKey } = retry;
   if (games !== undefined && (!Array.isArray(games) || new Set(games).size !== games.length ||
       !games.every(key => checkinScheduleGames.some(game => game === key)))) invalid();
+  if (emptyGames !== undefined && (verifiedUnsent !== true || !Array.isArray(emptyGames) ||
+      new Set(emptyGames).size !== emptyGames.length || !emptyGames.every(key => Array.isArray(games) && games.includes(key)))) invalid();
+  if (confirmedRevision !== undefined && (verifiedUnsent !== true || (confirmedRevision !== null &&
+      (typeof confirmedRevision !== "string" || !confirmedRevision.length || confirmedRevision.length > 256)))) invalid();
   if (!Array.isArray(forums) || !forums.every((id): id is string => typeof id === "string" && /^[1-9]\d*$/u.test(id)) ||
       typeof attempts !== "number" || !Number.isSafeInteger(attempts) || attempts < 0 ||
       !isTimestamp(nextAt) || (verifiedUnsent !== undefined && verifiedUnsent !== true) ||
@@ -405,7 +413,9 @@ function parseCommunityRetry(value: unknown): CheckinScheduleCommunityRetry | un
       (!verifiedUnsent && accountKey !== undefined) ||
       (otherFailure !== undefined && typeof otherFailure !== "boolean") ||
       (initialMessage !== undefined && typeof initialMessage !== "string")) invalid();
-  return { forums, ...(games?.length && { games: games as CheckinScheduleGame[] }), attempts, nextAt,
+  return { forums, ...(games?.length && { games: games as CheckinScheduleGame[] }),
+    ...(emptyGames?.length && { emptyGames: emptyGames as CheckinScheduleGame[] }),
+    ...(confirmedRevision !== undefined && { confirmedRevision }), attempts, nextAt,
     ...(verifiedUnsent && { verifiedUnsent, accountKey: accountKey as string }), ...(otherFailure !== undefined && { otherFailure }),
     ...(initialMessage !== undefined && { initialMessage }) };
 }

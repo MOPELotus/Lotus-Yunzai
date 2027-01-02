@@ -27,7 +27,8 @@ async function withStore(run: (store: ReturnType<typeof createCheckinScheduleSto
     const store = createCheckinScheduleStore(directory);
     const plan = generateCheckinSchedulePlan({ date, now: at, profiles: [profile], config });
     await store.update(date, () => ({ plan: { ...plan, entries: [{ ...plan.entries[0]!,
-      communityRetry: { forums: ["6"], games: ["honkai_sr"], attempts: 2, nextAt: new Date(at).toISOString(), accountKey, verifiedUnsent: true },
+      communityRetry: { forums: ["6"], games: ["honkai_sr"], emptyGames: ["honkai_sr"], confirmedRevision: "fixture",
+        attempts: 2, nextAt: new Date(at).toISOString(), accountKey, verifiedUnsent: true },
     }] }, result: undefined }));
     await run(store);
   } finally {
@@ -41,6 +42,8 @@ test("固定旧端只回交未提交游戏，提交结果未知的社区不再�
     const scheduler = createCheckinScheduler({ store, config, now: () => now, listProfiles: async () => [profile],
       async runProfile(_entry, context) {
         expect(context.gameRetryKeys).toEqual(["honkai_sr"]);
+        expect(context.gameRetryEmptyKeys).toEqual(["honkai_sr"]);
+        expect(context.retryConfirmedRevision).toBe("fixture");
         expect(context.communityRetryForums).toEqual([]);
         expect(context.communityWrites?.previous["6"]).toBe("unconfirmed");
         count++;

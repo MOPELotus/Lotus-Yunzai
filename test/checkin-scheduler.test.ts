@@ -225,6 +225,37 @@ test("只补跑有未提交证据的分区，限流档案按旧间隔与收尾�
   });
 });
 
+test("a busy due retry backs off without consuming its attempt or replaying every minute", async () => {
+  await withStore(async store => {
+    const accountKey = "a".repeat(64);
+    let at = dueAt, calls = 0;
+    const scheduler = createCheckinScheduler({ store, config, now: () => at, listProfiles: async () => [first],
+      async runProfile() {
+        calls++;
+        if (calls === 1) return { ...successful, ok: false, retryCommunity: { forums: ["6"], otherFailure: false, accountKey } };
+        if (calls === 2) return { status: "busy" };
+        return successful;
+      },
+    });
+    const get = async () => (await store.read(date))!.entries[0]!;
+    await scheduler.tick();
+    const initial = (await get()).communityRetry!;
+    at = Date.parse(initial.nextAt);
+    await scheduler.tick();
+    const delayed = (await get()).communityRetry!;
+    expect(delayed).toMatchObject({ attempts: initial.attempts, nextAt: new Date(at + 600_000).toISOString() });
+    for (let n = 0; n < 9; n++) {
+      at += 60_000;
+      await scheduler.tick();
+    }
+    expect(calls).toBe(2);
+    at = Date.parse(delayed.nextAt);
+    await scheduler.tick();
+    expect(calls).toBe(3);
+    expect(await get()).toMatchObject({ done: true, ok: true });
+  });
+});
+
 test("停机保留不可确认的运行标记，恢复时再用当前设置核对同日档案", async () => {
   await withStore(async store => {
     const stop = new AbortController();

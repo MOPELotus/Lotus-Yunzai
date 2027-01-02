@@ -18,19 +18,21 @@ async function fixture(run: (f: {
   profiles: ReturnType<typeof createProfileStore>; root: string; date: string;
   batch: () => Promise<unknown>; due: () => Promise<unknown>;
   roles: (available: boolean) => void; writes: () => number; notices: () => number; advance: () => void;
-}) => Promise<void>) {
+  secondRoles: (mode: "empty" | "role" | "rate-limit") => void; secondReads: () => number; nextRetry: () => Promise<void>;
+}) => Promise<void>, { mixed = false, alreadySigned = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), "lotus-checkin-completion-"));
   const lifecycle = new AbortController();
   const store = createCheckinScheduleStore(join(root, "plans")), profiles = createProfileStore(root);
   const date = checkinScheduleClock().date;
   let at = Date.parse(date + "T12:00:00+08:00");
-  let available = true, signed = false, writes = 0, notices = 0;
+  let available = true, signed = alreadySigned, secondSigned = false, writes = 0, notices = 0, secondReads = 0;
+  let secondMode: "empty" | "role" | "rate-limit" = "empty";
   await writeFile(join(root, "42.yaml"), Bun.YAML.stringify({
     enabled: true, user: { qq }, profile: { id: profileId },
     account: { stuid: "81526", ltuid: "81526", mid: "fixture", stoken: "v2_fixture",
       cookie: "ltuid_v2=81526; ltmid_v2=fixture; ltoken_v2=v2_fixture; cookie_token_v2=v2_fixture" },
     device: { id: "fixture-device", fp: "fixture-fp", bound: true },
-    games: { cn: { enable: true, genshin: { checkin: true }, honkai_sr: { checkin: false }, zzz: { checkin: false } } },
+    games: { cn: { enable: true, genshin: { checkin: true }, honkai_sr: { checkin: mixed }, zzz: { checkin: false } } },
     mihoyobbs: { enable: false },
   }));
   const module = gameCheckinCommands(root, lifecycle.signal, {
@@ -39,11 +41,24 @@ async function fixture(run: (f: {
     renderReceipt: async () => { throw Error("text fixture"); },
     transport: async (url, init) => {
       const ok = (data: object) => Response.json({ retcode: 0, data });
-      if (url.pathname.endsWith("getUserGameRolesByCookie")) return ok({ list: available ? [
-        { game_biz: "hk4e_cn", game_uid: "100000042", region: "cn_gf01" },
-      ] : [] });
-      if (url.pathname.endsWith("/info")) return ok({ is_sign: signed, first_bind: false });
-      if (url.pathname.endsWith("/sign") && init.method === "POST") { writes++; signed = true; return ok({}); }
+      if (url.pathname.endsWith("getUserGameRolesByCookie")) {
+        if (mixed && url.searchParams.get("game_biz") === "hkrpg_cn") {
+          secondReads++;
+          if (secondMode === "rate-limit") return new Response(null, { status: 429 });
+          return ok({ list: secondMode === "role" ? [
+            { game_biz: "hkrpg_cn", game_uid: "100000043", region: "prod_gf_cn" },
+          ] : [] });
+        }
+        return ok({ list: available ? [{ game_biz: "hk4e_cn", game_uid: "100000042", region: "cn_gf01" }] : [] });
+      }
+      const secondary = url.pathname.includes("/hkrpg/");
+      if (url.pathname.endsWith("/info")) return ok({ is_sign: secondary ? secondSigned : signed, first_bind: false });
+      if (url.pathname.endsWith("/sign") && init.method === "POST") {
+        writes++;
+        if (secondary) secondSigned = true;
+        else signed = true;
+        return ok({});
+      }
       throw Error("Unexpected fixture request");
     },
   });
@@ -57,6 +72,8 @@ async function fixture(run: (f: {
   });
   try { await run({ root, profiles, module, store, date, roles: value => { available = value; },
     writes: () => writes, notices: () => notices, advance: () => { at += 600_000; },
+    secondRoles: value => { secondMode = value; }, secondReads: () => secondReads,
+    nextRetry: async () => { at = Date.parse((await store.read(date))!.entries[0]!.communityRetry!.nextAt); },
     batch: async () => batch.fallback!("", context), due: async () => runtime.runDue() }); }
   finally { lifecycle.abort(); await runtime.stop(); await rm(root, { recursive: true, force: true }); }
 }
@@ -82,6 +99,113 @@ test("recovered empty-role targets are checked again on the existing delayed ret
   expect((await f.store.read(f.date))?.entries[0]).toMatchObject({ done: true, ok: true });
   expect(await f.module.completedToday(qq, profileId)).toBe(true);
 }));
+
+test.each([false, true])("a confirmed mixed profile settles after one empty-role verification (already signed: %s)", alreadySigned =>
+  fixture(async f => {
+    await f.due();
+    expect((await f.store.read(f.date))?.entries[0]).toMatchObject({ done: false, ok: false,
+      communityRetry: { games: ["honkai_sr"], emptyGames: ["honkai_sr"], confirmedRevision: expect.any(String) } });
+    await f.due();
+    expect(f.secondReads()).toBe(1);
+    await f.nextRetry();
+    await f.due();
+    const final = (await f.store.read(f.date))?.entries[0];
+    expect(final).toMatchObject({ done: true, ok: true });
+    expect(final?.communityRetry).toBeUndefined();
+    expect(await f.module.completedToday(qq, profileId)).toBe(true);
+    await f.due();
+    expect(f.secondReads()).toBe(2);
+    expect(f.writes()).toBe(alreadySigned ? 0 : 1);
+  }, { mixed: true, alreadySigned }));
+
+test("after a legacy queued retry, a same-account confirmed game still settles the mixed profile without a duplicate sign", () =>
+  fixture(async f => {
+    await f.due();
+    await f.store.update(f.date, plan => ({ result: undefined, plan: plan && { ...plan, entries: plan.entries.map(entry => {
+      const { emptyGames: _empty, confirmedRevision: _confirmed, ...legacy } = entry.communityRetry!;
+      return { ...entry, communityRetry: legacy };
+    }) } }));
+    // The upgraded runner cannot tell whether the legacy queue contained an empty
+    // response or a read error, so it obtains a fresh pair of observations.
+    await f.nextRetry();
+    await f.due();
+    expect((await f.store.read(f.date))?.entries[0]).toMatchObject({ done: false,
+      communityRetry: { emptyGames: ["honkai_sr"] } });
+    await f.nextRetry();
+    await f.due();
+    expect((await f.store.read(f.date))?.entries[0]).toMatchObject({ done: true, ok: true });
+    expect(await f.module.completedToday(qq, profileId)).toBe(true);
+    expect(f.writes()).toBe(1);
+    expect(f.secondReads()).toBe(3);
+  }, { mixed: true }));
+
+test("a wholly empty profile stops after verification without counting as a success", () => fixture(async f => {
+  f.roles(false);
+  await f.due();
+  await f.nextRetry();
+  await f.due();
+  const final = (await f.store.read(f.date))?.entries[0];
+  expect(final).toMatchObject({ done: true, ok: false });
+  expect(final?.communityRetry).toBeUndefined();
+  expect(await f.module.completedToday(qq, profileId)).toBe(false);
+  expect(f.writes()).toBe(0);
+}));
+
+test("a rate-limited role read does not count as an empty observation or exhaust real retries", () => fixture(async f => {
+  await f.due();
+  f.secondRoles("rate-limit");
+  await f.nextRetry();
+  await f.due();
+  const failedRead = (await f.store.read(f.date))!.entries[0]!;
+  expect(failedRead).toMatchObject({ done: false, communityRetry: { games: ["honkai_sr"] } });
+  expect(failedRead.communityRetry?.emptyGames).toBeUndefined();
+  f.secondRoles("empty");
+  await f.nextRetry();
+  await f.due();
+  expect((await f.store.read(f.date))?.entries[0]).toMatchObject({ done: false,
+    communityRetry: { emptyGames: ["honkai_sr"] } });
+  f.secondRoles("role");
+  await f.nextRetry();
+  await f.due();
+  expect((await f.store.read(f.date))?.entries[0]).toMatchObject({ done: true, ok: true });
+  expect(f.secondReads()).toBe(4);
+  expect(f.writes()).toBe(2);
+}, { mixed: true }));
+
+test("confirmed progress does not hide a prior failure outside the retry scope", () => fixture(async f => {
+  await f.due();
+  await f.store.update(f.date, plan => ({ result: undefined, plan: plan && { ...plan, entries: plan.entries.map(entry => ({
+    ...entry, communityRetry: { ...entry.communityRetry!, otherFailure: true },
+  })) } }));
+  await f.nextRetry();
+  await f.due();
+  expect((await f.store.read(f.date))?.entries[0]).toMatchObject({ done: true, ok: false });
+  expect(await f.module.completedToday(qq, profileId)).toBe(false);
+  expect(f.writes()).toBe(1);
+}, { mixed: true }));
+
+test("a previously confirmed retry cannot hide a later uncertain write outside its scope", () => fixture(async f => {
+  await f.due();
+  await f.store.update(f.date, plan => ({ result: undefined, plan: plan && { ...plan, entries: plan.entries.map(entry => ({
+    ...entry, communityWrites: { "6": "unconfirmed" as const }, communityWriteAccount: entry.communityRetry!.accountKey,
+  })) } }));
+  await f.nextRetry();
+  await f.due();
+  expect((await f.store.read(f.date))?.entries[0]).toMatchObject({ done: true, ok: false, communityWrites: { "6": "unconfirmed" } });
+  expect(await f.module.completedToday(qq, profileId)).toBe(false);
+  expect(f.writes()).toBe(1);
+}, { mixed: true }));
+
+test("a changed profile cannot be completed by a stale confirmation marker", () => fixture(async f => {
+  await f.due();
+  const document = Bun.YAML.parse(await Bun.file(join(f.root, "42.yaml")).text()) as Record<string, unknown>;
+  await writeFile(join(f.root, "42.yaml"), Bun.YAML.stringify({ ...document, name: "changed fixture" }));
+  await f.nextRetry();
+  await f.due();
+  expect((await f.store.read(f.date))?.entries[0]).toMatchObject({ done: true, ok: false });
+  expect(await f.module.completedToday(qq, profileId)).toBe(false);
+  expect(f.writes()).toBe(1);
+}, { mixed: true }));
 
 test("successful manual batch persists completion without changing the scheduled time or done flag", () => fixture(async f => {
   const original = generateCheckinSchedulePlan({ date: f.date, profiles: [{ qq, profileId, enabled: true }],

@@ -15,6 +15,13 @@ export interface CheckinRetryTargets {
   readonly games?: readonly CheckinScheduleGame[];
 }
 
+export interface CheckinRetryRequest extends CheckinRetryTargets {
+  readonly emptyGames?: readonly CheckinScheduleGame[];
+  readonly confirmedRevision?: string | null;
+  readonly otherFailure: boolean;
+  readonly accountKey: string;
+}
+
 interface CheckinScheduledCompletion {
   readonly status: "complete";
   readonly ok: boolean;
@@ -22,7 +29,7 @@ interface CheckinScheduledCompletion {
   readonly reply?: MessageReply;
   readonly revision?: string;
   readonly confirmedToday?: boolean;
-  readonly retryCommunity?: CheckinRetryTargets & { readonly otherFailure: boolean; readonly accountKey: string };
+  readonly retryCommunity?: CheckinRetryRequest;
 }
 
 export type CheckinScheduledOutcome = { readonly status: "busy" } | CheckinScheduledCompletion;
@@ -35,6 +42,8 @@ export interface CheckinScheduledRunContext {
   readonly verifyDay: () => void;
   readonly communityRetryForums?: readonly string[];
   readonly gameRetryKeys?: readonly CheckinScheduleGame[];
+  readonly gameRetryEmptyKeys?: readonly CheckinScheduleGame[];
+  readonly retryConfirmedRevision?: string | null;
   readonly communityAccountKey?: string;
   readonly communityWrites?: {
     readonly previous: NonNullable<CheckinScheduleEntry["communityWrites"]>;
@@ -260,6 +269,8 @@ export function createCheckinScheduler({ store, config, listProfiles, runProfile
               ...context,
               communityRetryForums: claim.communityRetry?.forums,
               gameRetryKeys: claim.communityRetry?.games,
+              gameRetryEmptyKeys: claim.communityRetry?.emptyGames,
+              retryConfirmedRevision: claim.communityRetry?.confirmedRevision,
               ...journal,
             });
           } catch {
@@ -277,7 +288,16 @@ export function createCheckinScheduler({ store, config, listProfiles, runProfile
             if (!plan || !entry || entry.runningAt !== claim.runningAt || entry.done) return { result: undefined };
             const ready = clearRunning(entry);
             if (outcome.status === "busy") {
-              return { plan: { ...plan, entries: plan.entries.map(item => item === entry ? ready : item) }, result: ready };
+              // A due retry must not remain overdue while the profile is busy:
+              // the default minute tick would reclaim it every minute. Do not
+              // consume a retry attempt, and keep the final same-day opportunity.
+              const retry = ready.communityRetry;
+              const at = Number(now());
+              const nextAt = Math.min(at + 10 * 60_000, Date.parse(`${date}T23:59:00+08:00`));
+              const deferred = retry?.verifiedUnsent && nextAt > at
+                ? { ...ready, communityRetry: { ...retry, nextAt: new Date(nextAt).toISOString() } }
+                : ready;
+              return { plan: { ...plan, entries: plan.entries.map(item => item === entry ? deferred : item) }, result: deferred };
             }
             const { communityRetry: previous, completedRevision: _completedRevision, ...settledEntry } = ready;
             const at = Number(now());
@@ -285,13 +305,18 @@ export function createCheckinScheduler({ store, config, listProfiles, runProfile
             const requested = outcome.retryCommunity;
             const nextAt = requested && (requested.forums.length || requested.games?.length)
               ? nextAttempt(date, Date.parse(claim.runningAt!), at, !!previous, attempts) : undefined;
-            const ok = outcome.ok && outcome.confirmedToday !== false && !previous?.otherFailure && !nextAt;
+            const unresolvedWrite = settledEntry.gameWritesUnknown ||
+              [...Object.values(settledEntry.gameWrites ?? {}), ...Object.values(settledEntry.communityWrites ?? {})]
+                .some(status => status === "pending" || status === "unconfirmed");
+            const ok = outcome.ok && outcome.confirmedToday !== false && !previous?.otherFailure && !nextAt && !unresolvedWrite;
             const next: CheckinScheduleEntry = {
               ...settledEntry, done: !nextAt, stage: outcome.stage, ok,
               ...(_completedRevision !== undefined && { completedRevision: null }),
               ...(ok && outcome.confirmedToday && outcome.revision && { completedRevision: outcome.revision }),
               ...(nextAt && requested ? { communityRetry: {
                 forums: requested.forums, ...(requested.games?.length && { games: requested.games }),
+                ...(requested.emptyGames?.length && { emptyGames: requested.emptyGames }),
+                ...(requested.confirmedRevision !== undefined && { confirmedRevision: requested.confirmedRevision }),
                 attempts, nextAt, verifiedUnsent: true, accountKey: requested.accountKey,
                 otherFailure: Boolean(previous?.otherFailure || requested.otherFailure),
               } } : { doneAt: checkinScheduleClock(at).iso }),

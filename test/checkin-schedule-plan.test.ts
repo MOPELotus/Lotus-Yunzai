@@ -172,6 +172,20 @@ test("读取旧 v1 时补必要缺省值，重复记录选已完成或在途，�
   ]) expect(() => parseCheckinSchedulePlan(invalid)).toThrow(TypeError);
 });
 
+test("v1 retry evidence survives serialization and is confined to the verified retry scope", () => {
+  const before = generateCheckinSchedulePlan({ now });
+  const retry = { forums: [], games: ["genshin", "honkai_sr"] as const, emptyGames: ["honkai_sr"] as const,
+    confirmedRevision: "profile-revision", attempts: 0, nextAt: stamp, verifiedUnsent: true as const, accountKey: "a".repeat(64) };
+  const withRetry = (communityRetry: unknown) => ({ ...before, entries: [{ ...entry("51"), communityRetry }] });
+  expect(parseCheckinSchedulePlan(JSON.parse(JSON.stringify(withRetry(retry)))).entries[0]?.communityRetry).toEqual(retry);
+  expect(parseCheckinSchedulePlan(withRetry({ ...retry, confirmedRevision: null })).entries[0]?.communityRetry?.confirmedRevision).toBeNull();
+  for (const invalid of [
+    { ...retry, emptyGames: ["zzz"] }, { ...retry, emptyGames: ["honkai_sr", "honkai_sr"] },
+    { ...retry, games: undefined }, { ...retry, verifiedUnsent: undefined, accountKey: undefined },
+    { ...retry, confirmedRevision: "" }, { ...retry, confirmedRevision: false },
+  ]) expect(() => parseCheckinSchedulePlan(withRetry(invalid))).toThrow(TypeError);
+});
+
 test("v1 社区写入记录只接收已知分区与固定状态，旧计划保持兼容", () => {
   const before = generateCheckinSchedulePlan({ now });
   const writes = {

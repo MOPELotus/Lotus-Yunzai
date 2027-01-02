@@ -229,10 +229,12 @@ function applyReceipt(entry: Entry, row: ValidatedReceiptEntry,
     }),
   };
   if (forums.length || games.length) {
+    const emptyGames = communityRetry.emptyGames?.filter(game => games.includes(game));
     return { ...previous, ...logs, done: false, ok: false, stage: "checkin",
       message: $t("lib.checkin-schedule-handback.text_01fc8f5e86"),
-      communityRetry: { forums, ...(games.length && { games }), attempts: row.attempts,
-        nextAt: row.nextAt!, verifiedUnsent: true, accountKey: row.accountKey, otherFailure } };
+      communityRetry: { forums, ...(games.length && { games }), ...(emptyGames?.length && { emptyGames }),
+        ...(communityRetry.confirmedRevision !== undefined && { confirmedRevision: communityRetry.confirmedRevision }),
+        attempts: row.attempts, nextAt: row.nextAt!, verifiedUnsent: true, accountKey: row.accountKey, otherFailure } };
   }
   return { ...previous, ...logs, done: true, ok, doneAt: checkinScheduleClock(now).iso,
     stage: unknown ? legacyUnconfirmedStage : "checkin",
