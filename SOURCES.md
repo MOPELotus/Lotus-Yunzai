@@ -141,3 +141,6 @@ Lotus-Yunzai 仅参考米游社官方前瞻页面（https://webstatic.mihoyo.com
 
 
 TuneWeave v1.2.0（API v1，MIT OR Apache-2.0）已于 2027-01-01T14:00:12Z 正式发布（非预发布）。本次运行时依赖升级在保留 1.1.0 原 6d7df9da pin 基础上，为 Linux glibc x64 既有托管源码构建新增固定提交 7468942bd394638382e6f551be5b0b495dbe4e70 与 source SHA-256/构建收据绑定；其他平台沿用正式 release 与 checksum。
+
+
+- **绝区零字段规范化补充**：宿主侧同步现有绝区零评级及明确正数分数上限协议规范化约定（源固定 [ZZZ-Plugin@1d649136](https://github.com/ZZZure/ZZZ-Plugin/tree/1d649136beb46631375cc384b97e135e8035c139)，`AGPL-3.0`），具体游戏逻辑仍在子仓实现。

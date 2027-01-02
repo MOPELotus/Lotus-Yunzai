@@ -17,6 +17,7 @@ export interface ZzzDeadlyRoom {
   readonly buffIcon?: string;
   readonly buffName?: string;
   readonly score?: number;
+  readonly maxScore?: number;
   readonly stars?: number;
   readonly availableStars?: number;
   readonly clearedAt?: string;
@@ -34,6 +35,8 @@ export interface ZzzDeadlySnapshot {
   readonly avatar?: string;
   readonly period?: { readonly start: string; readonly end: string };
   readonly totalScore?: number;
+  readonly maxScore?: number;
+  readonly roomMaxScore?: number;
   readonly totalStars?: number;
   readonly trialRank?: number;
   readonly hardRank?: number;
@@ -148,7 +151,9 @@ export function normalizeZzzDeadly(input: unknown, identity: Identity): ZzzDeadl
   const period = start && end ? { start, end } : undefined;
   if (!data.has_data) return { ...identity, status: "empty", trial: [], hard: [], ...(period && { period }) };
   if (data.has_hard !== undefined && typeof data.has_hard !== "boolean") invalid();
-  const hard = data.has_hard ? rooms(data.hard_list) : [];
+  const roomMaxScore = data.room_max_score == null ? undefined : count(data.room_max_score, 999_999_999) || 0;
+  const withMaximum = (room: ZzzDeadlyRoom) => roomMaxScore !== undefined ? { ...room, maxScore: roomMaxScore } : room;
+  const hard = data.has_hard ? rooms(data.hard_list).map(withMaximum) : [];
   return {
     ...identity,
     status: "available",
@@ -157,10 +162,12 @@ export function normalizeZzzDeadly(input: unknown, identity: Identity): ZzzDeadl
     avatar: text(data.avatar_icon),
     period,
     totalScore: count(data.total_score, 999_999_999),
+    maxScore: data.total_max_score == null ? undefined : count(data.total_max_score, 999_999_999) || 0,
+    roomMaxScore: data.room_max_score == null ? undefined : count(data.room_max_score, 999_999_999) || 0,
     totalStars: count(data.total_star, 99),
     trialRank: count(data.rank_percent, 10_000),
     hardRank: hard.length ? count(data.hard_rank_percent, 10_000) : undefined,
-    trial: rooms(data.list),
+    trial: rooms(data.list).map(withMaximum),
     hard,
   };
 }

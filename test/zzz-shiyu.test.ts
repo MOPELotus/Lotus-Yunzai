@@ -96,3 +96,20 @@ test("式舆风控和限流分开反馈，拒绝向非国服战绩发送国服�
     .rejects.toMatchObject({ code: "invalid-input" });
   expect(requested).toBe(0);
 });
+
+test("higher challenge ratings retain known aliases and count auto-cleared S defenses", () => {
+  for (const [raw, expected] of [["SS", "SS"], ["SS_PLUS", "SS+"], ["SSS", "SSS"], ["SSSP2", "SSS+"], ["SSS_CROWN", undefined], ["unknown", undefined]] as const) {
+    const record = normalizeZzzShiyu(v2({ brief: { rating: raw }, fourth_layer_detail: { ...layer, rating: "SS" }, fifth_layer_detail: { ...layer, rating: raw } }), identity);
+    expect(record.overall?.rating).toBe(expected);
+    expect(record.layers[0]?.rating).toBe(expected);
+    expect(record.clearedSRanks).toBe(expected ? 5 : 4);
+  }
+});
+
+test("server score limits override legacy caps without treating invalid or zero as a limit", () => {
+  for (const [raw, expected] of [[180000, 180000], ["210000", 210000], [0, 0], [-1, 0], [1e10, 0], ["bad", 0]] as const) {
+    const snapshot = normalizeZzzShiyu(v2({ brief: { score:150000, max_score:raw }, fifth_layer_detail:{layer_challenge_info_list:[{...team,max_score:raw}]} }),identity);
+    expect(snapshot.overall?.maxScore).toBe(expected);
+    expect(snapshot.layers[0]?.teams[0]?.maxScore).toBe(expected);
+  }
+});

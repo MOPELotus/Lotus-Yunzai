@@ -1,3 +1,4 @@
+import { zzzBattleRating } from "./zzz-shiyu.ts";
 import { createTranslator as createTextTranslator } from "../i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("hoyo-client", messageCatalog.messages);
@@ -12,7 +13,7 @@ type Identity = { readonly uid: string; readonly region: string; readonly schedu
 
 export interface ZzzVoidFrontRound {
   readonly name?: string;
-  readonly rating?: "S" | "SP" | "A" | "AP" | "B";
+  readonly rating?: "S" | "SP" | "SS" | "SSP" | "SSS" | "SSSP" | "A" | "AP" | "B";
   readonly buffName?: string;
   readonly buffIcon?: string;
   readonly avatars: readonly (ZzzShiyuPortrait | undefined)[];
@@ -108,11 +109,11 @@ function portrait(value: unknown, buddy: boolean): ZzzShiyuPortrait | undefined 
 }
 
 function round(input: Json): ZzzVoidFrontRound {
-  const rating = typeof input.star === "string" ? input.star.toUpperCase().replace("+", "P") : undefined;
+  const rating = zzzBattleRating(input.star)?.replace("+", "P");
   const buff = object(input.buffer, $t("zzz-void-front.text_76d70b2006"));
   return {
     name: text(input.name, 192), buffName: text(buff?.name, 128), buffIcon: text(buff?.icon),
-    rating: rating === "S" || rating === "SP" || rating === "A" || rating === "AP" || rating === "B" ? rating : undefined,
+    rating: rating === "S" || rating === "SP" || rating === "SS" || rating === "SSP" || rating === "SSS" || rating === "SSSP" || rating === "A" || rating === "AP" || rating === "B" ? rating : undefined,
     avatars: list(input.avatar_list, 3, $t("zzz-void-front.text_1053fbb75f")).map(item => portrait(item, false)), buddy: portrait(input.buddy, true),
   };
 }

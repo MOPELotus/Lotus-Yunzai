@@ -94,3 +94,9 @@ test("临界推演本期、上期只发旧详情 GET 并按完全相同查询签
   await expect(readZzzVoidFront(overseas, unreachable, { scheduleType: 1 })).rejects.toMatchObject({ code: "invalid-input" });
   await expect(readZzzVoidFront(source, unreachable, { scheduleType: 3 as 1 })).rejects.toMatchObject({ code: "invalid-input" });
 });
+
+test("higher ratings normalize stage and round aliases without accepting unknown grades", () => {
+  const record=normalizeZzzVoidFront({void_front_battle_detail:{...detail,boss_challenge_record:{main_challenge_record:{...last,star:'SSS_PLUS',sub_challenge_record:[{...round,star:'SS_PLUS'},{...round,star:'SSS_CROWN'}]}}}},identity);
+  expect(record.finalStage?.rating).toBe('SSSP');
+  expect(record.finalStage?.rounds.map(x=>x.rating)).toEqual(['SSP',undefined]);
+});

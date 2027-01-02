@@ -96,3 +96,13 @@ test("危局区分验证码和限频，取消与海外档案不会发送凭据",
   await expect(readZzzDeadly(source, network, {scheduleType:1, signal:AbortSignal.abort()}))
     .rejects.toMatchObject({code:"transport",message:expect.stringContaining("取消")});
 });
+
+test("server room and total score ceilings survive trial and hard normalization", () => {
+  for (const [raw, expected] of [[80000,80000],["90000",90000],[0,0],[-1,0],[1e10,0]] as const) {
+    const result = normalizeZzzDeadly({...available,has_hard:true,hard_list:[room],room_max_score:raw,total_max_score:raw},identity);
+    expect(result.maxScore).toBe(expected);
+    expect(result.roomMaxScore).toBe(expected);
+    expect(result.trial[0]?.maxScore).toBe(expected);
+    expect(result.hard[0]?.maxScore).toBe(expected);
+  }
+});

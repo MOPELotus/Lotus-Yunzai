@@ -8,7 +8,7 @@ import { readCnGameRecord } from "./game-record.ts";
 
 type Json = Record<string, unknown>;
 export type ZzzShiyuDate = string;
-export type ZzzShiyuRating = "S+" | "S" | "A+" | "A" | "B" | "C" | "D";
+export type ZzzShiyuRating = "SSS+" | "SSS" | "SS+" | "SS" | "S+" | "S" | "A+" | "A" | "B" | "C" | "D";
 export interface ZzzShiyuPortrait {
   readonly itemId?: string;
   readonly name?: string;
@@ -22,6 +22,7 @@ export interface ZzzShiyuTeam {
   readonly monster?: string;
   readonly rating?: ZzzShiyuRating;
   readonly score?: number;
+  readonly maxScore?: number;
   readonly challengeTime?: ZzzShiyuDate;
   readonly battleTime?: number;
   readonly buff?: string;
@@ -41,6 +42,7 @@ export interface ZzzShiyuSnapshot {
   readonly overall?: {
     readonly rating?: ZzzShiyuRating;
     readonly score?: number;
+  readonly maxScore?: number;
     readonly rankBasisPoints?: number;
     readonly challengeTime?: ZzzShiyuDate;
     readonly battleTime?: number;
@@ -50,7 +52,7 @@ export interface ZzzShiyuSnapshot {
 }
 
 const layerKeys = ["fitfh", "fourth", "third", "second", "first"] as const;
-const knownRatings: ReadonlySet<string> = new Set(["S+", "S", "A+", "A", "B", "C", "D"]);
+const knownRatings: ReadonlySet<string> = new Set(["SSS+", "SSS", "SS+", "SS", "S+", "S", "A+", "A", "B", "C", "D"]);
 const chineseHours = 8 * 60 * 60;
 
 function invalid(message = $t("zzz-shiyu.text_87eb73f73d")): never {
@@ -95,9 +97,21 @@ function date(value: unknown): ZzzShiyuDate | undefined {
   return time.toISOString().slice(0, 19).replace("T", " ");
 }
 
-function rating(value: unknown): ZzzShiyuRating | undefined {
-  if (typeof value === "string" && knownRatings.has(value)) return value as ZzzShiyuRating;
+export function zzzBattleRating(value: unknown): ZzzShiyuRating | undefined {
+  if (typeof value !== "string") return;
+  const raw = value.trim().toUpperCase();
+  const normalized = raw.replace(/_?PLUS|[+＋]/u, "P").replace(/_?CROWN$/u, "2");
+  const aliases: Readonly<Record<string, ZzzShiyuRating>> = { SP: "S+", SP2: "S+", SSP: "SS+", SSSP: "SSS+", SSSP2: "SSS+", AP: "A+" };
+  const result = aliases[normalized] ?? raw;
+  if (knownRatings.has(result)) return result as ZzzShiyuRating;
 }
+
+export function zzzBattleRatingAtLeast(value: unknown, threshold: "S" | "S+") {
+  const rating = zzzBattleRating(value);
+  const order = ["D", "C", "B", "A", "A+", "S", "S+", "SS", "SS+", "SSS", "SSS+"];
+  return rating !== undefined && order.indexOf(rating) >= order.indexOf(threshold);
+}
+const rating = zzzBattleRating;
 
 function verifyIdentity(data: Json, { uid, region, scheduleType }: Pick<ZzzShiyuSnapshot, "uid" | "region" | "scheduleType">) {
   for (const key of ["uid", "role_id", "game_uid"]) {
@@ -138,7 +152,7 @@ function readTeam(value: unknown): ZzzShiyuTeam {
     avatars: avatars.map(entry => portrait(entry, "avatar")),
     buddy: portrait(item.buddy, "buddy"),
     monster: cleanText(item.monster_pic, 1024),
-    rating: rating(item.rating), score: whole(item.score, 999_999_999),
+    rating: rating(item.rating), score: whole(item.score, 999_999_999), maxScore: item.max_score == null ? undefined : whole(item.max_score, 999_999_999) || 0,
     challengeTime: date(item.challenge_time), battleTime: whole(item.battle_time, 86_400),
     buff: cleanText(object(item.buffer)?.title, 224),
   };
@@ -164,10 +178,10 @@ function readLayers(data: Json): readonly ZzzShiyuLayer[] {
 function clearedSRanks(data: Json, fifthRating?: ZzzShiyuRating) {
   const [first, second, third, fourth] = ["first", "second", "third", "fourth"]
     .map(layer => object(data[`${layer}_layer_detail`]));
-  const prefix = !third && fourth?.rating === "S" ? 4 : undefined;
-  const lower = prefix ?? ([first, second, third, fourth].filter(layer => layer?.rating === "S").length +
-    (!second && third?.rating === "S" ? 2 : !first && second?.rating === "S" ? 1 : 0));
-  return Math.min(lower, 4) + (fifthRating === "S" || fifthRating === "S+" ? 1 : 0);
+  const prefix = !third && zzzBattleRatingAtLeast(fourth?.rating, "S") ? 4 : undefined;
+  const lower = prefix ?? ([first, second, third, fourth].filter(layer => zzzBattleRatingAtLeast(layer?.rating, "S")).length +
+    (!second && zzzBattleRatingAtLeast(third?.rating, "S") ? 2 : !first && zzzBattleRatingAtLeast(second?.rating, "S") ? 1 : 0));
+  return Math.min(lower, 4) + (zzzBattleRatingAtLeast(fifthRating, "S") ? 1 : 0);
 }
 
 export function normalizeZzzShiyu(input: unknown, identity: Pick<ZzzShiyuSnapshot, "uid" | "region" | "scheduleType">): ZzzShiyuSnapshot {
@@ -197,7 +211,7 @@ export function normalizeZzzShiyu(input: unknown, identity: Pick<ZzzShiyuSnapsho
     period: start && end ? { start, end } : undefined,
     overall: brief && {
       rating: fifthRating,
-      score: whole(brief.score, 999_999_999),
+      score: whole(brief.score, 999_999_999), maxScore: brief.max_score == null ? undefined : whole(brief.max_score, 999_999_999) || 0,
       rankBasisPoints: whole(brief.rank_percent, 10_000),
       challengeTime: date(brief.challenge_time),
       battleTime: whole(brief.battle_time, 86_400),
